@@ -169,19 +169,27 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
         assert "if you use the Claude Code plugin, install the plugin first" in text
         assert "your app may list every tool twice" in text
     assert "three steps" not in readme.lower() and "three steps" not in html.lower()
-    # The ChatGPT desktop app and Codex: the desktop app's own Settings first (it needs no codex command, Jay's
-    # call on 22 December 2026), then the plugin (tried in both on 21 December 2026), then the server command
+    # The ChatGPT desktop app and Codex (Jay, 22 December 2026): the ChatGPT app's own marketplace button first
+    # (no terminal), then its Add MCP server form, then the codex command's marketplace. The README stops
+    # there; the setup page adds codex mcp add and the settings file by hand. Both routes in the app passed
+    # on a Mac that day; uv comes first, since every way runs uvx
+    marketplace, form, cli = "Add a marketplace", "Add MCP server", "codex plugin marketplace add kovza/exalt-engine --ref release"
     for text in (readme, html):
         codex = text[text.index("The ChatGPT desktop app and Codex"):]
         codex = " ".join(codex[:codex.index("### Claude Code\n" if text is readme else "Claude Code</h3>")].split())
-        desktop = codex.index("MCP servers")
-        assert desktop < codex.index("codex plugin marketplace add kovza/exalt-engine --ref release") < codex.index("codex mcp add exalt-engine")
-        assert "STDIO" in codex[desktop:desktop + 300] and ".codex" in codex and "config.toml" in codex
-        # the plugin's .mcp.json gives it 60 seconds (Codex reads it); the server route sets the same by hand.
-        # No fixed default is named: Codex's docs say 10 seconds, the Codex in the ChatGPT app gave 30
-        assert "60 seconds to start" in codex and "startup_timeout_sec = 60" in codex
-        assert "10 seconds" not in codex and "it takes no plugins" in codex
-        assert "arguments" in codex and "exalt-engine@latest" in codex
+        assert codex.index("Install uv") < codex.index("Main way:") < codex.index(marketplace) < codex.index(form) < codex.index(cli)
+        assert "kovza/exalt-engine" in codex and "release" in codex and "Personal" in codex
+        assert "STDIO" in codex and "uvx" in codex and "Arguments" in codex and "exalt-engine@latest" in codex
+        assert "uvx exalt-engine@latest --version" in codex  # the form has no time limit: download first
+        assert "60 seconds to start" in codex and "it takes no plugins" in codex and "10 seconds" not in codex
+        assert "not tested yet on Windows" in codex
+        ways = codex.count("Or:")
+        if text is readme:
+            assert ways == 2 and "codex mcp add" not in codex and "setup.html#chatgpt-title" in codex
+        else:
+            assert ways == 4 and codex.index(cli) < codex.index("codex mcp add exalt-engine -- uvx exalt-engine@latest")
+            assert codex.count("startup_timeout_sec = 60") == 2 and 'args = ["exalt-engine@latest"]' in codex
+    assert 'id="chatgpt-title"' in html
 
 
 def test_setup_page_in_page_links_have_targets(site):
@@ -198,9 +206,14 @@ def test_setup_page_matches_the_readme_commands(site):
     html = (site / "setup.html").read_text(encoding="utf-8")
     commands = re.findall(r"<code>([^<]+)</code>", html)
     assert "uvx exalt-engine setup" in commands
+    # the page alone has Codex's last two ways (Jay: the README shows three); the README links to them
+    page_only = {"codex mcp add exalt-engine -- uvx exalt-engine@latest", "[mcp_servers.exalt-engine]",
+                 'command = "uvx"', 'args = ["exalt-engine@latest"]', "startup_timeout_sec = 60",
+                 "~/.codex/config.toml", "%USERPROFILE%\\.codex\\config.toml"}
+    assert page_only <= {line for c in commands for line in c.replace("&quot;", '"').splitlines()}
     for command in commands:
         for line in command.replace("&quot;", '"').splitlines():  # a block's lines are indented in a README list
-            assert line in readme, line
+            assert line in readme or line in page_only, line
 
 
 def test_build_refuses_clashes_and_unsafe_output(build_site, tmp_path, monkeypatch):

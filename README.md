@@ -50,29 +50,30 @@ fully, open it again, and try one of the [prompts below](#example-prompts).
 
 ### The ChatGPT desktop app and Codex
 
-- **Main way:** in the ChatGPT desktop app, [install uv](#installing-uv), then go to **Settings** > **MCP servers** >
-  **Add server**. Name it `exalt-engine`, choose **STDIO**, set the command to `uvx` and the arguments
-  to `exalt-engine@latest`, save, and restart the app. Then open `~/.codex/config.toml` (on Windows,
-  `%USERPROFILE%\.codex\config.toml`) and add `startup_timeout_sec = 60` under
-  `[mcp_servers.exalt-engine]`: the first start downloads Exalt Engine, which can take longer than the
-  app allows by default ([details](https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app)).
-  It works in threads that run on your computer (not tested yet).
-- **Or:** with the `codex` command, the Exalt Engine plugin. [Install uv](#installing-uv), then in a terminal:
+[Install uv](#installing-uv) first, then pick one of these ways. ChatGPT and Codex share their
+settings, so one install covers both. Exalt Engine works in threads that run on your computer.
+Tested in the ChatGPT app on a Mac; not tested yet on Windows.
+
+- **Main way:** the plugin, in the ChatGPT desktop app. Go to **Settings** > **Plugins** > **Add** >
+  **Add a marketplace**. Enter `kovza/exalt-engine` as the source and `release` as the Git ref, leave
+  Sparse paths empty, and click **Add marketplace**. Then install **exalt-engine** from the
+  **Personal** list (the **+** button) and start a new thread. The plugin gives Exalt Engine 60
+  seconds to start, enough for the download on its first start.
+- **Or:** add it as a server, in the ChatGPT desktop app. First run `uvx exalt-engine@latest --version`
+  in a terminal: it downloads Exalt Engine, so its first start is quick (this form has no time limit
+  setting). Then go to **Settings** > **Plugins** > **Add** > **Add MCP server**. Name it
+  `exalt-engine`, choose **STDIO**, set Command to launch to `uvx` and Arguments to
+  `exalt-engine@latest`, leave the rest empty, click **Save** and start a new thread.
+- **Or:** the plugin, with the `codex` command. In a terminal:
 
   ```bash
   codex plugin marketplace add kovza/exalt-engine --ref release
   ```
 
-  Then install **exalt-engine** from `/plugins` in Codex, or from the Plugins tab in the ChatGPT desktop
-  app, and start a new thread. One install covers both: they share Codex's settings. The plugin gives
-  Exalt Engine 60 seconds to start, enough for the download on its first start. Using Codex's VS Code
-  extension (it takes no plugins)? Add it as a server instead:
+  Then install **exalt-engine** from `/plugins` in Codex and start a new thread.
 
-  ```bash
-  codex mcp add exalt-engine -- uvx exalt-engine@latest
-  ```
-
-  then add the same `startup_timeout_sec = 60` line to `~/.codex/config.toml`.
+Using Codex's VS Code extension (it takes no plugins), or want to edit Codex's settings file
+yourself? See the [other ways](https://exaltengine.com/setup.html#chatgpt-title).
 
 ### Claude Code
 
