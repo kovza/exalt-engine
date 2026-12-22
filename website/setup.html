@@ -54,33 +54,59 @@
       <ul>
         <li><strong>Main way:</strong> the Exalt Engine desktop extension, the easy route.
           Download <a href="https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb" rel="noopener noreferrer">exalt-engine.mcpb</a>,
-          open it (double-click it, or drag it onto Claude Desktop) and click Install. You don't need uv
-          for this. Claude Desktop may ask you to confirm first, because the file isn't signed. The first
+          In Claude Desktop, go to <strong>Settings</strong> &gt; <strong>Desktop app</strong> &gt;
+          <strong>Extensions</strong> and drop the file onto &ldquo;Drag .MCPB or .DXT files here to install&rdquo;,
+          or click <strong>Advanced settings</strong> &gt; <strong>Install Extension&hellip;</strong> and pick the
+          file. Then click <strong>Install</strong>. (Double-clicking the file may not open Claude Desktop on
+          Windows.) You don't need uv for this. Claude Desktop may ask you to confirm first, because the file isn't signed. The first
           start downloads Exalt Engine, which takes a minute.</li>
         <li><strong>Or:</strong> Claude Desktop can also run Exalt Engine from its settings file (this way
           needs <a href="#uv-title">uv</a>): see the
           <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#claude-desktop" rel="noopener noreferrer">Claude Desktop steps</a>.</li>
+        <li><strong>Or:</strong> as a last resort, Claude Desktop's plugin marketplace (needs
+          <a href="#uv-title">uv</a>). Use this only if the extension file won't install. In Claude Desktop, go
+          to <strong>Explore</strong> &gt; <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add
+          marketplace</strong>, enter <code>kovza/exalt-engine</code>, keep <strong>Sync automatically</strong> on
+          and click <strong>Sync</strong>. Then add Exalt Engine from its plugin page. This way follows our
+          newest changes, so right after an update it can sometimes fail to start for up to a day. If that
+          happens, wait and try again, or use the extension file.</li>
       </ul>
 
-      <h3 class="app-heading">The ChatGPT desktop app and Codex</h3>
+      <h3 class="app-heading" id="chatgpt-title">The ChatGPT desktop app and Codex</h3>
+      <p><a href="#uv-title">Install uv</a> first, then pick one of these ways. ChatGPT and Codex share their
+        settings, so one install covers both. Exalt Engine works in threads that run on your computer.
+        Tested in the ChatGPT app on Mac and Windows.</p>
       <ul>
-        <li><strong>Main way:</strong> the Exalt Engine plugin. <a href="#uv-title">Install uv</a>, then in a
-          terminal:
+        <li><strong>Main way:</strong> the plugin, in the ChatGPT desktop app. Go to <strong>Settings</strong> &gt;
+          <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add a marketplace</strong>. Enter
+          <code>kovza/exalt-engine</code> as the source and <code>release</code> as the Git ref, leave Sparse paths
+          empty, and click <strong>Add marketplace</strong>. Then install <strong>exalt-engine</strong> from the
+          <strong>Personal</strong> list (the <strong>+</strong> button) and start a new thread. The plugin gives
+          Exalt Engine 60 seconds to start, enough for the download on its first start.</li>
+        <li><strong>Or:</strong> add it as a server, in the ChatGPT desktop app. First run
+          <code>uvx exalt-engine@latest --version</code> in a terminal: it downloads Exalt Engine, so its first
+          start is quick (this form has no time limit setting). Then go to <strong>Settings</strong> &gt;
+          <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add MCP server</strong>. Name it
+          <code>exalt-engine</code>, choose <strong>STDIO</strong>, set Command to launch to <code>uvx</code> and
+          Arguments to <code>exalt-engine@latest</code>, leave the rest empty, click <strong>Save</strong> and
+          start a new thread.</li>
+        <li><strong>Or:</strong> the plugin, with the <code>codex</code> command. In a terminal:
           <pre><code>codex plugin marketplace add kovza/exalt-engine --ref release</code></pre>
-          Then install <strong>exalt-engine</strong> from <code>/plugins</code> in Codex, or from the Plugins tab in the
-          ChatGPT desktop app, and start a new thread. One install covers both: they share Codex's
-          settings. In the ChatGPT desktop app, it works in threads that run on your computer.
-          No <code>codex</code> command, or using Codex's VS Code extension (it takes no plugins)? Use the
-          other way. The plugin gives Exalt Engine 60 seconds to start, enough for the download on its
-          first start.</li>
-        <li><strong>Or:</strong> add it as a server. <a href="#uv-title">Install uv</a>, then in a terminal:
+          Then install <strong>exalt-engine</strong> from <code>/plugins</code> in Codex and start a new
+          thread.</li>
+        <li><strong>Or:</strong> add it as a server with the <code>codex</code> command, for example in Codex's
+          VS Code extension (it takes no plugins). In a terminal:
           <pre><code>codex mcp add exalt-engine -- uvx exalt-engine@latest</code></pre>
-          Then, in <code>~/.codex/config.toml</code>, add <code>startup_timeout_sec = 60</code> under
+          Then, in Codex's settings file, add <code>startup_timeout_sec = 60</code> under
           <code>[mcp_servers.exalt-engine]</code>: the first start downloads Exalt Engine, which can take
-          longer than Codex allows by default (<a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app" rel="noopener noreferrer">details</a>).
-          Without the <code>codex</code> command, in the ChatGPT desktop app: Settings &gt; MCP servers &gt;
-          STDIO, command <code>uvx</code>, arguments <code>exalt-engine@latest</code>, then the same
-          <code>startup_timeout_sec</code> line (not tested yet).</li>
+          longer than Codex allows by default.</li>
+        <li><strong>Or:</strong> edit Codex's settings file yourself: <code>~/.codex/config.toml</code> (on
+          Windows, <code>%USERPROFILE%\.codex\config.toml</code>). Add:
+          <pre><code>[mcp_servers.exalt-engine]
+command = "uvx"
+args = ["exalt-engine@latest"]
+startup_timeout_sec = 60</code></pre>
+          (<a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app" rel="noopener noreferrer">details</a>)</li>
       </ul>
 
       <h3 class="app-heading">Claude Code</h3>
