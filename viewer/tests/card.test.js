@@ -864,6 +864,18 @@ await test('a runner-up opens on its own: its build, labels and standing, then b
     ok(!named('Storm Spark').querySelector('button.bar-open'), 'the answer is already shown');
     ok(named('Storm Spark').getAttribute('aria-current') === 'true' && named('Storm Spark').classList.contains('bar-current'),
       'the shown build is highlighted');
+    // and plain to see: its outline and tint really apply (a more specific rule once kept its border transparent)
+    const style = (r) => h.frame.contentWindow.getComputedStyle(r);
+    const alpha = (c) => { const m = c.match(/rgba?\(([^)]*)\)/); const p = m ? m[1].split(/[ ,\/]+/) : []; return p.length > 3 ? +p[3] : (m ? 1 : 0); };
+    const shown = style(named('Storm Spark'));
+    ok(alpha(shown.borderTopColor) === 1 && shown.borderTopColor === shown.borderLeftColor, `an outline (${shown.borderTopColor})`);
+    ok(/inset/.test(shown.boxShadow) && /3px/.test(shown.boxShadow), `a bar down its left edge (${shown.boxShadow})`);
+    // (a tint, not more: any stronger and the row's small gold and grey text drops below 4.5:1)
+    ok(alpha(shown.backgroundColor) >= 0.08, `a tint (${shown.backgroundColor})`);
+    ok(style(named('Arc Totems')).boxShadow === 'none' && alpha(style(named('Arc Totems')).borderTopColor) === 0,
+      'the others are plain until hovered');
+    const rules = [...h.doc.styleSheets].flatMap((sh) => [...sh.cssRules]).map((r) => r.selectorText || '');
+    ok(rules.includes('.bars .bar-openable:hover'), 'rows that open show it on hover (a rule of its own)');
     ok(h.$('concepts-box').classList.contains('concepts-panel') && h.$('concepts').tagName === 'OL', 'a numbered panel');
     const number = (row) => h.frame.contentWindow.getComputedStyle(row.querySelector('.bar-name'), '::before').content;
     ok(rows.every((r) => number(r).startsWith('counter(concept)')), 'each row numbered (in the order shown)');
