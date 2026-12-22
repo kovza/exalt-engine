@@ -269,8 +269,8 @@ await test('honest bars: the answer stands out even if collapsed, retries are on
     const answer = bars[0];
     ok(answer.classList.contains('bar-answer') && !answer.classList.contains('bar-out'), 'the answer is highlighted, not greyed');
     // the badge says "the answer"; the line keeps the rest
-    eq(nameOf(answer.querySelector('.bar-status')), 'untuned (after 1 failed setup)', 'answer status');
-    eq(answer.querySelector('.bar-status').textContent, 'Winner: untuned (after 1 failed setup)', 'read as one line');
+    eq(nameOf(answer.querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'untuned (after 1 failed setup)', 'answer status');
+    eq(answer.querySelector('.bar-status').textContent, 'Winner: untuned (after 1 failed setup) \u00b7 Selected', 'read as one line');
     eq(answer.querySelector('.bar-status .bar-badge').textContent, 'Winner', 'the winner, as a badge first on that line');
     eq(answer.querySelector('.bar-fill').style.width, '100%', 'full bar');
     ok(!bars[1].classList.contains('bar-answer') && !bars[1].classList.contains('bar-out'), 'the runner-up is plain');
@@ -463,7 +463,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
     tag.click();
     ok(tag.getAttribute('aria-expanded') === 'true' && !detail.classList.contains('hidden')
       && detail.textContent.includes('Frenzy Charge cost'), 'opens with its reason');
-    eq(nameOf(bars[1].querySelector('.bar-status')), 'best fully counted build', 'why it was picked');
+    eq(nameOf(bars[1].querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'best fully counted build', 'why it was picked');
     eq(bars[1].querySelector('button.pill').textContent, 'Likely understated', 'the answer\'s own tag');
     eq(h.$('split').textContent, 'Boss DPS = Hit 233,564 + Bleeding 82,085, \u00d71.1 culling', 'the split');
     ok(bars[1].querySelector('.bar-tags').tagName === 'DIV', 'tags sit in a block, not a span');
@@ -839,7 +839,8 @@ function withRunnerUp(overrides = {}) {
   const data = report(overrides);
   data.concepts = data.concepts.map((c) => (c.concept_id === 'c3'
     ? { ...c, build_id: 'b0000000000c3', tags: [{ label: 'Estimate', kind: 'info', text: 'Up to about 40,000.' }] }
-    : c.concept_id === 'c2' ? { ...c, build_id: 'b0000000000a1', outcome: 'answer', outcome_text: 'the answer' } : c));
+    : c.concept_id === 'c2' ? { ...c, build_id: 'b0000000000a1', outcome: 'answer', outcome_text: 'the answer',
+      picked_because: 'highest Boss DPS' } : c));
   return data;
 }
 function runnerUpReport(extra = {}) {
@@ -869,17 +870,22 @@ await test('a runner-up opens on its own: its build, labels and standing, then b
     ok(!named('Storm Spark').querySelector('button.bar-open'), 'the answer is already shown');
     ok(named('Storm Spark').getAttribute('aria-current') === 'true' && named('Storm Spark').classList.contains('bar-current'),
       'the shown build is highlighted');
-    // three looks that never meet: the winner a badge, the build shown a tint and a bold name, a row that opens
-    // an outline on hover only (a more specific rule once kept the shown row's border transparent, unseen)
+    // three looks that never meet: the winner a tint, a bold name and a badge; the build shown a gold outline,
+    // "Selected" and a check mark; a row that opens a grey outline on hover only, and a chevron (a more specific
+    // rule once kept the shown row's border transparent, unseen)
     const style = (r, sel = null) => h.frame.contentWindow.getComputedStyle(sel ? r.querySelector(sel) : r);
     const alpha = (c) => { const m = c.match(/rgba?\(([^)]*)\)/); const p = m ? m[1].split(/[ ,\/]+/) : []; return p.length > 3 ? +p[3] : (m ? 1 : 0); };
     const looks = (r) => ({ badge: (r.querySelector('.bar-badge') || {}).textContent || null,
       tint: alpha(style(r).backgroundColor) >= 0.12, bold: +style(r, '.bar-name').fontWeight >= 700,
-      outline: alpha(style(r).borderTopColor) > 0 || style(r).boxShadow !== 'none' });
-    eq(looks(named('Storm Spark')), { badge: 'Winner', tint: true, bold: true, outline: false }, 'the winner, shown');
-    eq(looks(named('Arc Totems')), { badge: null, tint: false, bold: false, outline: false }, 'a runner-up, plain');
-    ok(style(named('Storm Spark'), '.bar-badge').color !== style(named('Storm Spark'), '.bar-name').color,
-      'the badge in a colour of its own');
+      outline: alpha(style(r).borderTopColor) > 0 || style(r).boxShadow !== 'none',
+      selected: !!r.querySelector('.bar-selected'),
+      mark: h.frame.contentWindow.getComputedStyle(r, '::after').content.replace(/ \/ ""$/, '') });
+    eq(looks(named('Storm Spark')), { badge: 'Winner', tint: true, bold: true, outline: true, selected: true, mark: '"\u2713"' },
+      'the winner, shown');
+    eq(looks(named('Arc Totems')), { badge: null, tint: false, bold: false, outline: false, selected: false, mark: '"\u203a"' },
+      'a runner-up, plain, with a chevron');
+    eq(nameOf(named('Storm Spark').querySelector('.bar-status')), '\u00b7', 'nothing that only repeats the title');
+    eq(alpha(style(named('Storm Spark'), '.bar-badge').backgroundColor), 1, 'a solid badge');
     const rules = [...h.doc.styleSheets].flatMap((sh) => [...sh.cssRules]);
     const hover = rules.find((r) => r.selectorText === '.bars .bar-openable:hover');
     ok(hover && hover.style.borderColor && !hover.style.background && !hover.style.backgroundColor,
@@ -905,8 +911,10 @@ await test('a runner-up opens on its own: its build, labels and standing, then b
     const row = (n) => [...h.$('concepts').children].find((r) => r.textContent.includes(n));
     ok(row('Arc Totems').getAttribute('aria-current') === 'true' && !row('Arc Totems').querySelector('button.bar-open'),
       'this one highlighted, not opened again');
-    eq(looks(row('Arc Totems')), { badge: null, tint: true, bold: true, outline: false }, 'the build shown');
-    eq(looks(row('Storm Spark')), { badge: 'Winner', tint: false, bold: false, outline: false }, 'the winner, still marked');
+    eq(looks(row('Arc Totems')), { badge: null, tint: false, bold: false, outline: true, selected: true, mark: '"\u2713"' },
+      'the build shown');
+    eq(looks(row('Storm Spark')), { badge: 'Winner', tint: true, bold: true, outline: false, selected: false, mark: '"\u203a"' },
+      'the winner, still marked, opens with a chevron (no back link)');
     eq(row('Storm Spark').querySelector('button.bar-open').getAttribute('aria-label'),
       'Back to the answer, Storm Spark', 'the answer\'s row goes back');
     // Back is a link at the top, above the title
@@ -1024,7 +1032,7 @@ await test('in the dark theme, the build shown keeps its small text in the full 
     // (muted grey on the dark tint is 4.15:1, under 4.5)
     eq([css(shown.querySelector('.bar-name'), '::before'), css(shown.querySelector('.bar-value'))], [textColour, textColour],
       'its number and score');
-    ok(css(shown.querySelector('.bar-badge')) !== textColour, 'the badge keeps its own colour');
+    ok(css(shown.querySelector('.bar-badge')) !== textColour, 'the badge keeps its own dark text on gold');
   } finally {
     h.close();
   }
