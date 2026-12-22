@@ -205,6 +205,15 @@ def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
         at = [desktop.index(step) for step in steps]
         assert at == sorted(at), name
         assert "may not open Claude Desktop on Windows" in desktop and "double-click it and" not in desktop, name
+        # Claude Desktop's own marketplace takes no #release, so it follows main: the page alone has it, last,
+        # with a plain warning (Jay, 22 December 2026)
+        if name == "README":
+            assert "Add marketplace" not in desktop and "Explore" not in desktop
+        else:
+            last = desktop.rindex("Or:")
+            assert desktop.index("Explore", last) < desktop.index("Add marketplace", last) < desktop.index("Sync", last)
+            assert "kovza/exalt-engine#release" not in desktop and "Use this only if the extension file won't install" in desktop
+            assert "fail to start for up to a day" in desktop and "branch" not in desktop and "PyPI" not in desktop
 
 
 def test_setup_page_in_page_links_have_targets(site):
