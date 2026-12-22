@@ -121,8 +121,11 @@ startup_timeout_sec = 60
 
 Or from a terminal: `codex mcp add exalt-engine -- uvx exalt-engine@latest` (then add the
 `startup_timeout_sec` line by hand). `codex mcp list` shows it, and `codex mcp remove exalt-engine`
-takes it out. In the ChatGPT desktop app, **Settings** > **MCP servers** adds one too (choose
-**STDIO**; not tested yet). This route starts `@latest`, so it updates on each restart. Use one route,
+takes it out. In the ChatGPT desktop app, **Settings** > **Plugins** > **Add** > **Add MCP server**
+adds one too: choose **STDIO**, set Command to launch to `uvx` and Arguments to `exalt-engine@latest`,
+and leave the rest empty (tested on a Mac and on Windows, 22 December 2026). That form has no start
+time setting, so run `uvx exalt-engine@latest --version` first: it downloads Exalt Engine, and the
+first start is then quick. This route starts `@latest`, so it updates on each restart. Use one route,
 the plugin or the server entry: with both, Codex may list every tool twice.
 
 *Sources: [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), [the config reference](https://learn.chatgpt.com/docs/config-file/config-reference),
