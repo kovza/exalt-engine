@@ -26,6 +26,8 @@ function ok(value, label) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a concept row's name or status: its own text, without the status line or the Winner badge
+const nameOf = (n) => [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim();
 
 async function until(fn, label, timeout = 3000) {
   const end = Date.now() + timeout;
@@ -225,7 +227,7 @@ await test('renders a tuning report: title, class, skills, stats, resistances, l
     ok(h.visible('concepts-box'), 'concepts shown');
     const bars = [...h.$('concepts').children];
     eq(bars.length, 3, 'bars');
-    eq(bars.map((b) => b.querySelector('.bar-name').firstChild.textContent), ['Storm Spark', 'Arc Totems', 'Frost Wall'],
+    eq(bars.map((b) => nameOf(b.querySelector('.bar-name'))), ['Storm Spark', 'Arc Totems', 'Frost Wall'],
       'highest score first');
     ok(bars[2].classList.contains('bar-out'), 'dropped is greyed');
     ok(bars[0].classList.contains('bar-answer'), 'the answer is marked');
@@ -261,12 +263,15 @@ await test('honest bars: the answer stands out even if collapsed, retries are on
     h.sendResult(data);
     await until(() => h.visible('card'), 'the card');
     const bars = [...h.$('concepts').children];
-    eq(bars.map((b) => b.querySelector('.bar-name').firstChild.textContent),
+    eq(bars.map((b) => nameOf(b.querySelector('.bar-name'))),
       ['Worldcutter (with sword)', 'Perforate', 'Charged Slash', 'Frost Wall'],
       'the failed Worldcutter is folded into its retry; by score, setup errors last');
     const answer = bars[0];
     ok(answer.classList.contains('bar-answer') && !answer.classList.contains('bar-out'), 'the answer is highlighted, not greyed');
-    eq(answer.querySelector('.bar-status').textContent, 'the answer, untuned (after 1 failed setup)', 'answer status');
+    // the badge says "the answer"; the line keeps the rest
+    eq(nameOf(answer.querySelector('.bar-status')), 'untuned (after 1 failed setup)', 'answer status');
+    eq(answer.querySelector('.bar-status').textContent, 'Winner: untuned (after 1 failed setup)', 'read as one line');
+    eq(answer.querySelector('.bar-status .bar-badge').textContent, 'Winner', 'the winner, as a badge first on that line');
     eq(answer.querySelector('.bar-fill').style.width, '100%', 'full bar');
     ok(!bars[1].classList.contains('bar-answer') && !bars[1].classList.contains('bar-out'), 'the runner-up is plain');
     ok(bars[3].classList.contains('bar-error') && !bars[3].querySelector('.bar-fill'), 'a setup error has no bar');
@@ -458,7 +463,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
     tag.click();
     ok(tag.getAttribute('aria-expanded') === 'true' && !detail.classList.contains('hidden')
       && detail.textContent.includes('Frenzy Charge cost'), 'opens with its reason');
-    eq(bars[1].querySelector('.bar-status').textContent, 'the answer: best fully counted build', 'why it was picked');
+    eq(nameOf(bars[1].querySelector('.bar-status')), 'best fully counted build', 'why it was picked');
     eq(bars[1].querySelector('button.pill').textContent, 'Likely understated', 'the answer\'s own tag');
     eq(h.$('split').textContent, 'Boss DPS = Hit 233,564 + Bleeding 82,085, \u00d71.1 culling', 'the split');
     ok(bars[1].querySelector('.bar-tags').tagName === 'DIV', 'tags sit in a block, not a span');
@@ -834,7 +839,7 @@ function withRunnerUp(overrides = {}) {
   const data = report(overrides);
   data.concepts = data.concepts.map((c) => (c.concept_id === 'c3'
     ? { ...c, build_id: 'b0000000000c3', tags: [{ label: 'Estimate', kind: 'info', text: 'Up to about 40,000.' }] }
-    : c.concept_id === 'c2' ? { ...c, build_id: 'b0000000000a1' } : c));
+    : c.concept_id === 'c2' ? { ...c, build_id: 'b0000000000a1', outcome: 'answer', outcome_text: 'the answer' } : c));
   return data;
 }
 function runnerUpReport(extra = {}) {
@@ -864,18 +869,21 @@ await test('a runner-up opens on its own: its build, labels and standing, then b
     ok(!named('Storm Spark').querySelector('button.bar-open'), 'the answer is already shown');
     ok(named('Storm Spark').getAttribute('aria-current') === 'true' && named('Storm Spark').classList.contains('bar-current'),
       'the shown build is highlighted');
-    // and plain to see: its outline and tint really apply (a more specific rule once kept its border transparent)
-    const style = (r) => h.frame.contentWindow.getComputedStyle(r);
+    // three looks that never meet: the winner a badge, the build shown a tint and a bold name, a row that opens
+    // an outline on hover only (a more specific rule once kept the shown row's border transparent, unseen)
+    const style = (r, sel = null) => h.frame.contentWindow.getComputedStyle(sel ? r.querySelector(sel) : r);
     const alpha = (c) => { const m = c.match(/rgba?\(([^)]*)\)/); const p = m ? m[1].split(/[ ,\/]+/) : []; return p.length > 3 ? +p[3] : (m ? 1 : 0); };
-    const shown = style(named('Storm Spark'));
-    ok(alpha(shown.borderTopColor) === 1 && shown.borderTopColor === shown.borderLeftColor, `an outline (${shown.borderTopColor})`);
-    ok(/inset/.test(shown.boxShadow) && /3px/.test(shown.boxShadow), `a bar down its left edge (${shown.boxShadow})`);
-    // (a tint, not more: any stronger and the row's small gold and grey text drops below 4.5:1)
-    ok(alpha(shown.backgroundColor) >= 0.08, `a tint (${shown.backgroundColor})`);
-    ok(style(named('Arc Totems')).boxShadow === 'none' && alpha(style(named('Arc Totems')).borderTopColor) === 0,
-      'the others are plain until hovered');
-    const rules = [...h.doc.styleSheets].flatMap((sh) => [...sh.cssRules]).map((r) => r.selectorText || '');
-    ok(rules.includes('.bars .bar-openable:hover'), 'rows that open show it on hover (a rule of its own)');
+    const looks = (r) => ({ badge: (r.querySelector('.bar-badge') || {}).textContent || null,
+      tint: alpha(style(r).backgroundColor) >= 0.12, bold: +style(r, '.bar-name').fontWeight >= 700,
+      outline: alpha(style(r).borderTopColor) > 0 || style(r).boxShadow !== 'none' });
+    eq(looks(named('Storm Spark')), { badge: 'Winner', tint: true, bold: true, outline: false }, 'the winner, shown');
+    eq(looks(named('Arc Totems')), { badge: null, tint: false, bold: false, outline: false }, 'a runner-up, plain');
+    ok(style(named('Storm Spark'), '.bar-badge').color !== style(named('Storm Spark'), '.bar-name').color,
+      'the badge in a colour of its own');
+    const rules = [...h.doc.styleSheets].flatMap((sh) => [...sh.cssRules]);
+    const hover = rules.find((r) => r.selectorText === '.bars .bar-openable:hover');
+    ok(hover && hover.style.borderColor && !hover.style.background && !hover.style.backgroundColor,
+      'rows that open get an outline on hover, no tint (a rule of its own)');
     ok(h.$('concepts-box').classList.contains('concepts-panel') && h.$('concepts').tagName === 'OL', 'a numbered panel');
     const number = (row) => h.frame.contentWindow.getComputedStyle(row.querySelector('.bar-name'), '::before').content;
     ok(rows.every((r) => number(r).startsWith('counter(concept)')), 'each row numbered (in the order shown)');
@@ -897,6 +905,8 @@ await test('a runner-up opens on its own: its build, labels and standing, then b
     const row = (n) => [...h.$('concepts').children].find((r) => r.textContent.includes(n));
     ok(row('Arc Totems').getAttribute('aria-current') === 'true' && !row('Arc Totems').querySelector('button.bar-open'),
       'this one highlighted, not opened again');
+    eq(looks(row('Arc Totems')), { badge: null, tint: true, bold: true, outline: false }, 'the build shown');
+    eq(looks(row('Storm Spark')), { badge: 'Winner', tint: false, bold: false, outline: false }, 'the winner, still marked');
     eq(row('Storm Spark').querySelector('button.bar-open').getAttribute('aria-label'),
       'Back to the answer, Storm Spark', 'the answer\'s row goes back');
     // Back is a link at the top, above the title
@@ -1003,6 +1013,23 @@ await test('a row opens once however often it is clicked, the last row clicked i
   }
 });
 
+await test('in the dark theme, the build shown keeps its small text in the full text colour', async () => {
+  const h = await mount({}, { theme: 'dark' });
+  try {
+    h.sendResult(withRunnerUp());
+    await until(() => h.visible('card'), 'the card');
+    const shown = h.$('concepts').querySelector('.bar-current');
+    const css = (el, pseudo = null) => h.frame.contentWindow.getComputedStyle(el, pseudo).color;
+    const textColour = css(shown.querySelector('.bar-name'));
+    // (muted grey on the dark tint is 4.15:1, under 4.5)
+    eq([css(shown.querySelector('.bar-name'), '::before'), css(shown.querySelector('.bar-value'))], [textColour, textColour],
+      'its number and score');
+    ok(css(shown.querySelector('.bar-badge')) !== textColour, 'the badge keeps its own colour');
+  } finally {
+    h.close();
+  }
+});
+
 await test('a report of one concept that isn\'t the answer opens no other rows', async () => {
   const h = await mount();
   try {
@@ -1012,6 +1039,13 @@ await test('a report of one concept that isn\'t the answer opens no other rows',
     await until(() => h.visible('card'), 'the card');
     eq(h.$('card-title').textContent, 'Arc Totems', 'the concept asked for');
     eq(h.$('concepts').querySelectorAll('button.bar-open').length, 0, 'no rows to open');
+    // the run's answer keeps its badge and bright bar; the concept shown has the tint, neither of those
+    const row = (n) => [...h.$('concepts').children].find((r) => r.textContent.includes(n));
+    const fill = (r) => h.frame.contentWindow.getComputedStyle(r.querySelector('.bar-fill')).backgroundColor;
+    ok(row('Storm Spark').querySelector('.bar-badge') && !row('Arc Totems').querySelector('.bar-badge'), 'one badge');
+    ok(row('Arc Totems').classList.contains('bar-current') && !row('Storm Spark').classList.contains('bar-current'),
+      'the concept shown');
+    ok(fill(row('Storm Spark')) !== fill(row('Arc Totems')), 'the bright bar is the answer\'s');
   } finally {
     h.close();
   }
@@ -1363,8 +1397,10 @@ await test('real tuning_report: alternatives are left out of the bars and offere
     await until(() => h.visible('card'), 'the card');
     eq(h.$('card-title').textContent, 'Storm Spark', 'title');
     eq(h.$('skills').textContent, 'Spark with Lightning Penetration', 'skills');
-    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map((n) => n.firstChild.textContent);
+    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map(nameOf);
     eq(names, ['Storm Spark', 'Spark Totems', 'Frost Spark'], 'bars');
+    // (this run wasn't finished: its answer is Leading, not yet the Winner)
+    eq([...h.$('concepts').querySelectorAll('.bar-badge')].map((b) => b.textContent), ['Leading'], 'one badge');
     ok(h.$('concepts').children[0].classList.contains('bar-answer'), 'the answer is marked');
     eq(h.$('concepts').children[2].querySelector('.bar-status').textContent, 'too weak (22% of the best)', 'why, in words, not only colour');
     ok(h.visible('concepts-note') && h.$('concepts-note').textContent.includes('1 alternative'), 'alternative note');
@@ -1434,7 +1470,7 @@ await test('a new result resets the saved state; an alternative picked as the an
     await until(() => h.$('card-title').textContent === 'Arc for bosses', 'the new result');
     ok(!h.$('save-btn').disabled, 'save is available again');
     eq(h.$('action-status').textContent, '', 'old message cleared');
-    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map((n) => n.firstChild.textContent);
+    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map(nameOf);
     ok(names.includes('Arc for bosses'), `the answer is in the bars: ${names}`);
     ok(h.$('concepts').querySelector('.bar-answer'), 'and marked');
   } finally {
@@ -1520,7 +1556,7 @@ await test('the original build of a refine-meta run is labelled in the bars', as
     data.concepts[0] = { ...data.concepts[0], name: 'Popular Spark', baseline: true };
     h.sendResult(data);
     await until(() => h.visible('card'), 'the card');
-    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map((n) => n.firstChild.textContent);
+    const names = [...h.$('concepts').querySelectorAll('.bar-name')].map(nameOf);
     ok(names.includes('Popular Spark (original)'), 'label');
   } finally {
     h.close();
