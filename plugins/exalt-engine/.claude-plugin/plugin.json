@@ -1,5 +1,6 @@
 {
   "name": "exalt-engine",
+  "displayName": "Exalt Engine",
   "version": "0.1.0",
   "description": "An open-source AI theorycrafter for Path of Exile 2. Your AI tries build ideas; Exalt Engine tunes them, keeping only those that hold up in Path of Building.",
   "author": {
