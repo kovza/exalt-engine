@@ -14,7 +14,7 @@ Grinding Gear Games. Path of Exile is a trademark of Grinding Gear Games.</sub>
 
 ## How it works
 
-<p align="center"><img src="https://raw.githubusercontent.com/kovza/exalt-engine/main/docs/img/how-it-works.svg" alt="You ask your AI app for a build, and it comes up with 4 or 5 ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number from Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kovza/exalt-engine/main/docs/img/how-it-works.svg" alt="You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds." width="100%"></p>
 
 Your AI comes up with the ideas; Exalt Engine checks each one with
 [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), the community's
