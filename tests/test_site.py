@@ -192,6 +192,21 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
     assert 'id="chatgpt-title"' in html
 
 
+def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
+    # Jay's flow on Windows (22 December 2026): Settings > Desktop app > Extensions, then drop the file
+    # or Advanced settings > Install Extension; double-clicking the file may not open Claude Desktop there
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    page = _parse(site / "setup.html").text
+    for name, text in (("README", readme), ("page", page)):
+        text = " ".join(text.split())
+        desktop = text[text.index("Claude Desktop"):text.index("The ChatGPT desktop app and Codex")]
+        steps = ["exalt-engine.mcpb", "Settings", "Desktop app", "Extensions", "Drag .MCPB or .DXT files here to install",
+                 "Advanced settings", "Install Extension", "Install"]
+        at = [desktop.index(step) for step in steps]
+        assert at == sorted(at), name
+        assert "may not open Claude Desktop on Windows" in desktop and "double-click it and" not in desktop, name
+
+
 def test_setup_page_in_page_links_have_targets(site):
     html = (site / "setup.html").read_text(encoding="utf-8")
     targets = re.findall(r'href="#([^"]+)"', html)

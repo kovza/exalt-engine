@@ -42,9 +42,11 @@ fully, open it again, and try one of the [prompts below](#example-prompts).
 
 ### Claude Desktop
 
-- **Main way:** download [exalt-engine.mcpb](https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb),
-  double-click it and click **Install**. You don't need uv. To update, turn Exalt Engine off and on in
-  Settings > Extensions.
+- **Main way:** download [exalt-engine.mcpb](https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb).
+  In Claude Desktop, go to **Settings** > **Desktop app** > **Extensions** and drop the file onto
+  "Drag .MCPB or .DXT files here to install", or click **Advanced settings** > **Install Extension…**
+  and pick the file. Then click **Install**. (Double-clicking the file may not open Claude Desktop on
+  Windows.) You don't need uv. To update, turn Exalt Engine off and on in Settings > Extensions.
 - **Or:** add it to Claude Desktop's settings file (needs [uv](#installing-uv);
   [how](https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#claude-desktop)).
 
