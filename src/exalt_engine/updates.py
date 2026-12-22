@@ -242,8 +242,8 @@ def ensure_in_background() -> bool:
 # --- what the player is told -------------------------------------------------------------------------------
 
 RESTART_STEPS = {
-    "claude-desktop": "turn Exalt Engine off and on in Claude's Settings > Extensions, or quit Claude fully and "
-                      "open it again",
+    "claude-desktop": "turn Exalt Engine off and on in Claude's Settings > Desktop app > Extensions, or quit Claude "
+                      "fully and open it again",
     "claude-code": "run /mcp and reconnect exalt-engine, or start a new Claude Code session",
     "vscode": "run \"MCP: List Servers\" from the Command Palette, pick exalt-engine and Restart",
     "cursor": "turn exalt-engine off and on in Cursor's MCP settings",

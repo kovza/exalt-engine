@@ -262,7 +262,7 @@ def test_the_line_says_what_is_new_and_how_to_get_it_in_each_app(monkeypatch):
     known("a" * 40)
     head = f"Exalt Engine {NEWER} is out: it brings Path of Building 0.27.0. Restart Exalt Engine to get it: "
     assert updates.notice("claude-ai")["text"] == head + updates.RESTART_STEPS["claude-desktop"] + "."
-    assert (head + "turn Exalt Engine off and on in Claude's Settings > Extensions, or quit Claude fully"
+    assert (head + "turn Exalt Engine off and on in Claude's Settings > Desktop app > Extensions, or quit Claude fully"
             in updates.notice("claude-ai")["text"])
     assert "/mcp" in updates.notice("claude-code")["text"]
     assert "MCP: List Servers" in updates.notice("Visual Studio Code")["text"]

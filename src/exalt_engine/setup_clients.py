@@ -804,7 +804,7 @@ class ClaudeDesktopClient:
             return "ok", f"set up in its settings file{off}"
         if ext is None:
             return "skip", f"extension not installed: {DESKTOP_GET_EXTENSION}"
-        return "skip", "extension installed but turned off (turn it on in Claude's Settings > Extensions)"
+        return "skip", "extension installed but turned off (turn it on in Claude's Settings > Desktop app > Extensions)"
 
     def apply(self, ctx: Context, entry: dict[str, Any] | None, *, remove: bool, dry_run: bool) -> Result:
         ext = self.extension(ctx)
@@ -815,7 +815,8 @@ class ClaudeDesktopClient:
                         "Run setup again once it's on, and it takes this entry out so Exalt Engine doesn't run twice.")
             else:
                 hint = ("The Exalt Engine extension is installed but turned off. If you turn it on in Claude's "
-                        "Settings > Extensions, run setup again: it takes this entry out so Exalt Engine doesn't run twice.")
+                        "Settings > Desktop app > Extensions, run setup again: it takes this entry out so Exalt "
+                        "Engine doesn't run twice.")
             return Result(self.label, "ok", "set up in its settings file", notes=(hint,))
         if remove or (ext is not None and ext[1]):
             state, note, changed = self._take_out_old_entry(ctx, dry_run, remove)
@@ -824,7 +825,7 @@ class ClaudeDesktopClient:
         notes = (note,) if note else ()
         if remove:
             if ext is not None:
-                text = "the extension stays: uninstall Exalt Engine in Claude's Settings > Extensions"
+                text = "the extension stays: uninstall Exalt Engine in Claude's Settings > Desktop app > Extensions"
                 status = "fail" if state == "fail" else "skip"
             elif state == "none":
                 return Result(self.label, "none", "not set up, nothing to remove")
@@ -838,7 +839,8 @@ class ClaudeDesktopClient:
         if ext is None:
             status, text = "skip", f"install the extension: {DESKTOP_GET_EXTENSION}"
         elif not ext[1]:
-            status, text = "skip", "extension installed but turned off: turn it on in Claude's Settings > Extensions"
+            status, text = ("skip", "extension installed but turned off: turn it on in Claude's "
+                            "Settings > Desktop app > Extensions")
         else:
             status, text = "ok", "extension installed"
         if state in ("manual", "fail") and status == "ok":

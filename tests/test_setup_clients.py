@@ -871,7 +871,8 @@ def test_desktop_extension_is_found_by_its_manifest_not_its_folder(tmp_path):
 def test_desktop_extension_turned_off(tmp_path):
     install_extension(tmp_path, on=False)
     code, out = run_main(make_ctx(tmp_path))
-    assert "! Claude Desktop" in out and "turned off" in desktop_line(out) and "Settings > Extensions" in out
+    assert "! Claude Desktop" in out and "turned off" in desktop_line(out)
+    assert "Settings > Desktop app > Extensions" in out
     assert "Some apps need one manual step" in out
     # a second copy that is on wins
     install_extension(tmp_path, "exalt-engine-local", on=True)
@@ -953,7 +954,7 @@ def test_desktop_remove_with_the_extension_off_takes_the_entry(tmp_path):
     install_extension(tmp_path, on=False)
     code, out = run_main(make_ctx(tmp_path), "--remove")
     assert code == 0 and read(path) == {"mcpServers": {}}
-    assert "uninstall Exalt Engine in Claude's Settings > Extensions" in desktop_line(out)
+    assert "uninstall Exalt Engine in Claude's Settings > Desktop app > Extensions" in desktop_line(out)
 
 
 def test_desktop_pin_note_with_a_settings_file_entry(tmp_path):
@@ -1021,12 +1022,12 @@ def test_desktop_remove_takes_the_old_entry_and_points_at_settings(tmp_path):
     code, out = run_main(make_ctx(tmp_path, tools={}), "--remove")
     assert code == 0
     assert read(path) == {"mcpServers": {"a": {}}}
-    assert "uninstall Exalt Engine in Claude's Settings > Extensions" in desktop_line(out)
+    assert "uninstall Exalt Engine in Claude's Settings > Desktop app > Extensions" in desktop_line(out)
     assert (ext / "manifest.json").exists()  # the extension itself is Desktop's to remove
     assert "Done. Restart Claude Desktop to finish." in out
 
     code, out = run_main(make_ctx(tmp_path), "--remove")
-    assert "Settings > Extensions" in desktop_line(out) and read(path) == {"mcpServers": {"a": {}}}
+    assert "Settings > Desktop app > Extensions" in desktop_line(out) and read(path) == {"mcpServers": {"a": {}}}
 
 
 def test_desktop_remove_without_the_extension(tmp_path):
