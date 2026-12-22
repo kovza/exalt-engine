@@ -329,8 +329,10 @@ The easy route in Claude Desktop is Exalt Engine's desktop extension (a `.mcpb` 
 need to install uv, and turning it off and on updates it. It's on each release's page:
 
 1. Download [exalt-engine.mcpb](https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb).
-2. Open it: double-click it, or drag it onto Claude Desktop. Click **Install**. The file isn't
-   signed, so Claude Desktop may ask you to confirm first.
+2. Double-click it and click **Install**. If nothing happens (double-clicking the file may not open
+   Claude Desktop on Windows), go to **Settings > Desktop app > Extensions** in Claude Desktop and drag
+   the file in, or click **Advanced settings > Install Extension…** and choose the file. Then click
+   **Install**. The file isn't signed, so Claude Desktop may ask you to confirm first.
 3. Ask for a build. The first start downloads Exalt Engine and its Python, which takes a minute.
 
 You don't need to install uv for this: Claude Desktop uses the uv on your computer if there is one,
@@ -345,15 +347,16 @@ settings file, below).
 `uvx exalt-engine setup` doesn't install the extension: it says whether it's installed and gives you
 the link if not.
 
-- **To update:** turn Exalt Engine off and on in Settings > Extensions, or quit Claude Desktop fully.
+- **To update:** turn Exalt Engine off and on in Settings > Desktop app > Extensions, or quit Claude
+  Desktop fully.
   Updates arrive when Exalt Engine starts afresh. On a Mac, Claude Desktop sometimes keeps running in
   the background after you quit it (for example while apps you installed from Claude are open), and
   then it doesn't start afresh: turning it off and on always works.
-- **If it doesn't start:** Settings > Extensions shows its status, and its log is
+- **If it doesn't start:** Settings > Desktop app > Extensions shows its status, and its log is
   `mcp-server-Exalt Engine.log`, in `~/Library/Logs/Claude` on a Mac (on Windows, in Claude Desktop's
   logs folder). Each start needs a connection to PyPI, the Python package index, to check for a newer
   version.
-- **To remove it:** Settings > Extensions, Exalt Engine, Uninstall.
+- **To remove it:** Settings > Desktop app > Extensions, Exalt Engine, Uninstall.
 
 **By hand, if you can't use the extension:** Claude Desktop also runs the servers in its settings
 file, `claude_desktop_config.json`, in Chat too. This route needs [uv](https://docs.astral.sh/uv/).
