@@ -65,7 +65,7 @@ you're in). The `--` separates Claude Code's own options from the command that s
 `claude mcp list` shows it, `/mcp` inside Claude Code shows its status, and
 `claude mcp remove exalt-engine` takes it out.
 
-**Or the Exalt Engine plugin** (once the repository is public), inside Claude Code:
+**Or the Exalt Engine plugin**, inside Claude Code:
 
 ```
 /plugin install exalt-engine --marketplace kovza/exalt-engine#release
@@ -232,7 +232,7 @@ add this to `~/.cursor/mcp.json` (or `.cursor/mcp.json` inside one project):
 Then switch it on under **Customize** in the sidebar.
 
 Grok Build's terminal app reads the same file. **Or the Exalt Engine plugin** in the terminal app (not
-tested yet; once the repository is public): it reads Claude Code's plugins as they are.
+tested yet): it reads Claude Code's plugins as they are.
 
 ```bash
 grok plugin marketplace add kovza/exalt-engine
@@ -275,7 +275,7 @@ that file any more; where an earlier `setup` put it there, it keeps that entry u
 hand. The Copilot CLI uses the same file, but `setup` only writes it when it finds VS Code (or you
 ask with `--client vscode`).
 
-**Or the Exalt Engine plugin** (not tested yet; once the repository is public). VS Code's agent plugins
+**Or the Exalt Engine plugin** (not tested yet). VS Code's agent plugins
 read Claude Code's plugin format. They're experimental: turn on `chat.plugins.enabled`, add
 `kovza/exalt-engine#release` to the `chat.plugins.marketplaces` setting, and install **exalt-engine**
 from **Agent Customizations** > **Browse**.
@@ -317,7 +317,7 @@ file has comments, `setup` leaves it alone and says so). An older Windsurf that 
 Desktop yet only reads the old file: `setup` says so when it finds only Windsurf's folder, and you add
 the entry above to that file by hand.
 
-**Or the Exalt Engine plugin** (not tested yet; once the repository is public). Devin installs Claude
+**Or the Exalt Engine plugin** (not tested yet). Devin installs Claude
 Code plugins as they are, straight from GitHub:
 
 ```bash
