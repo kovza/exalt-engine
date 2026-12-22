@@ -11,7 +11,7 @@ option, setting it up by hand, the ready-made prompts, and the settings you can 
 | `uvx exalt-engine setup --client cursor` | Set up one app, even if it wasn't detected (`claude-code`, `cursor`, `vscode`, `devin` (Windsurf's new name; `windsurf` works too), `antigravity`; `claude-desktop` checks for its extension (and takes out a settings-file entry while the extension is on); `claude-code` is left alone when it has the Exalt Engine plugin) |
 | `uvx exalt-engine setup --dry-run` | Show what would change, change nothing |
 | `uvx exalt-engine setup --pin` | Stay on this version instead of updating (useful offline); the update notice then says to run setup again instead of restarting. Not for Claude Desktop's extension, which always runs the newest version |
-| `uvx exalt-engine setup --remove` | Take Exalt Engine out of your apps again (Claude Desktop's extension: uninstall it in Settings > Extensions) |
+| `uvx exalt-engine setup --remove` | Take Exalt Engine out of your apps again (Claude Desktop's extension: uninstall it in Settings > Desktop app > Extensions) |
 | `uvx exalt-engine setup --print-config` | Print the settings to paste into another app by hand |
 | `uvx exalt-engine check` | Check that the game engine starts on this computer |
 
@@ -110,7 +110,7 @@ run from a source checkout never checks.
 When a newer version is out, the build card shows a line above the build, and the AI mentions it once
 per start, with how to restart the server in your app:
 
-- **Claude Desktop:** turn Exalt Engine off and on in Claude's Settings > Extensions, or quit Claude
+- **Claude Desktop:** turn Exalt Engine off and on in Claude's Settings > Desktop app > Extensions, or quit Claude
   fully and open it again.
 - **Claude Code:** run `/mcp` and reconnect exalt-engine, or start a new session.
 - **VS Code:** run **MCP: List Servers** from the Command Palette, pick exalt-engine and **Restart**.
