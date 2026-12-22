@@ -297,12 +297,13 @@ SITE_ADDRESS = "exaltengine.com"
 
 
 @pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
-def test_every_footer_ends_with_the_sites_address_as_plain_text(site, page):
+def test_every_footer_ends_with_a_link_to_the_sites_address(site, page):
     html = (site / page).read_text(encoding="utf-8")
     footer = html[html.index('<footer class="site-footer">') :]
-    # the last thing in the disclaimer box, and not a link: the domain isn't live yet
-    assert re.search(rf'<p class="site-address">{re.escape(SITE_ADDRESS)}</p>\s*</div>\s*</footer>', footer)
-    assert not re.search(r"https?://(www\.)?exaltengine\.com", html)
+    # the last thing in the disclaimer box: the live site (GitHub Pages, with HTTPS), and the page's only link to it
+    link = f'<a href="https://{SITE_ADDRESS}/">{SITE_ADDRESS}</a>'
+    assert re.search(rf'<p class="site-address">{re.escape(link)}</p>\s*</div>\s*</footer>', footer)
+    assert len(re.findall(r"https?://(www\.)?exaltengine\.com", html)) == 1
 
 
 def test_the_share_image_names_the_same_address():

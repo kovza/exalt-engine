@@ -185,7 +185,7 @@ try {
     ok(/not affiliated with or endorsed by Grinding Gear Games/.test(disclaimer.textContent), 'disclaimer text');
     const address = disclaimer.querySelector('.site-address');
     eq(address.textContent, 'exaltengine.com');
-    eq(address.querySelectorAll('a').length, 0, 'plain text until the site is live');
+    eq([...address.querySelectorAll('a')].map((a) => a.getAttribute('href')), ['https://exaltengine.com/'], 'a link to the live site');
     eq(disclaimer.lastElementChild, address, 'the address comes last');
   });
 
