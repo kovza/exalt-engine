@@ -50,28 +50,29 @@ fully, open it again, and try one of the [prompts below](#example-prompts).
 
 ### The ChatGPT desktop app and Codex
 
-- **Main way:** the Exalt Engine plugin. [Install uv](#installing-uv), then in a terminal:
+- **Main way:** in the ChatGPT desktop app, [install uv](#installing-uv), then go to **Settings** > **MCP servers** >
+  **Add server**. Name it `exalt-engine`, choose **STDIO**, set the command to `uvx` and the arguments
+  to `exalt-engine@latest`, save, and restart the app. Then open `~/.codex/config.toml` (on Windows,
+  `%USERPROFILE%\.codex\config.toml`) and add `startup_timeout_sec = 60` under
+  `[mcp_servers.exalt-engine]`: the first start downloads Exalt Engine, which can take longer than the
+  app allows by default ([details](https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app)).
+  It works in threads that run on your computer (not tested yet).
+- **Or:** with the `codex` command, the Exalt Engine plugin. [Install uv](#installing-uv), then in a terminal:
 
   ```bash
   codex plugin marketplace add kovza/exalt-engine --ref release
   ```
 
-  Then install **exalt-engine** from `/plugins` in Codex, or from the Plugins tab in the ChatGPT desktop app, and
-  start a new thread. One install covers both: they share Codex's settings. In the ChatGPT desktop
-  app, it works in threads that run on your computer. No `codex` command, or using Codex's VS Code
-  extension (it takes no plugins)? Use the other way. The plugin gives Exalt Engine 60 seconds to
-  start, enough for the download on its first start.
-- **Or:** add it as a server. [Install uv](#installing-uv), then in a terminal:
+  Then install **exalt-engine** from `/plugins` in Codex, or from the Plugins tab in the ChatGPT desktop
+  app, and start a new thread. One install covers both: they share Codex's settings. The plugin gives
+  Exalt Engine 60 seconds to start, enough for the download on its first start. Using Codex's VS Code
+  extension (it takes no plugins)? Add it as a server instead:
 
   ```bash
   codex mcp add exalt-engine -- uvx exalt-engine@latest
   ```
 
-  Then, in `~/.codex/config.toml`, add `startup_timeout_sec = 60` under `[mcp_servers.exalt-engine]`:
-  the first start downloads Exalt Engine, which can take longer than Codex allows by default
-  ([details](https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app)). Without the `codex` command, in the
-  ChatGPT desktop app: **Settings** > **MCP servers** > **STDIO**, command `uvx`, arguments
-  `exalt-engine@latest`, then the same `startup_timeout_sec` line (not tested yet).
+  then add the same `startup_timeout_sec = 60` line to `~/.codex/config.toml`.
 
 ### Claude Code
 

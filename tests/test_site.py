@@ -169,11 +169,14 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
         assert "if you use the Claude Code plugin, install the plugin first" in text
         assert "your app may list every tool twice" in text
     assert "three steps" not in readme.lower() and "three steps" not in html.lower()
-    # The ChatGPT desktop app and Codex: the plugin first (tried in both on 21 December 2026), the server second
+    # The ChatGPT desktop app and Codex: the desktop app's own Settings first (it needs no codex command, Jay's
+    # call on 22 December 2026), then the plugin (tried in both on 21 December 2026), then the server command
     for text in (readme, html):
         codex = text[text.index("The ChatGPT desktop app and Codex"):]
         codex = " ".join(codex[:codex.index("### Claude Code\n" if text is readme else "Claude Code</h3>")].split())
-        assert codex.index("codex plugin marketplace add kovza/exalt-engine --ref release") < codex.index("codex mcp add exalt-engine")
+        desktop = codex.index("MCP servers")
+        assert desktop < codex.index("codex plugin marketplace add kovza/exalt-engine --ref release") < codex.index("codex mcp add exalt-engine")
+        assert "STDIO" in codex[desktop:desktop + 300] and ".codex" in codex and "config.toml" in codex
         # the plugin's .mcp.json gives it 60 seconds (Codex reads it); the server route sets the same by hand.
         # No fixed default is named: Codex's docs say 10 seconds, the Codex in the ChatGPT app gave 30
         assert "60 seconds to start" in codex and "startup_timeout_sec = 60" in codex
