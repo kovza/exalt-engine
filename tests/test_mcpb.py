@@ -148,4 +148,4 @@ def test_player_pages_link_the_release_file():
     for page in ("README.md", "website/setup.html", "docs/AI-APPS.md"):
         text = (ROOT / page).read_text(encoding="utf-8")
         assert bm.DOWNLOAD_URL in text, page
-        assert "Settings &gt; Extensions" in text or "Settings > Extensions" in text, page
+        assert any(path in text for path in ("Settings &gt; Extensions", "Settings > Extensions", "Settings → Desktop app → Extensions")), page
