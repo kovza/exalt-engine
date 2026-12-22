@@ -29,6 +29,7 @@ The plugin goes in its own folder, so installing it copies only these files, not
 .claude-plugin/marketplace.json        our own marketplace (lists the one plugin)
 plugins/exalt-engine/
   .claude-plugin/plugin.json           name, version, description, links, icon
+  .codex-plugin/plugin.json            the same, plus the logo and listing Codex and ChatGPT show
   .mcp.json                            how to start Exalt Engine
   README.md                            "install uv first", the install line, what it is (40+ words)
   logo.png                             the 512×512 logo (see LISTINGS.md)
@@ -42,6 +43,18 @@ plugins/exalt-engine/
   `privacy.html` and `terms.html`), and `network.hosts`: the hosts the server reaches (PyPI and
   files.pythonhosted.org, raw.githubusercontent.com, www.pathofexile.com). `logo.png` is a copy of
   `website/img/logo-512.png`; a test keeps them the same.
+- **`.codex-plugin/plugin.json`:** Codex and the ChatGPT desktop app read this file first and ignore
+  `.claude-plugin/plugin.json` when it's there. Claude Code doesn't read it, and its strict check
+  rejects unknown fields, so the listing (`interface`) can't go in the Claude manifest. The file
+  repeats the plugin's identity (`name`, `version`, `description`, `author`, `homepage`,
+  `repository`, `license`, `keywords`) and points `mcpServers` at the shared `./.mcp.json`. Its
+  `interface` holds the listing:
+  - `displayName`, and a `shortDescription` of 30 characters at most;
+  - `developerName`, and `category` `Entertainment` (one of OpenAI's fixed titles);
+  - the site, support, privacy and terms links;
+  - `logo` and `composerIcon`, both `./logo.png`. Without them ChatGPT shows a plain folder.
+
+  Its version moves with the others (the weekly update bumps it, and `release.yml` checks it).
 - **`marketplace.json`** at the repository's root: `name` (for example `exalt-engine`), `owner`, and
   `plugins` with one entry: `{"name": "exalt-engine", "source": "./plugins/exalt-engine"}`. Names such as
   `claude-plugins-official` are reserved; ours isn't.

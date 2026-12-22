@@ -66,11 +66,12 @@ jobs:
           errors = []
           if not init or init.group(1) != version:
               errors.append(f"src/exalt_engine/__init__.py has {init and init.group(1)!r}, pyproject.toml has {version!r}")
-          # The Claude Code plugin starts this exact version
+          # The plugin starts this exact version (.codex-plugin is what Codex and ChatGPT read)
           import json
-          plugin = json.load(open("plugins/exalt-engine/.claude-plugin/plugin.json")).get("version")
-          if plugin != version:
-              errors.append(f"plugins/exalt-engine/.claude-plugin/plugin.json has {plugin!r}, pyproject.toml has {version!r}")
+          for manifest in ("plugins/exalt-engine/.claude-plugin/plugin.json", "plugins/exalt-engine/.codex-plugin/plugin.json"):
+              plugin = json.load(open(manifest)).get("version")
+              if plugin != version:
+                  errors.append(f"{manifest} has {plugin!r}, pyproject.toml has {version!r}")
           args = json.load(open("plugins/exalt-engine/.mcp.json"))["mcpServers"]["exalt-engine"]["args"]
           if args != [f"exalt-engine=={version}", "serve", "--plugin"]:
               errors.append(f"plugins/exalt-engine/.mcp.json starts {args!r}, expected exalt-engine=={version}")

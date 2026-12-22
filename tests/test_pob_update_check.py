@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -439,6 +440,7 @@ PLUGIN_JSON = '{\n  "name": "exalt-engine",\n  "version": "0.1.0",\n  "license":
 MCP_JSON = ('{\n  "mcpServers": {\n    "exalt-engine": {\n      "command": "uvx",\n'
             '      "startup_timeout_sec": 60,\n      "args": ["exalt-engine==0.1.0", "serve", "--plugin"]\n    }\n  }\n}\n')
 PLUGIN_FILE = "plugins/exalt-engine/.claude-plugin/plugin.json"
+CODEX_FILE = "plugins/exalt-engine/.codex-plugin/plugin.json"
 MCP_FILE = "plugins/exalt-engine/.mcp.json"
 
 
@@ -450,13 +452,14 @@ def changes(**overrides):
     """(entries, old files, new files) for a well-formed update, with overrides of new contents."""
     old = {"scripts/pins.env": PINS_OLD, "src/exalt_engine/data/meta.json": "{}", "viewer/data/tree.json": "{}",
            "pyproject.toml": PYPROJECT, "src/exalt_engine/__init__.py": INIT, "uv.lock": LOCK,
-           PLUGIN_FILE: PLUGIN_JSON, MCP_FILE: MCP_JSON}
+           PLUGIN_FILE: PLUGIN_JSON, CODEX_FILE: PLUGIN_JSON, MCP_FILE: MCP_JSON}
     newf = {"scripts/pins.env": PINS_NEW, "src/exalt_engine/data/meta.json": META_NEW,
             "viewer/data/tree.json": '{"v": 2}',
             "pyproject.toml": bump(PYPROJECT, 'version = "{}"'),
             "src/exalt_engine/__init__.py": bump(INIT, '__version__ = "{}"'),
             "uv.lock": LOCK.replace('exalt-engine"\nversion = "0.1.0"', 'exalt-engine"\nversion = "0.1.1"'),
             PLUGIN_FILE: bump(PLUGIN_JSON, check.VERSION_LINES[PLUGIN_FILE]),
+            CODEX_FILE: bump(PLUGIN_JSON, check.VERSION_LINES[CODEX_FILE]),
             MCP_FILE: bump(MCP_JSON, check.VERSION_LINES[MCP_FILE])}
     newf.update(overrides)
     entries = [("100644", "100644", "M", p) for p in newf if newf[p] != old.get(p)]
@@ -541,6 +544,8 @@ def test_pins_env_must_change_and_expected_commit_must_be_a_sha():
      .replace('"anyio"', '"evil"'), True),
     (PLUGIN_FILE, PLUGIN_JSON.replace('"0.1.0"', '"0.1.1"'), False),
     (PLUGIN_FILE, PLUGIN_JSON.replace('"0.1.0"', '"0.1.1"').replace('"MIT"', '"evil"'), True),
+    (CODEX_FILE, PLUGIN_JSON.replace('"0.1.0"', '"0.1.1"'), False),
+    (CODEX_FILE, PLUGIN_JSON.replace('"0.1.0"', '"0.1.1"').replace('"MIT"', '"evil"'), True),
     (MCP_FILE, MCP_JSON.replace("==0.1.0", "==0.1.1"), False),
     (MCP_FILE, MCP_JSON.replace("==0.1.0", "==0.1.1").replace('"uvx"', '"evil"'), True),  # another command
     (MCP_FILE, MCP_JSON.replace('"exalt-engine==0.1.0"', '"evil==0.1.1"'), True),  # another package
@@ -556,6 +561,8 @@ def test_missing_version_bump_and_wrong_meta_commit_hold():
     assert any("doesn't carry the version bump" in r for r in run_check(entries, old, newf))
     entries, old, newf = changes(**{MCP_FILE: MCP_JSON})  # the plugin would start the old version
     assert any(f"`{MCP_FILE}` doesn't carry the version bump" in r for r in run_check(entries, old, newf))
+    entries, old, newf = changes(**{CODEX_FILE: PLUGIN_JSON})  # Codex and ChatGPT would see the old version
+    assert any(f"`{CODEX_FILE}` doesn't carry the version bump" in r for r in run_check(entries, old, newf))
     entries, old, newf = changes(**{"src/exalt_engine/data/meta.json": json.dumps({"pobCommit": "a" * 40})})
     assert any("pobCommit" in r for r in run_check(entries, old, newf))
     entries, old, newf = changes(**{"src/exalt_engine/data/meta.json": "not json"})
@@ -706,3 +713,9 @@ def test_an_update_is_tested_on_all_three_systems_before_it_can_release():
     # all-platforms means these three, and one system failing doesn't cancel the others
     assert "inputs.all-platforms" in ci and '["ubuntu-latest", "macos-latest", "windows-latest"]' in ci
     assert "fail-fast: false" in ci
+
+
+def test_the_update_commits_every_file_that_carries_the_version():
+    wf = (WORKFLOWS / "update-pob.yml").read_text(encoding="utf-8")
+    add = re.search(r"git add (pyproject\.toml[^\n\\]*(?:\\\n[^\n\\]*)*)", wf).group(1)
+    assert sorted(add.replace("\\\n", " ").split()) == sorted(check.VERSION_LINES)

@@ -282,13 +282,14 @@ jobs:
           }
 
           # The release this update becomes: our own edit of pyproject.toml, __init__.py, uv.lock
-          # and the Claude Code plugin's two files, checked by uv without building anything.
+          # and the plugin's three files, checked by uv without building anything.
           # (The tree is still the base.)
           read -r old_version version < <(check bump-version --root "$GITHUB_WORKSPACE")
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::version bump failed"; exit 1; fi
           uv lock --check --no-build
           git add pyproject.toml src/exalt_engine/__init__.py uv.lock \
-            plugins/exalt-engine/.claude-plugin/plugin.json plugins/exalt-engine/.mcp.json
+            plugins/exalt-engine/.claude-plugin/plugin.json plugins/exalt-engine/.codex-plugin/plugin.json \
+            plugins/exalt-engine/.mcp.json
 
           # Nothing is applied unless every path the patch names is allowlisted data.
           check check-patch "$patch" --out "$RUNNER_TEMP/patch-reasons.json" > /dev/null

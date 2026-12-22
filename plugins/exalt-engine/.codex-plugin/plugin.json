@@ -1,0 +1,27 @@
+{
+  "name": "exalt-engine",
+  "version": "0.1.0",
+  "description": "An open-source AI theorycrafter for Path of Exile 2. Your AI tries build ideas; Exalt Engine tunes them, keeping only those that hold up in Path of Building.",
+  "author": {
+    "name": "Exalt Engine",
+    "url": "https://github.com/kovza/exalt-engine"
+  },
+  "homepage": "https://exaltengine.com",
+  "repository": "https://github.com/kovza/exalt-engine",
+  "license": "MIT",
+  "keywords": ["path-of-exile-2", "poe2", "theorycrafting", "path-of-building", "builds"],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Exalt Engine",
+    "shortDescription": "PoE2 build theorycrafter",
+    "longDescription": "An open-source AI theorycrafter for Path of Exile 2. Your AI tries build ideas; Exalt Engine tunes them, keeping only those that hold up in Path of Building.",
+    "developerName": "Exalt Engine",
+    "category": "Entertainment",
+    "websiteURL": "https://exaltengine.com",
+    "supportURL": "https://github.com/kovza/exalt-engine/issues",
+    "privacyPolicyURL": "https://exaltengine.com/privacy.html",
+    "termsOfServiceURL": "https://exaltengine.com/terms.html",
+    "logo": "./logo.png",
+    "composerIcon": "./logo.png"
+  }
+}

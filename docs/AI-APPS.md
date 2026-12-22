@@ -40,7 +40,8 @@ After adding Exalt Engine, restart the app (or refresh its MCP list) and ask:
 
 The plugin is the Claude Code plugin in this repository (`.claude-plugin/marketplace.json` and
 `plugins/exalt-engine`); these apps read that format as it is, by their docs as checked on
-21 December 2026. It needs the repository to be public and Exalt Engine on PyPI, and it starts one
+21 December 2026. Codex and the ChatGPT desktop app read the plugin's `.codex-plugin/plugin.json`
+first, which repeats it and adds the logo and listing they show. It needs the repository to be public and Exalt Engine on PyPI, and it starts one
 exact version (`exalt-engine==X.Y.Z`), so it updates when the plugin updates, not on each restart. Use
 one route per app, the plugin or `setup`: with both, the app may list every tool twice. uv is needed
 either way. Of the plugin routes, only Codex and the ChatGPT desktop app's has been tried (on
@@ -91,7 +92,7 @@ the plugin covers the CLI and the desktop app. `setup` doesn't do Codex yet.
 
 **Main way: the Exalt Engine plugin** (once the repository is public; tested on 21 December 2026 with
 a local copy of the marketplace, in Codex and the ChatGPT desktop app). Codex reads Claude Code's
-plugin format as it is. In a terminal:
+plugin format, and the plugin's own `.codex-plugin/plugin.json` adds the logo it shows. In a terminal:
 
 ```bash
 codex plugin marketplace add kovza/exalt-engine --ref release
@@ -403,8 +404,9 @@ GitHub repository to be public.
 
 ### Claude Code plugin (and Anthropic's directory)
 
-- **In the repository now:** `plugins/exalt-engine` (its `.claude-plugin/plugin.json`, a `.mcp.json`
-  that starts `uvx exalt-engine==X.Y.Z serve --plugin`, a README and the logo) and our own marketplace,
+- **In the repository now:** `plugins/exalt-engine` (its `.claude-plugin/plugin.json`, a
+  `.codex-plugin/plugin.json` for Codex and ChatGPT, a `.mcp.json` that starts
+  `uvx exalt-engine==X.Y.Z serve --plugin`, a README and the logo) and our own marketplace,
   `.claude-plugin/marketplace.json`. The directory doesn't take `@latest`, hence the exact version;
   see [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
 - **How players add it:** `/plugin install exalt-engine --marketplace kovza/exalt-engine#release`
