@@ -3,9 +3,8 @@
 `uvx exalt-engine setup` sets up the apps it knows about for you (see the [README](../README.md#install)).
 This page is for doing it by hand, app by app, and for apps that `setup` doesn't know yet.
 
-> **Not tested yet.** Every step below starts Exalt Engine with `uvx exalt-engine@latest`, which
-> downloads it from PyPI. Exalt Engine isn't on PyPI until the public release, so most of these steps
-> can't be tried until then; the sections that were tried say so. Each section says where its steps come from and when that page was
+> Every step below starts Exalt Engine with `uvx exalt-engine@latest`, which downloads it from PyPI.
+> Each section says which of its steps were tried, where its steps come from and when that page was
 > checked. AI apps change their settings often: if a step doesn't match what you see, the app's own
 > page is the one to trust.
 
@@ -28,7 +27,7 @@ After adding Exalt Engine, restart the app (or refresh its MCP list) and ask:
 |---|---|---|
 | Claude Code | yes | `/plugin install exalt-engine --marketplace kovza/exalt-engine#release` |
 | Claude Desktop | checks for the [extension](#claude-desktop) | in the Code tab and in Cowork on your computer; not in Chat |
-| Codex CLI and the ChatGPT desktop app | no: [the plugin, or by hand](#codex-and-the-chatgpt-desktop-app) | `codex plugin marketplace add kovza/exalt-engine --ref release` (the main way; tested) |
+| Codex CLI and the ChatGPT desktop app | no: [the plugin, or by hand](#codex-and-the-chatgpt-desktop-app) | the main way, tested: in the ChatGPT desktop app, Settings > Plugins > Add > Add a marketplace (`kovza/exalt-engine`, Git ref `release`); in a terminal, `codex plugin marketplace add kovza/exalt-engine --ref release` |
 | Codex IDE extension | no: the same file as the CLI | no plugins in the IDE extension |
 | ChatGPT on the web or phone | [not possible](#chatgpt-on-the-web-not-possible) | not possible |
 | Antigravity | yes | not yet: it needs its own manifest |
@@ -87,30 +86,44 @@ released: [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
 ## Codex and the ChatGPT desktop app
 
 The Codex app is now part of the ChatGPT desktop app (`codex app` opens it). The ChatGPT desktop app,
-the Codex CLI and the Codex IDE extension share one settings file, so one server entry covers all three;
-the plugin covers the CLI and the desktop app. `setup` doesn't do Codex yet.
+the Codex CLI and the Codex IDE extension share one settings file, so one install covers them: the
+plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do Codex yet.
+Every way below runs `uvx`, so [install uv](../README.md#installing-uv) first. In the ChatGPT desktop
+app, Exalt Engine works only in threads that run on your computer.
 
-**Main way: the Exalt Engine plugin** (once the repository is public; tested on 21 December 2026 with
-a local copy of the marketplace, in Codex and the ChatGPT desktop app). Codex reads Claude Code's
-plugin format, and the plugin's own `.codex-plugin/plugin.json` adds the logo it shows. In a terminal:
-
-```bash
-codex plugin marketplace add kovza/exalt-engine --ref release
-```
-
-then `/plugins` in the Codex CLI, or the Plugins tab in the ChatGPT desktop app, and install
-**exalt-engine**. Start a new thread afterwards. In the ChatGPT desktop app, Exalt Engine works only in
-threads that run on your computer. `codex plugin marketplace upgrade` updates it. A ChatGPT workspace
-admin can also import the marketplace from GitHub for the whole workspace.
+**Main way: the Exalt Engine plugin, from the ChatGPT desktop app** (tested on a Mac and on Windows,
+22 December 2026). Go to **Settings** > **Plugins** > **Add** > **Add a marketplace**. Enter
+`kovza/exalt-engine` as the source and `release` as the Git ref, leave Sparse paths empty, and click
+**Add marketplace**. Then install **exalt-engine** from the **Personal** list (the **+** button) and
+start a new thread. Codex reads Claude Code's plugin format, and the plugin's own
+`.codex-plugin/plugin.json` adds the logo it shows. A ChatGPT workspace admin can also import the
+marketplace from GitHub for the whole workspace.
 
 The plugin gives Exalt Engine 60 seconds to start (`startup_timeout_sec = 60` in its own `.mcp.json`,
 which Codex reads). Codex's docs give a server 10 seconds by default (the Codex in the ChatGPT desktop
 app, version 0.179, gave 30 in our test), and the first start downloads Exalt Engine: 4–6 seconds on a
 fast connection, longer on a slow one. Each Exalt Engine tool call takes about 10–15 seconds on a
-recent computer, inside Codex's default 60-second limit per call.
+recent computer, inside Codex's default 60-second limit per call. `codex plugin marketplace upgrade`
+updates the plugin.
 
-**Or add it as a server**, for the IDE extension (which takes no plugins) or without the `codex`
-command. Add this to `~/.codex/config.toml` (create the file if it isn't there):
+**Or add it as a server, from the ChatGPT desktop app** (tested on a Mac and on Windows, 22 December
+2026). First run `uvx exalt-engine@latest --version` in a terminal: it downloads Exalt Engine, so the
+first start is quick (this form has no start time setting). Then go to **Settings** > **Plugins** >
+**Add** > **Add MCP server**. Name it `exalt-engine`, choose **STDIO**, set Command to launch to `uvx`
+and Arguments to `exalt-engine@latest`, leave the rest empty, click **Save** and start a new thread.
+This route starts `@latest`, so it updates on each restart.
+
+**Or the plugin, with the `codex` command** (tested on a Mac, 21 December 2026). In a terminal:
+
+```bash
+codex plugin marketplace add kovza/exalt-engine --ref release
+```
+
+then `/plugins` in the Codex CLI, install **exalt-engine** and start a new thread.
+
+**Or add it as a server by hand**, for the IDE extension (which takes no plugins). Add this to
+`~/.codex/config.toml` (on Windows, `%USERPROFILE%\.codex\config.toml`; create the file if it isn't
+there):
 
 ```toml
 [mcp_servers.exalt-engine]
@@ -121,12 +134,9 @@ startup_timeout_sec = 60
 
 Or from a terminal: `codex mcp add exalt-engine -- uvx exalt-engine@latest` (then add the
 `startup_timeout_sec` line by hand). `codex mcp list` shows it, and `codex mcp remove exalt-engine`
-takes it out. In the ChatGPT desktop app, **Settings** > **Plugins** > **Add** > **Add MCP server**
-adds one too: choose **STDIO**, set Command to launch to `uvx` and Arguments to `exalt-engine@latest`,
-and leave the rest empty (tested on a Mac and on Windows, 22 December 2026). That form has no start
-time setting, so run `uvx exalt-engine@latest --version` first: it downloads Exalt Engine, and the
-first start is then quick. This route starts `@latest`, so it updates on each restart. Use one route,
-the plugin or the server entry: with both, Codex may list every tool twice.
+takes it out. A server entry starts `@latest`, so it updates on each restart.
+
+Use one way, the plugin or a server entry: with both, Codex may list every tool twice.
 
 *Sources: [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), [the config reference](https://learn.chatgpt.com/docs/config-file/config-reference),
 [plugins](https://learn.chatgpt.com/docs/plugins), [building plugins](https://developers.openai.com/plugins/build/plugins)
