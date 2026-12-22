@@ -87,13 +87,14 @@ it starts one exact version, and its players get a new one when the plugin updat
 ## Cutting a release by hand
 
 1. Bump the version in `pyproject.toml` and `src/exalt_engine/__init__.py` (they must match), and
-   in the Claude Code plugin: `"version"` in `plugins/exalt-engine/.claude-plugin/plugin.json` and
-   `exalt-engine==X.Y.Z` in `plugins/exalt-engine/.mcp.json`. Then run `uv lock` (the lock file
-   records the project's own version).
+   in the plugin: `"version"` in `plugins/exalt-engine/.claude-plugin/plugin.json` and
+   `plugins/exalt-engine/.codex-plugin/plugin.json`, and `exalt-engine==X.Y.Z` in
+   `plugins/exalt-engine/.mcp.json`. Then run `uv lock` (the lock file records the project's own
+   version).
 2. Commit: `git commit -am "Release vX.Y.Z"`.
 3. Tag and push: `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 
-`release.yml` checks that the tag matches both version strings, and the plugin's two, and builds
+`release.yml` checks that the tag matches both version strings, and the plugin's three, and builds
 five wheels:
 `manylinux_2_17` x86_64 and aarch64, macOS 11+ arm64 and x86_64, and Windows x64. The Linux builds
 run in digest-pinned manylinux2014 images and fail if the bundled LuaJIT needs a glibc newer than
@@ -204,7 +205,7 @@ code, and neither can write to the repository.
    commit and takes a copy of `scripts/pob_update_check.py` from it, outside the work tree, which
    runs every check below with `python3 -I`. It does the patch version bump itself
    (`pyproject.toml`, `src/exalt_engine/__init__.py`, exalt-engine's entry in `uv.lock`, confirmed
-   with `uv lock --check`, and the plugin's `plugin.json` and `.mcp.json`). It checks the paths the patch names against the allowlist
+   with `uv lock --check`, and the plugin's two `plugin.json` files and `.mcp.json`). It checks the paths the patch names against the allowlist
    and applies it only if they all pass. Then it recomputes everything that changed relative to
    `main` and checks that against the allowlist too. If either check fails, the job fails and
    nothing is pushed. Otherwise it commits and pushes the branch `update-pob/<commit>`. The squash
@@ -262,7 +263,8 @@ of the index against `main` rather than taken from the artifact:
 - the patch names a path outside the allowlist, renames or copies a file, or is empty;
 - a file other than `scripts/pins.env`, `src/exalt_engine/data/*.json`, `viewer/data/tree.json`,
   `pyproject.toml`, `src/exalt_engine/__init__.py`, `uv.lock` or the plugin's
-  `plugins/exalt-engine/.claude-plugin/plugin.json` and `plugins/exalt-engine/.mcp.json` changed. This includes deleted,
+  `plugins/exalt-engine/.claude-plugin/plugin.json`, `plugins/exalt-engine/.codex-plugin/plugin.json`
+  and `plugins/exalt-engine/.mcp.json` changed. This includes deleted,
   renamed, symlinked or executable files, and new files outside `src/exalt_engine/data/`;
 - `scripts/pins.env` changed anywhere but its `POB_COMMIT=` line, or not to the expected commit;
 - a version file changed anything but its version line (in `uv.lock`, only exalt-engine's own

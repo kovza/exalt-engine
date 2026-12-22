@@ -128,8 +128,10 @@ VERSION_LINES = {  # file -> the one line that holds the version
     "pyproject.toml": 'version = "{}"',
     "src/exalt_engine/__init__.py": '__version__ = "{}"',
     "uv.lock": 'version = "{}"',
-    # The Claude Code plugin starts this exact version, so it moves with the package
+    # The Claude Code plugin starts this exact version, so it moves with the package. Codex and the
+    # ChatGPT desktop app read .codex-plugin/plugin.json first, so its version moves too.
     "plugins/exalt-engine/.claude-plugin/plugin.json": '  "version": "{}",',
+    "plugins/exalt-engine/.codex-plugin/plugin.json": '  "version": "{}",',
     "plugins/exalt-engine/.mcp.json": '      "args": ["exalt-engine=={}", "serve", "--plugin"]',
 }
 PACKAGE_NAME = "exalt-engine"
