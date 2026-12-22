@@ -1,0 +1,177 @@
+{
+  "wizard": "steps",
+  "steps": [
+    {
+      "step": 1,
+      "id": "what",
+      "question": "What would you like?",
+      "options": [
+        {
+          "value": "new",
+          "label": "Make a new build",
+          "detail": "Pick a class, and a skill if you have one in mind."
+        },
+        {
+          "value": "improve",
+          "label": "Improve my build",
+          "detail": "Paste your Path of Building code, or describe your build."
+        },
+        {
+          "value": "surprise",
+          "label": "Surprise me",
+          "detail": "The AI picks the class, ascendancy and main skill: an unusual but strong build."
+        }
+      ],
+      "note": "Surprise me goes straight to the last step."
+    },
+    {
+      "step": 2,
+      "id": "class",
+      "for": "new",
+      "question": "Which class, and which ascendancy?",
+      "classes": [
+        {
+          "name": "Druid",
+          "ascendancies": [
+            "Oracle",
+            "Shaman"
+          ]
+        },
+        {
+          "name": "Duelist",
+          "ascendancies": [
+            "Knight",
+            "Master at Arms"
+          ]
+        },
+        {
+          "name": "Huntress",
+          "ascendancies": [
+            "Amazon",
+            "Ritualist",
+            "Spirit Walker"
+          ]
+        },
+        {
+          "name": "Mercenary",
+          "ascendancies": [
+            "Gemling Legionnaire",
+            "Tactician",
+            "Witchhunter"
+          ]
+        },
+        {
+          "name": "Monk",
+          "ascendancies": [
+            "Acolyte of Chayula",
+            "Invoker",
+            "Martial Artist"
+          ]
+        },
+        {
+          "name": "Ranger",
+          "ascendancies": [
+            "Deadeye",
+            "Pathfinder"
+          ]
+        },
+        {
+          "name": "Shadow",
+          "ascendancies": [
+            "Assassin",
+            "Infiltrator"
+          ]
+        },
+        {
+          "name": "Sorceress",
+          "ascendancies": [
+            "Chronomancer",
+            "Disciple of Varashta",
+            "Stormweaver"
+          ]
+        },
+        {
+          "name": "Warrior",
+          "ascendancies": [
+            "Smith of Kitava",
+            "Titan",
+            "Warbringer"
+          ]
+        },
+        {
+          "name": "Witch",
+          "ascendancies": [
+            "Abyssal Lich",
+            "Blood Mage",
+            "Infernalist",
+            "Lich"
+          ]
+        }
+      ],
+      "note": "The ascendancy can be left to the AI."
+    },
+    {
+      "step": 2,
+      "id": "build",
+      "for": "improve",
+      "question": "What's your build?",
+      "note": "Paste its Path of Building code (Path of Building: Import/Export Build > Generate), or describe it in a few sentences."
+    },
+    {
+      "step": 3,
+      "id": "skill",
+      "for": "new",
+      "question": "Which main skill?",
+      "note": "Name one (e.g. Spark), or leave it to the AI."
+    },
+    {
+      "step": 3,
+      "id": "keep_skill",
+      "for": "improve",
+      "question": "Keep your main skill?",
+      "options": [
+        {
+          "value": true,
+          "label": "Keep my main skill",
+          "detail": "Change what helps it, not the skill."
+        },
+        {
+          "value": false,
+          "label": "Change anything",
+          "detail": "The main skill may change too."
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "id": "mode",
+      "for": "new",
+      "question": "What kind of build?",
+      "options": [
+        {
+          "value": "open",
+          "label": "Strongest build, meta or not",
+          "detail": "The default."
+        },
+        {
+          "value": "off-meta",
+          "label": "Something few people play",
+          "detail": "Leaves out the popular combinations.",
+          "needs": "Needs poe.ninja data; without it, this runs as the strongest build, and the AI says so."
+        },
+        {
+          "value": "refine-meta",
+          "label": "Improve a popular build",
+          "detail": "Starts from what top players run and makes it better.",
+          "needs": "Needs poe.ninja data; without it, this runs as the strongest build, and the AI says so."
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "id": "start",
+      "question": "Check the choices and start."
+    }
+  ],
+  "how": "The user is choosing on the card shown with this result. Say one short line that they can pick there, then stop and wait: their message will start with \"Start my build with the Exalt Engine wizard: \" and name a plan_id to call start_wizard with. Don't ask these questions in the chat, and don't answer them yourself."
+}

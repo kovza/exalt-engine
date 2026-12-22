@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Exalt Engine · PoE2 build viewer</title>
+  <meta name="description" content="Paste a Path of Building (PoE2) code and see the build: stats, skills, gear and passive tree.">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="stylesheet" href="css/viewer.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="app-brand" href="index.html">
+        <img class="app-logo" src="img/logo-96.jpg" width="40" height="40" alt="">
+        <span class="app-name">Exalt Engine</span>
+        <span class="app-chip">PoE2</span>
+      </a>
+      <nav class="app-tabs" aria-label="Pages">
+        <a class="app-tab app-tab-new-build" href="start.html">New Build</a>
+        <a class="app-tab app-tab-viewer" href="index.html" data-view="viewer" aria-current="page">Build Viewer</a>
+        <a id="nav-builds" class="app-tab app-tab-builds" href="index.html?view=builds" data-view="builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-title is-compact">
+      <h1>Build viewer</h1>
+      <p class="tagline">Paste a Path of Building (Path of Exile 2) code to see the build.</p>
+    </div>
+
+    <section class="panel input-panel" aria-labelledby="input-title">
+      <h2 id="input-title" class="visually-hidden">Build code</h2>
+      <label for="code-input" class="field-label">Path of Building code</label>
+      <textarea id="code-input" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"
+        placeholder="eNrtXGtz2zYS..."></textarea>
+      <div class="input-actions">
+        <button type="button" id="show-btn" class="btn btn-primary">Show build</button>
+        <button type="button" id="share-btn" class="btn" disabled>Copy share link</button>
+        <button type="button" id="save-btn" class="btn" disabled>Save build</button>
+        <button type="button" id="compare-with-btn" class="btn" disabled aria-expanded="false" aria-controls="compare-with">Compare with&hellip;</button>
+        <button type="button" id="share-img-btn" class="btn" disabled>Share image</button>
+        <button type="button" id="copy-img-btn" class="btn" disabled hidden>Copy image</button>
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="hint">Paste the code itself. Links to pobb.in, pastebin and similar sites can't be opened here,
+        because this page has no server: open the link, copy the code and paste it above.
+        Your code never leaves your browser.</p>
+      <div id="error" class="error" role="alert" hidden></div>
+      <div id="share-fallback" class="share-fallback" hidden>
+        <label for="share-url" class="field-label">Copy this link:</label>
+        <input id="share-url" type="text" readonly>
+      </div>
+      <div id="compare-with" class="compare-with" hidden>
+        <label for="compare-input" class="field-label">Second build code (B), to compare with the build shown (A)</label>
+        <textarea id="compare-input" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"
+          placeholder="eNrtXGtz2zYS..."></textarea>
+        <div class="input-actions">
+          <button type="button" id="compare-go" class="btn btn-primary">Compare</button>
+          <button type="button" id="compare-cancel" class="btn">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare" class="compare" hidden aria-labelledby="compare-title">
+      <div class="panel compare-bar">
+        <h2 id="compare-title" class="compare-title">Comparing two builds</h2>
+        <div class="input-actions compare-actions">
+          <button type="button" id="compare-back" class="btn">&larr; Back to build</button>
+          <button type="button" id="compare-share" class="btn">Copy compare link</button>
+          <span id="compare-status" class="status" role="status" aria-live="polite"></span>
+        </div>
+        <div id="compare-share-fallback" class="share-fallback" hidden>
+          <label for="compare-share-url" class="field-label">Copy this link:</label>
+          <input id="compare-share-url" type="text" readonly>
+        </div>
+      </div>
+
+      <div id="compare-heads" class="cmp-heads"></div>
+
+      <section class="panel" aria-labelledby="cmp-stats-title">
+        <h3 id="cmp-stats-title">Headline stats</h3>
+        <div id="cmp-stats"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="cmp-skill-title">
+        <h3 id="cmp-skill-title">Main skill and supports</h3>
+        <div id="cmp-skill"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="cmp-passives-title">
+        <h3 id="cmp-passives-title">Keystones and notables</h3>
+        <div id="cmp-passives"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="cmp-gear-title">
+        <h3 id="cmp-gear-title">Gear</h3>
+        <div id="cmp-gear"></div>
+      </section>
+    </section>
+
+    <details id="library" class="panel library">
+      <summary class="library-summary">
+        <h2 id="library-title" class="library-title">My Saved Builds</h2>
+        <span id="library-count" class="library-count"></span>
+      </summary>
+      <p class="hint library-note">Saved in this browser only.</p>
+      <p id="library-status" class="status library-status" role="status" aria-live="polite"></p>
+      <p id="library-empty" class="muted library-empty" hidden>No saved builds yet. Show a build and press &ldquo;Save build&rdquo;.</p>
+      <ol id="library-list" class="library-list" aria-labelledby="library-title"></ol>
+      <div id="library-actions" class="library-actions" hidden>
+        <button type="button" id="library-compare" class="btn" disabled>Compare</button>
+        <span id="library-pick-hint" class="hint">Tick two builds to compare them.</span>
+      </div>
+    </details>
+
+    <section id="build" class="build" hidden aria-label="Build">
+      <div class="panel build-header">
+        <div id="build-portrait" class="build-portrait"></div>
+        <div class="build-title">
+          <h2 id="build-name"></h2>
+          <p id="build-meta" class="build-meta"></p>
+        </div>
+        <div id="build-points" class="build-points" hidden></div>
+      </div>
+
+      <div id="stats" class="stats-grid" aria-label="Headline stats"></div>
+
+      <details id="engine-panel" class="panel engine-panel" open hidden>
+        <summary><h3 id="engine-title">Important notes</h3></summary>
+        <div id="engine-notes"></div>
+        <div id="code-notes" class="code-notes" hidden>
+          <h4 id="code-notes-title" class="code-notes-title">Saved in the build code</h4>
+          <div id="notes" class="notes"></div>
+        </div>
+      </details>
+
+      <div class="tree-layout">
+        <section class="panel tree-panel" aria-labelledby="tree-title">
+          <div class="panel-head">
+            <h3 id="tree-title">Passive tree</h3>
+            <div class="tree-controls">
+              <button type="button" class="btn btn-small" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" class="btn btn-small" id="zoom-out" aria-label="Zoom out">&minus;</button>
+              <button type="button" class="btn btn-small" id="fit-build">Fit build</button>
+              <button type="button" class="btn btn-small" id="fit-all">Whole tree</button>
+            </div>
+          </div>
+          <p id="tree-notice" class="notice" hidden></p>
+          <div id="tree-wrap" class="tree-wrap">
+            <canvas id="tree-canvas" role="img" aria-label="Passive skill tree with the build's allocated nodes highlighted"></canvas>
+            <div class="tree-tooltip" hidden></div>
+            <div id="tree-loading" class="tree-loading">Loading passive tree...</div>
+          </div>
+          <p class="hint tree-hint">Drag to pan, scroll or pinch to zoom, hover or tap a node for details.</p>
+        </section>
+
+        <aside class="panel tree-side" aria-labelledby="alloc-title">
+          <h3 id="alloc-title">Allocated passives</h3>
+          <p id="alloc-counts" class="muted"></p>
+          <div id="alloc-lists"></div>
+        </aside>
+      </div>
+
+      <div class="two-col">
+        <section class="panel" aria-labelledby="skills-title">
+          <h3 id="skills-title">Skills</h3>
+          <div id="skills"></div>
+        </section>
+        <section class="panel" aria-labelledby="gear-title">
+          <h3 id="gear-title">Gear</h3>
+          <div id="gear"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="disclaimer">
+      <h2 class="disclaimer-title">About and disclaimer</h2>
+      <p>Exalt Engine is an open-source helper that lets your own AI invent Path of Exile 2 builds and
+        scores them with the calculation engine of Path of Building. This page shows any PoE2 PoB code:
+        everything is decoded in your browser and nothing is uploaded. Stats shown are the ones saved
+        inside the code by Path of Building when it was exported.</p>
+      <p>Exalt Engine is an unofficial fan project, not affiliated with or endorsed by Grinding Gear Games.
+        "Path of Exile" and "Path of Exile 2" are trademarks of Grinding Gear Games.</p>
+      <p>Calculation engine and passive tree data come from
+        <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" rel="noopener noreferrer">Path of Building Community (PoE2)</a>,
+        MIT License. Game data is &copy; Grinding Gear Games.
+        <span id="portrait-credit" hidden>Path of Exile art &copy; Grinding Gear Games. Not affiliated with GGG.</span> <a href="NOTICE.txt">Licenses and notices</a>.</p>
+      <p class="site-address">exaltengine.com</p>
+    </div>
+  </footer>
+</body>
+</html>

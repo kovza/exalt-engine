@@ -1,0 +1,57 @@
+{
+  "name": "Chain Storm Deadeye",
+  "class": "Ranger",
+  "ascendancy": "Deadeye",
+  "level": 90,
+  "main_skill": {
+    "name": "Lightning Arrow",
+    "supports": [
+      "Chain I",
+      "Lightning Attunement",
+      "Elemental Focus",
+      "Elemental Armament I"
+    ]
+  },
+  "ascendancy_nodes": [
+    "Endless Munitions",
+    "Called Shots"
+  ],
+  "passives": [
+    "Feathered Fletching",
+    "Power Shots",
+    "Quick Fingers",
+    "Full Salvo",
+    "Careful Aim",
+    "Clean Shot",
+    "Advanced Munitions",
+    "Adaptable Assault",
+    "Lightning Quick",
+    "Electric Amplification"
+  ],
+  "attribute_preference": "dexterity",
+  "items": [
+    {
+      "unique": "Lioneye's Glare"
+    },
+    {
+      "base": "Leather Vest",
+      "name": "Storm Hide",
+      "mods": [
+        "+40 to Dexterity",
+        "+90 to maximum Life",
+        "+40% to Lightning Resistance",
+        "+35% to Cold Resistance"
+      ]
+    },
+    {
+      "base": "Emerald Ring",
+      "name": "Arc Band",
+      "mods": [
+        "+35% to Fire Resistance",
+        "Adds 3 to 60 Lightning Damage to Attacks"
+      ],
+      "slot": "Ring 1"
+    }
+  ],
+  "why": "Endless Munitions adds extra arrows and Lightning Arrow's chains turn each one into more area hits; Lioneye's Glare can't miss, so the clear never stalls."
+}

@@ -1,0 +1,89 @@
+name: Bug report
+description: Something doesn't work, or a build Exalt Engine gave you looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it! A security problem? Please don't open an issue: report it privately,
+        as [SECURITY.md](https://github.com/kovza/exalt-engine/blob/main/SECURITY.md) explains.
+
+        Please leave out anything personal from what you paste.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - Installing or starting Exalt Engine
+        - A build looks wrong (a number, a passive, gear or a skill)
+        - The build card or the viewer
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, and what you saw. Error messages are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: pob-code
+    attributes:
+      label: The build's PoB code, or your prompt
+      description: >-
+        For a build that looks wrong, the PoB code matters most: the build card's "Copy PoB code" button.
+        Otherwise, what you asked your AI for (the prompt, or the Start a build choices).
+    validations:
+      required: false
+  - type: textarea
+    id: pob-shows
+    attributes:
+      label: What Path of Building shows
+      description: If you imported the same code into Path of Building, what it shows.
+    validations:
+      required: false
+  - type: dropdown
+    id: app
+    attributes:
+      label: AI app
+      options:
+        - Claude Desktop
+        - Claude Code
+        - Codex (app, CLI or IDE extension)
+        - ChatGPT desktop app
+        - Cursor (Grok Build)
+        - VS Code (GitHub Copilot)
+        - Devin Desktop (formerly Windsurf)
+        - Antigravity
+        - Gemini CLI
+        - Another app
+        - None (the setup command, or the viewer on its own)
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Exalt Engine version
+      description: >-
+        If it runs, the output of `uvx exalt-engine --version`. With the Claude Desktop extension or a
+        plugin, the version your app shows for it.
+      placeholder: exalt-engine 0.1.0 (Path of Building PoE2 …)
+    validations:
+      required: false

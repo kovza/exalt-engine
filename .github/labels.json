@@ -1,0 +1,17 @@
+[
+  {"name": "bug", "color": "D73A4A", "description": "Something doesn't work as it should"},
+  {"name": "enhancement", "color": "A2EEEF", "description": "A new feature, or an improvement"},
+  {"name": "planned", "color": "0E8A16", "description": "On the roadmap: we mean to build it"},
+  {"name": "question", "color": "D876E3", "description": "How something works, or how to use it"},
+  {"name": "needs-review", "color": "D93F0B", "description": "Automated update held back by its guard rails"},
+  {"name": "app: claude-desktop", "color": "1D76DB", "description": "Claude Desktop"},
+  {"name": "app: claude-code", "color": "1D76DB", "description": "Claude Code, with the plugin or the setup command"},
+  {"name": "app: codex", "color": "1D76DB", "description": "Codex: the app, the CLI or the IDE extension"},
+  {"name": "app: chatgpt", "color": "1D76DB", "description": "The ChatGPT desktop app"},
+  {"name": "app: cursor", "color": "1D76DB", "description": "Cursor (Grok Build)"},
+  {"name": "app: vs-code", "color": "1D76DB", "description": "VS Code with GitHub Copilot"},
+  {"name": "app: other", "color": "1D76DB", "description": "An AI app without its own label"},
+  {"name": "os: windows", "color": "5319E7", "description": "Happens on Windows"},
+  {"name": "os: macos", "color": "5319E7", "description": "Happens on macOS"},
+  {"name": "os: linux", "color": "5319E7", "description": "Happens on Linux"}
+]

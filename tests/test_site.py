@@ -1,0 +1,459 @@
+"""The public site (GitHub Pages): viewer plus About, How to set up, Privacy and Terms, which the local viewer leaves out."""
+
+import importlib.util
+import re
+import urllib.error
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_PAGES = ("about.html", "setup.html")  # in the header
+LEGAL_PAGES = ("privacy.html", "terms.html")  # in the footer
+SITE_ONLY = (*PUBLIC_PAGES, *LEGAL_PAGES)
+DISCLAIMER = "Exalt Engine is unofficial and not affiliated with Grinding Gear Games."
+
+
+@pytest.fixture(scope="module")
+def build_site():
+    spec = importlib.util.spec_from_file_location("build_site_under_test", ROOT / "scripts" / "build_site.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def site(build_site, tmp_path_factory):
+    out = tmp_path_factory.mktemp("pages") / "_site"
+    build_site.build(out)
+    return out
+
+
+class _Refs(HTMLParser):
+    """Every href/src in a page, plus the nav's links and the page's plain text."""
+
+    def __init__(self):
+        super().__init__()
+        self.refs, self.nav, self.text, self.imgs, self.scripts = [], [], [], [], []
+        self._in_nav = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "nav":
+            self._in_nav = True
+        for key in ("href", "src"):
+            if a.get(key):
+                self.refs.append(a[key])
+        if tag == "a" and self._in_nav:
+            self.nav.append(a.get("href"))
+        if tag == "img":
+            self.imgs.append(a.get("src"))
+        if tag == "script":
+            self.scripts.append(a.get("src"))
+
+    def handle_endtag(self, tag):
+        if tag == "nav":
+            self._in_nav = False
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+def _parse(path: Path) -> _Refs:
+    parser = _Refs()
+    parser.feed(path.read_text(encoding="utf-8"))
+    parser.text = " ".join(" ".join(parser.text).split())
+    return parser
+
+
+def test_site_has_the_viewer_and_the_public_pages_but_no_tests(site):
+    files = {p.relative_to(site).as_posix() for p in site.rglob("*") if p.is_file()}
+    viewer = {p.relative_to(ROOT / "viewer").as_posix() for p in (ROOT / "viewer").rglob("*")
+              if p.is_file() and "tests" not in p.relative_to(ROOT / "viewer").parts}
+    assert viewer <= files
+    assert {*SITE_ONLY, "css/site.css"} <= files
+    assert not any(f.startswith("tests/") for f in files)
+
+
+def test_viewer_pages_link_to_the_public_pages_only_on_the_site(site):
+    for page in ("index.html", "start.html"):
+        built = _parse(site / page)
+        assert {"about.html", "setup.html"} <= set(built.nav), page
+        local = _parse(ROOT / "viewer" / page)
+        assert not {"about.html", "setup.html"} & set(local.nav), page
+        # the built page is the viewer's page plus the header and footer links, nothing else
+        assert set(built.refs) - set(local.refs) == set(SITE_ONLY)
+
+
+def test_the_local_viewer_and_wheels_have_no_public_pages():
+    # viewer/ is what the MCP server serves on 127.0.0.1 and what hatch_build.py puts in wheels
+    viewer = ROOT / "viewer"
+    for page in SITE_ONLY:
+        assert not (viewer / page).exists()
+    for path in viewer.rglob("*.html"):
+        if "tests" not in path.relative_to(viewer).parts:
+            assert not set(_parse(path).refs) & set(SITE_ONLY), path
+    assert "website" not in (ROOT / "hatch_build.py").read_text(encoding="utf-8")
+
+
+def test_the_local_viewer_server_does_not_serve_the_public_pages(tmp_path):
+    from exalt_engine import build_links
+
+    viewer = build_links.LocalViewer(build_links.BuildStore(tmp_path / "builds"))
+    try:
+        base = viewer.base()
+        if base is None:
+            pytest.skip("no local port for the viewer here")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(base + "/", timeout=5) as r:
+            index = r.read().decode("utf-8")
+        assert r.status == 200 and 'href="start.html"' in index
+        assert not any(page in index for page in SITE_ONLY)
+        for page in (*SITE_ONLY, "css/site.css"):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                opener.open(f"{base}/{page}", timeout=5)
+            assert err.value.code == 404, page
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize("page", SITE_ONLY)
+def test_public_pages_say_unofficial_and_carry_no_outside_art_or_scripts(site, page):
+    parsed = _parse(site / page)
+    assert DISCLAIMER in parsed.text
+    assert parsed.imgs == ["img/logo-96.jpg"] and not parsed.scripts  # our logo only: no GGG art, no code
+    html = (site / page).read_text(encoding="utf-8")
+    assert re.search(r'http-equiv="Content-Security-Policy" content="[^"]*script-src \'none\'', html)
+    assert not re.search(r"url\(", (site / "css" / "site.css").read_text(encoding="utf-8"))
+    assert set(parsed.nav) == {"index.html", "start.html", "index.html?view=builds", "about.html", "setup.html"}
+    if page in PUBLIC_PAGES:
+        assert html.count('aria-current="page"') == 1 and f'href="{page}" aria-current="page"' in html
+    else:  # Privacy and Terms aren't in the header: no tab is the current one
+        assert 'aria-current' not in html
+
+
+@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+def test_every_link_on_the_site_resolves(site, page):
+    for ref in _parse(site / page).refs:
+        if ref.startswith(("https://", "#")):
+            continue
+        assert not ref.startswith(("http:", "//", "/")), ref
+        assert (site / ref.split("#")[0].split("?")[0]).is_file(), f"{page}: {ref}"
+
+
+def _app_headings(text, start, end):
+    # the per-app headings between two section titles, markdown (### ...) or HTML (<h3>...</h3>)
+    part = text[text.index(start):text.index(end)]
+    return re.findall(r"^### (.+)$", part, re.M) or re.findall(r"<h3[^>]*>([^<]+)</h3>", part)
+
+
+def test_setup_page_lists_the_same_apps_as_the_readme(site):
+    # one heading per app, main way first and "Or" under it, in the same order on both; the setup command
+    # is its own section that says to skip it, so nobody runs it after their app's own way
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    html = (site / "setup.html").read_text(encoding="utf-8")
+    apps = _app_headings(readme, "## Install\n", "### Installing uv\n")
+    # Jay's order: Claude Desktop, then the ChatGPT desktop app and Codex, then Claude Code and the rest
+    assert apps[:3] == ["Claude Desktop", "The ChatGPT desktop app and Codex", "Claude Code"] and len(apps) == 6
+    assert _app_headings(html, 'id="apps-title"', 'id="uv-title"') == apps
+    lists = {"README": re.split(r"^### ", readme[readme.index("## Install\n"):readme.index("### Installing uv\n")], flags=re.M)[1:],
+             "page": re.split(r"<h3", html[html.index('id="apps-title"'):html.index('id="uv-title"')])[1:]}
+    for name, sections in lists.items():
+        ways = [(s.find("Main way:"), s.find("Or:")) for s in sections]
+        assert sum(main >= 0 for main, _ in ways) == 4, name
+        assert all(main < other for main, other in ways if main >= 0), name  # main way first, "Or" under it
+    for text in (" ".join(readme.split()), " ".join(_parse(site / "setup.html").text.split())):
+        assert "Skip it if your app is already set up its own way above." in text
+        assert "if you use the Claude Code plugin, install the plugin first" in text
+        assert "your app may list every tool twice" in text
+    assert "three steps" not in readme.lower() and "three steps" not in html.lower()
+    # The ChatGPT desktop app and Codex: the plugin first (tried in both on 21 December 2026), the server second
+    for text in (readme, html):
+        codex = text[text.index("The ChatGPT desktop app and Codex"):]
+        codex = " ".join(codex[:codex.index("### Claude Code\n" if text is readme else "Claude Code</h3>")].split())
+        assert codex.index("codex plugin marketplace add kovza/exalt-engine --ref release") < codex.index("codex mcp add exalt-engine")
+        # the plugin's .mcp.json gives it 60 seconds (Codex reads it); the server route sets the same by hand.
+        # No fixed default is named: Codex's docs say 10 seconds, the Codex in the ChatGPT app gave 30
+        assert "60 seconds to start" in codex and "startup_timeout_sec = 60" in codex
+        assert "10 seconds" not in codex and "it takes no plugins" in codex
+        assert "arguments" in codex and "exalt-engine@latest" in codex
+
+
+def test_setup_page_in_page_links_have_targets(site):
+    html = (site / "setup.html").read_text(encoding="utf-8")
+    targets = re.findall(r'href="#([^"]+)"', html)
+    assert {"uv-title", "setup-title"} <= set(targets)
+    for target in targets:
+        assert f'id="{target}"' in html, target
+
+
+def test_setup_page_matches_the_readme_commands(site):
+    # the commands players copy must be the ones the README documents
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    html = (site / "setup.html").read_text(encoding="utf-8")
+    commands = re.findall(r"<code>([^<]+)</code>", html)
+    assert "uvx exalt-engine setup" in commands
+    for command in commands:
+        for line in command.replace("&quot;", '"').splitlines():  # a block's lines are indented in a README list
+            assert line in readme, line
+
+
+def test_build_refuses_clashes_and_unsafe_output(build_site, tmp_path, monkeypatch):
+    # a stand-in checkout inside tmp_path, so a broken guard could only ever empty temporary folders
+    checkout = tmp_path / "checkout"
+    viewer = checkout / "viewer"
+    website = checkout / "website"
+    for folder in (viewer, website):
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(build_site, "ROOT", checkout)
+    for page in build_site.PAGES_WITH_LINKS:
+        (viewer / page).write_text("<html><head></head><body><nav></nav></body></html>")
+    (website / "index.html").write_text("clash")
+    with pytest.raises(SystemExit, match="overwrite"):
+        build_site.build(tmp_path / "out", viewer, website)
+    (website / "index.html").unlink()
+    for bad in (viewer, viewer / "out", website, checkout, tmp_path):
+        with pytest.raises(SystemExit, match="refusing"):
+            build_site.build(bad, viewer, website)
+    assert (viewer / "index.html").is_file()
+    (viewer / "start.html").write_text("<html><head></head><body><nav></nav><nav></nav></body></html>")
+    with pytest.raises(SystemExit, match="expected one"):
+        build_site.build(tmp_path / "out", viewer, website)
+
+
+def test_setup_page_says_claude_desktop_is_easiest_with_the_extension(site):
+    # The extension is Claude Desktop's easy route, but Desktop also runs the servers in its settings file
+    # (docs/AI-APPS.md). setup never adds an entry there, and takes ours out only while the extension is on
+    # (the engine's setup_clients), so the page mustn't say setup always removes it or that Desktop ignores it
+    text = " ".join(_parse(site / "setup.html").text.split())
+    html = (site / "setup.html").read_text(encoding="utf-8")
+    assert "Main way: the Exalt Engine desktop extension, the easy route" in text
+    assert "checks whether the extension is installed and gives you the download link if it isn't" in text
+    assert "Claude Desktop can also run Exalt Engine from its settings file (this way needs uv" in text
+    assert "docs/AI-APPS.md#claude-desktop" in html
+    assert "If that file already has Exalt Engine in it while the extension is on, setup takes that entry out" in text
+    assert "The command above also takes Exalt Engine out of Claude Desktop's settings file, if it's there" in text
+    for gone in ("ignores the settings file", "ignores its settings file", "only checks for the extension",
+                 "runs Exalt Engine as a desktop extension", "takes out the entry an earlier version"):
+        assert gone not in text
+    assert "turn Exalt Engine off and on in Settings > Extensions, or quit Claude Desktop fully" in text
+    assert "releases/latest/download/exalt-engine.mcpb" in html
+
+
+class _Header(HTMLParser):
+    """The app header's tabs: (href, class, text) for each link in .app-tabs."""
+
+    def __init__(self):
+        super().__init__()
+        self.tabs, self.brand, self._tab = [], [], None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a" and "app-tab" in (a.get("class") or "").split():
+            self._tab = [a.get("href"), a.get("class"), ""]
+        if tag == "img" and a.get("class") == "app-logo":
+            self.brand.append(a.get("src"))
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._tab:
+            self.tabs.append((self._tab[0], self._tab[1], " ".join(self._tab[2].split())))
+            self._tab = None
+
+    def handle_data(self, data):
+        if self._tab:
+            self._tab[2] += data
+
+
+def _header(path: Path) -> _Header:
+    parser = _Header()
+    parser.feed(path.read_text(encoding="utf-8"))
+    return parser
+
+
+@pytest.mark.parametrize("page", SITE_ONLY)
+def test_public_pages_share_the_viewer_header_and_fonts(site, page):
+    viewer = _header(site / "start.html")
+    public = _header(site / page)
+    assert [t[2] for t in viewer.tabs] == ["New Build", "Build Viewer", "My Saved Builds"]
+    assert public.tabs == viewer.tabs and public.brand == viewer.brand == ["img/logo-96.jpg"]
+    refs = _parse(site / page).refs
+    assert refs.index("css/viewer.css") < refs.index("css/site.css")  # the viewer's fonts and header, then prose
+    assert "img/favicon-32.png" in refs
+
+
+def test_setup_page_uses_the_apps_current_names(site):
+    # Cursor is now Grok Build and Windsurf is now Devin Desktop (docs/AI-APPS.md); the old names only
+    # appear next to the new ones, so players find the app they have
+    text = " ".join(_parse(site / "setup.html").text.split())
+    assert "Cursor (now Grok Build)" in text
+    assert "Devin Desktop (formerly Windsurf)" in text
+    assert text.count("Windsurf") == text.count("Devin Desktop (formerly Windsurf)")
+    assert "docs/AI-APPS.md" in (site / "setup.html").read_text(encoding="utf-8")
+
+
+SITE_ADDRESS = "exaltengine.com"
+
+
+@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+def test_every_footer_ends_with_the_sites_address_as_plain_text(site, page):
+    html = (site / page).read_text(encoding="utf-8")
+    footer = html[html.index('<footer class="site-footer">') :]
+    # the last thing in the disclaimer box, and not a link: the domain isn't live yet
+    assert re.search(rf'<p class="site-address">{re.escape(SITE_ADDRESS)}</p>\s*</div>\s*</footer>', footer)
+    assert not re.search(r"https?://(www\.)?exaltengine\.com", html)
+
+
+def test_the_share_image_names_the_same_address():
+    js = (ROOT / "viewer" / "js" / "sharecard.js").read_text(encoding="utf-8")
+    assert f"export const SITE_ADDRESS = '{SITE_ADDRESS}';" in js
+
+
+FOOTER_LINKS = '<p class="site-links"><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>'
+
+
+@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+def test_every_site_footer_links_privacy_and_terms_just_before_the_address(site, page):
+    html = (site / page).read_text(encoding="utf-8")
+    assert re.search(re.escape(FOOTER_LINKS) + r'\s*<p class="site-address">', html)
+    assert html.count('class="site-links"') == 1
+
+
+# Every host the engine's code names, and the privacy page's label for it. None: not a request the engine
+# makes (a link it prints, a credit, or its own viewer on 127.0.0.1). A tripwire, not a proof: it only
+# sees addresses written out whole, so a new one stops the tests until someone adds it here and checks
+# the privacy page.
+ENGINE_HOSTS = {
+    "pypi.org": "PyPI",
+    "raw.githubusercontent.com": "GitHub",
+    "www.pathofexile.com": "pathofexile.com",
+    "github.com": None,  # the .mcpb download link setup prints
+    "astral.sh": None,  # uv's install line setup prints
+    "docs.astral.sh": None,
+    "poe.ninja": None,  # credit for the shipped meta snapshot
+    "127.0.0.1": None,
+    "localhost": None,
+}
+
+
+def test_the_privacy_page_names_every_host_the_engine_reaches(site):
+    hosts = set()
+    for path in (ROOT / "src" / "exalt_engine").rglob("*"):
+        if path.suffix in {".py", ".lua", ".html", ".json"} and "__pycache__" not in path.parts:
+            hosts |= set(re.findall(r"https?://([a-zA-Z0-9.-]+)", path.read_text(encoding="utf-8", errors="replace")))
+    assert hosts <= set(ENGINE_HOSTS), sorted(hosts - set(ENGINE_HOSTS))
+    html = (site / "privacy.html").read_text(encoding="utf-8")
+    text = _parse(site / "privacy.html").text
+    for name in filter(None, ENGINE_HOSTS.values()):
+        assert f"<li><strong>{name}</strong>" in html, name  # its own line in the list of requests
+    # the switches it names are real settings
+    for setting in re.findall(r"EXALT_[A-Z_]+", text):
+        assert any(setting in p.read_text(encoding="utf-8") for p in (ROOT / "src" / "exalt_engine").glob("*.py")), setting
+    assert {"EXALT_UPDATE_CHECK", "EXALT_PORTRAITS", "EXALT_ICONS"} <= set(re.findall(r"EXALT_[A-Z_]+", text))
+
+
+def test_privacy_and_terms_say_what_was_agreed(site):
+    privacy = _parse(site / "privacy.html").text
+    assert "Exalt Engine collects nothing about you" in privacy
+    assert "nothing is uploaded" in privacy and "no analytics" in privacy
+    # what it keeps, where, and for how long, as the engine's code says
+    assert "~/Library/Application Support/exalt-engine" in privacy and "Delete the folder" in privacy
+    assert "for 30 days" in privacy and "for 7 days" in privacy
+    src = ROOT / "src" / "exalt_engine"
+    assert "BUILD_TTL_S = 30 * 24 * 3600" in (src / "build_links.py").read_text(encoding="utf-8")
+    assert "RUN_TTL = timedelta(days=7)" in (src / "tuning.py").read_text(encoding="utf-8")
+    assert "~/Library/Application Support/exalt-engine/" in (src / "saved_builds.py").read_text(encoding="utf-8")
+    terms = _parse(site / "terms.html").text
+    assert "MIT License" in terms and "provided as is, without warranty of any kind" in terms
+    assert "not affiliated with or endorsed by Grinding Gear Games" in terms
+
+
+def test_the_custom_domain_needs_no_cname_file():
+    # docs/DOMAIN.md: with our own deploy-pages workflow, GitHub ignores a CNAME file and the domain is set
+    # in Settings > Pages; if the site ever deploys from a branch instead, it needs one (and that page changes)
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "actions/deploy-pages@" in workflow and "actions/upload-pages-artifact@" in workflow
+    for folder in ("viewer", "website"):
+        assert not list((ROOT / folder).rglob("CNAME")), folder
+    domain = (ROOT / "docs" / "DOMAIN.md").read_text(encoding="utf-8")
+    for ip in ("185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"):
+        assert f"| `A` | `@` | `{ip}` |" in domain
+    assert "| `CNAME` | `www` | `kovza.github.io` |" in domain
+
+
+def test_readme_prompts_are_copy_boxes_and_the_start_wizard_has_its_sentence():
+    # each example prompt in its own box (GitHub gives each a copy button); the Start wizard's sentence is one
+    # the server tells the AI to answer with start_wizard (tried in an AI app on 21 December 2026)
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    part = readme[readme.index("## Example prompts\n"):readme.index("## Kinds of build\n")]
+    assert not re.search(r"^> ", part, re.M)
+    boxes = re.findall(r"```text\n(.+?)\n```", part)
+    assert len(boxes) >= 2 and all(box.startswith("Use exalt-engine to ") for box in boxes)
+    assert "Use exalt-engine to help me start a build." in boxes
+    server = " ".join((ROOT / "src" / "exalt_engine" / "server.py").read_text(encoding="utf-8").split())
+    assert "If the user wants help getting started" in server and "call start_wizard with no answers" in server
+
+
+def test_readme_shows_the_start_wizard_card_and_the_new_build_page():
+    # Step 1 as a Claude chat showed it (the user's message, then the card); step 2 and the New Build page taken
+    # with EXALT_PORTRAITS=off and EXALT_ICONS=off: initials, no GGG art (NOTICE.md says the repository has none).
+    # Each picture sits under the text it shows, and stays small (PyPI's sdist carries docs/)
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    part = readme[readme.index("## Example prompts\n"):readme.index("## Kinds of build\n")]
+    assert "images to come" not in readme
+    names = ("start-wizard-step-1.png", "start-wizard-step-2.png", "new-build-page.png")
+    where = [part.index(f"docs/img/{name}") for name in names]
+    assert part.index("Use exalt-engine to help me start a build.") < where[0] < where[1]
+    assert where[1] < part.index("viewer's **New Build** page") < where[2]
+    for name, width in zip(names, (766, 1468, 2560)):
+        data = (ROOT / "docs" / "img" / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(data[16:20], "big") == width, name
+        assert len(data) < 300_000, name
+    alts = re.findall(r'alt="([^"]+)"', part)
+    assert len(alts) == 3 and "step 1 of 4" in alts[0] and "step 2 of 4" in alts[1]
+    assert "Use exalt-engine to help me start a build" in alts[0]
+    assert all("Duelist" in alt and "Master at Arms" in alt for alt in alts[1:])
+    assert "local copy" not in readme
+
+
+def test_readme_top_says_what_it_never_touches_and_keeps_the_disclaimer_small():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    top = readme[:readme.index("## How it works\n")]
+    assert "**Nothing here touches the game client: no mods, no injection, no memory reading.**" in top
+    small = re.search(r"<sub>(.+?)</sub>", top, re.S)
+    assert small and "not affiliated with, endorsed by, or sponsored by Grinding Gear Games" in " ".join(small[1].split())
+
+
+def test_readme_names_the_mcp_registry_server_for_pypi():
+    # The MCP Registry checks the PyPI page for this line before it lists io.github.kovza/exalt-engine
+    # (docs/LISTINGS.md); hidden on GitHub and PyPI as an HTML comment
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert readme.count("<!-- mcp-name: io.github.kovza/exalt-engine -->") == 1
+    assert "io.github.kovza/exalt-engine" in (ROOT / "docs" / "LISTINGS.md").read_text(encoding="utf-8")
+
+
+def test_readme_uses_full_addresses_that_pypi_can_show():
+    # PyPI shows the README without the repository around it: a relative picture or link breaks there.
+    # Pictures come from raw.githubusercontent.com (it serves SVG as an image), links from github.com
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    pictures = re.findall(r'src="([^"]+)"', readme)
+    links = re.findall(r"\]\(([^)\s]+)\)", readme)
+    assert len(pictures) >= 2 and links
+    for ref in pictures + links:
+        assert ref.startswith(("https://", "#")), ref
+    ours = {"https://raw.githubusercontent.com/kovza/exalt-engine/main/": pictures,
+            "https://github.com/kovza/exalt-engine/blob/main/": links}
+    for prefix, refs in ours.items():
+        for ref in refs:
+            if ref.startswith(prefix):
+                assert (ROOT / ref[len(prefix):].split("#")[0]).is_file(), ref
+    assert all(ref.startswith("https://raw.githubusercontent.com/kovza/exalt-engine/main/docs/img/") for ref in pictures)
+
+
+def test_the_claude_code_plugin_command_picks_the_release_branch_with_a_hash():
+    # Claude Code's docs pin a branch with #ref; @ is the plugin@marketplace separator, so it isn't used for branches
+    command = "/plugin install exalt-engine --marketplace kovza/exalt-engine#release"
+    for page in ("README.md", "website/setup.html", "docs/AI-APPS.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert command in text and "@release" not in text, page

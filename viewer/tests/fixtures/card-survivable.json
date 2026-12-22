@@ -1,0 +1,78 @@
+{
+  "from_concept": "c1",
+  "from_round": 1,
+  "constraints": {
+    "cap_elemental_res": true,
+    "min_life": 3000,
+    "min_es": null
+  },
+  "constraints_met": true,
+  "constraint_report": {
+    "life": {
+      "value": 3000,
+      "target": 3000,
+      "met": true
+    }
+  },
+  "score": 33600.0,
+  "stats": {
+    "combined_dps": 33600.0,
+    "life": 3000.0,
+    "energy_shield": 0,
+    "effective_hp": 9000.0,
+    "fire_res": 75,
+    "cold_res": 75,
+    "lightning_res": 75,
+    "chaos_res": -20
+  },
+  "trade": {
+    "dps_change_pct": -20.0,
+    "life_change": 900,
+    "energy_shield_change": 0,
+    "effective_hp_change": 0,
+    "fire_res": "75% -> 75%",
+    "cold_res": "40% -> 75%",
+    "lightning_res": "75% -> 75%",
+    "chaos_res": "-20% -> -20%",
+    "summary": "-20% DPS, +900 life"
+  },
+  "build": {
+    "name": "Storm Spark",
+    "class": "Sorceress",
+    "ascendancy": "Stormweaver",
+    "main_skill": {
+      "name": "Spark",
+      "supports": [
+        "Lightning Penetration"
+      ]
+    },
+    "other_skills": [
+      {
+        "gems": [
+          "Frost Bomb"
+        ]
+      }
+    ],
+    "why": "42000"
+  },
+  "chaos_res": -20,
+  "changes": [
+    "tuned Storm Spark"
+  ],
+  "glass_cannon": {
+    "score": 42000.0,
+    "stats": {
+      "combined_dps": 42000.0,
+      "life": 2100.0,
+      "energy_shield": 0,
+      "effective_hp": 9000.0,
+      "fire_res": 75,
+      "cold_res": 40,
+      "lightning_res": 75,
+      "chaos_res": -20
+    }
+  },
+  "chaos_note": "chaos resistance is -20%, which hurts against chaos damage",
+  "build_id": "be0fa0baf8bcb",
+  "open_from": "the build card's Open in viewer button"
+}

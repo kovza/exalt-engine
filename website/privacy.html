@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Exalt Engine · Privacy</title>
+  <meta name="description" content="Exalt Engine collects nothing about you and keeps your builds on your computer: what it stores, the only requests it makes, and how to turn them off.">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="stylesheet" href="css/viewer.css">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="app-brand" href="index.html">
+        <img class="app-logo" src="img/logo-96.jpg" width="40" height="40" alt="">
+        <span class="app-name">Exalt Engine</span>
+        <span class="app-chip">PoE2</span>
+      </a>
+      <nav class="app-tabs" aria-label="Pages">
+        <a class="app-tab app-tab-new-build" href="start.html">New Build</a>
+        <a class="app-tab app-tab-viewer" href="index.html">Build Viewer</a>
+        <a id="nav-builds" class="app-tab app-tab-builds" href="index.html?view=builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
+        <a href="about.html">About</a>
+        <a href="setup.html">How to set up</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="site-page">
+    <div class="page-title">
+      <h1>Privacy</h1>
+      <p class="tagline">Exalt Engine collects nothing about you, and keeps your builds on your computer.</p>
+      <p class="tagline">Last updated 21 December 2026.</p>
+    </div>
+
+    <section class="panel prose" aria-labelledby="collect-title">
+      <h2 id="collect-title">What Exalt Engine collects</h2>
+      <p>Nothing. There are no accounts, no analytics, no tracking and no ads.</p>
+      <ul>
+        <li>This site's viewer decodes Path of Building codes in your browser: nothing is uploaded. My Saved
+          Builds keeps your builds in your browser's own storage.</li>
+        <li>The viewer link your AI gives you (it starts with <code>http://127.0.0.1</code>) is served by
+          Exalt Engine on your own computer. Other computers can't open it.</li>
+      </ul>
+    </section>
+
+    <section class="panel prose" aria-labelledby="disk-title">
+      <h2 id="disk-title">What it keeps on your computer</h2>
+      <p>Exalt Engine keeps its files in one folder on your computer:</p>
+      <ul>
+        <li>macOS: <code>~/Library/Application Support/exalt-engine</code></li>
+        <li>Windows: <code>%APPDATA%\exalt-engine</code></li>
+        <li>Linux: <code>~/.local/share/exalt-engine</code></li>
+      </ul>
+      <p>In it: the builds you save; the builds it gave your AI, with their notes, for 30 days after they
+        were last used; its tuning runs, for 7 days; the downloaded art; and when it last checked for an
+        update. Delete the folder to remove all of it. The setup command also adds Exalt Engine to your AI
+        apps' settings files, keeping a backup of each.</p>
+    </section>
+
+    <section class="panel prose" aria-labelledby="network-title">
+      <h2 id="network-title">What goes over the internet</h2>
+      <p><strong>Installing and starting.</strong> Your AI app uses <a href="https://docs.astral.sh/uv/" rel="noopener noreferrer">uv</a>
+        to download Exalt Engine from PyPI, the Python package index, and checks PyPI for a newer version
+        each time it starts Exalt Engine. uv may also download Python. Like pip, uv tells PyPI basic facts
+        about your computer, such as its operating system and Python version. uv, PyPI and your AI app work
+        under their own policies.</p>
+      <p><strong>While it runs</strong>, these are the only requests Exalt Engine makes. None of them
+        carries your builds, your requests or anything about you:</p>
+      <ul>
+        <li><strong>PyPI</strong> (pypi.org): the update check asks for the newest version number.</li>
+        <li><strong>GitHub</strong>: the class portraits and skill icons, from Path of Building's GitHub,
+          downloaded once and again when they change. They are Grinding Gear Games' art, so Exalt Engine
+          doesn't ship them. When a newer version is out, the update check also reads a short file about
+          it from Exalt Engine's GitHub.</li>
+        <li><strong>pathofexile.com</strong>: the official patch notes, only when your AI asks for them.
+          Any search words are matched on your computer, not sent.</li>
+      </ul>
+      <p>Like any download, these sites see your computer's IP address, and their own privacy policies
+        apply.</p>
+      <p><strong>Turning them off.</strong> If you set Exalt Engine up with <code>uvx exalt-engine setup</code>,
+        add <code>EXALT_UPDATE_CHECK=off</code>, <code>EXALT_PORTRAITS=off</code> or
+        <code>EXALT_ICONS=off</code> to the <code>env</code> of its entry in your app's settings file; the
+        <a href="https://github.com/kovza/exalt-engine/blob/main/docs/SETUP.md" rel="noopener noreferrer">setup guide</a>
+        shows how. <code>uvx exalt-engine setup --pin</code> keeps the version you have, so your app stops
+        asking PyPI for a newer one at each start. The Claude Desktop extension has no such settings: it
+        always starts the newest version.</p>
+    </section>
+
+    <section class="panel prose" aria-labelledby="ai-title">
+      <h2 id="ai-title">Your AI app</h2>
+      <p>Exalt Engine works through the AI app you connect it to. What you ask, and what Exalt Engine
+        answers (build codes and their numbers included), goes through that app under its own privacy
+        policy. Exalt Engine needs no API key and never sees your AI account.</p>
+    </section>
+
+    <section class="panel prose" aria-labelledby="site-title">
+      <h2 id="site-title">This website</h2>
+      <p>This site is hosted on GitHub Pages, so GitHub may log visits, as its privacy statement describes.
+        The site sets no cookies and has no analytics.</p>
+      <p>Questions? Open an issue on
+        <a href="https://github.com/kovza/exalt-engine/issues" rel="noopener noreferrer">Exalt Engine's GitHub</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="disclaimer">
+      <h2 class="disclaimer-title">Disclaimer</h2>
+      <p>Exalt Engine is unofficial and not affiliated with Grinding Gear Games.
+        "Path of Exile" and "Path of Exile 2" are trademarks of Grinding Gear Games.</p>
+      <p>Calculations by
+        <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" rel="noopener noreferrer">Path of Building Community (PoE2)</a>,
+        MIT License. Game data is &copy; Grinding Gear Games. <a href="NOTICE.txt">Licenses and notices</a>.</p>
+      <p class="site-links"><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>
+      <p class="site-address">exaltengine.com</p>
+    </div>
+  </footer>
+</body>
+</html>

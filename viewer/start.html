@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Exalt Engine · Start a PoE2 build</title>
+  <meta name="description" content="Pick a Path of Exile 2 class and ascendancy and copy a prompt that asks your AI to design and tune a build with Exalt Engine.">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="stylesheet" href="css/viewer.css">
+  <script type="module" src="js/start.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="app-brand" href="index.html">
+        <img class="app-logo" src="img/logo-96.jpg" width="40" height="40" alt="">
+        <span class="app-name">Exalt Engine</span>
+        <span class="app-chip">PoE2</span>
+      </a>
+      <nav class="app-tabs" aria-label="Pages">
+        <a class="app-tab app-tab-new-build" href="start.html" aria-current="page">New Build</a>
+        <a class="app-tab app-tab-viewer" href="index.html">Build Viewer</a>
+        <a id="nav-builds" class="app-tab app-tab-builds" href="index.html?view=builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="start-app" class="start-main">
+    <div class="page-title">
+      <h1>Start a build</h1>
+      <p class="tagline">Pick a class, copy the prompt, paste it into your AI chat.</p>
+    </div>
+
+    <div class="start-layout">
+      <div class="start-steps">
+        <section id="class-panel" class="panel" aria-labelledby="class-title">
+          <div class="panel-head">
+            <h2 id="class-title" class="start-step">1. Class</h2>
+          </div>
+          <p class="start-unused muted" hidden>Not needed: your build's class is used.</p>
+          <fieldset class="start-fieldset">
+            <legend class="visually-hidden">Class</legend>
+            <p id="class-status" class="muted start-status">Loading classes...</p>
+            <div id="class-options" class="start-grid start-grid-classes"></div>
+          </fieldset>
+        </section>
+
+        <section id="asc-panel" class="panel" aria-labelledby="asc-title">
+          <h2 id="asc-title" class="start-step">2. Ascendancy</h2>
+          <p class="start-unused muted" hidden>Not needed: your build's ascendancy is used.</p>
+          <p id="asc-hint" class="muted start-status">Pick a class first.</p>
+          <fieldset class="start-fieldset">
+            <legend class="visually-hidden">Ascendancy</legend>
+            <div id="asc-options" class="start-grid start-grid-ascs" hidden></div>
+          </fieldset>
+        </section>
+
+        <section class="panel" aria-labelledby="mode-title">
+          <h2 id="mode-title" class="start-step">3. Kind of build</h2>
+          <fieldset class="start-fieldset">
+            <legend class="visually-hidden">Kind of build</legend>
+            <div id="mode-options" class="start-grid start-grid-modes"></div>
+          </fieldset>
+          <p class="hint start-field-hint">Off-meta and improving a popular build need weekly
+            <a href="https://poe.ninja/poe2/builds" rel="noopener noreferrer">poe.ninja</a> statistics on the computer that
+            runs Exalt Engine. This page can't check that. Without them (or when meta data is switched off, out of date,
+            or no popular build fits) the run is an open build, and the AI tells you why before it starts and with the
+            result.</p>
+        </section>
+
+        <section id="own-panel" class="panel" aria-labelledby="own-title" hidden>
+          <h2 id="own-title" class="start-step">4. Your build</h2>
+          <div class="start-own">
+            <div>
+              <label for="own-input" class="field-label">Path of Building code, or a description</label>
+              <textarea id="own-input" rows="4" maxlength="200000" spellcheck="false" aria-describedby="own-hint"
+                placeholder="Paste your PoB code (Path of Building: Import/Export Build, then Generate), or describe the build: class, ascendancy, main skill, key uniques"></textarea>
+              <p id="own-hint" class="hint start-field-hint">Its class, ascendancy and main skill come from it. It's
+                tuned like-for-like and shown beside the improved build; if nothing beats it, it stays the answer.</p>
+            </div>
+            <fieldset class="start-fieldset">
+              <legend class="field-label">What may change</legend>
+              <div id="keep-options" class="start-grid start-grid-modes"></div>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="details-title">
+          <h2 id="details-title" class="start-step"><span id="details-num">4.</span> Details <span class="start-optional">(optional)</span></h2>
+          <div class="start-fields">
+            <div id="skill-field">
+              <label for="skill-input" class="field-label">Main skill</label>
+              <div class="skill-box">
+                <input id="skill-input" type="text" maxlength="80" autocomplete="off" spellcheck="false"
+                  placeholder="e.g. Spark. Leave empty to let the AI choose" aria-describedby="skill-hint">
+              </div>
+              <p id="skill-hint" class="hint start-field-hint">Use the in-game name if you know it.</p>
+            </div>
+            <div>
+              <label for="note-input" class="field-label">Anything else</label>
+              <textarea id="note-input" rows="3" maxlength="300"
+                placeholder="e.g. Hardcore, budget gear, no minions" aria-describedby="note-count"></textarea>
+              <p class="hint start-field-hint"><span id="note-count">0/300</span> characters</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="start-aside">
+        <section class="panel" aria-labelledby="prompt-title">
+          <div class="panel-head">
+            <h2 id="prompt-title" class="start-step"><span id="prompt-num">5.</span> Your prompt</h2>
+            <button type="button" id="expand-btn" class="btn btn-small" aria-controls="prompt-preview" aria-expanded="false">Expand</button>
+          </div>
+          <label for="prompt-preview" class="visually-hidden">Prompt text</label>
+          <textarea id="prompt-preview" class="start-preview" rows="10" readonly spellcheck="false"></textarea>
+          <div class="input-actions">
+            <button type="button" id="copy-btn" class="btn btn-primary">Copy prompt</button>
+            <a id="open-viewer-link" class="btn" href="index.html">Already have a PoB code? Open Viewer</a>
+            <span id="copy-status" class="status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="hint">Paste it into an AI chat that has the Exalt Engine MCP server connected. The AI invents a few
+            build ideas, scores and tunes them with Path of Building's calculations, and shows you the winner with a
+            <a href="index.html">viewer</a> link and its PoB code to copy. Nothing you type here leaves your browser.</p>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="disclaimer">
+      <h2 class="disclaimer-title">Disclaimer</h2>
+      <p>Exalt Engine is an unofficial fan project, not affiliated with or endorsed by Grinding Gear Games.
+        "Path of Exile" and "Path of Exile 2" are trademarks of Grinding Gear Games.</p>
+      <p>Class and passive tree data come from
+        <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" rel="noopener noreferrer">Path of Building Community (PoE2)</a>,
+        MIT License. Game data is &copy; Grinding Gear Games.
+        <span id="portrait-credit" hidden>Path of Exile art &copy; Grinding Gear Games. Not affiliated with GGG.</span> <a href="NOTICE.txt">Licenses and notices</a>.</p>
+      <p class="site-address">exaltengine.com</p>
+    </div>
+  </footer>
+</body>
+</html>

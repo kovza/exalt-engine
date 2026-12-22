@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exalt Engine build card</title>
+<!--
+  The in-chat build card (MCP Apps, io.modelcontextprotocol/ui, spec 2026-01-26). The AI app renders
+  this page in a sandboxed frame next to a tuning_report, make_survivable or load_saved_build result
+  and passes it that result. Self-contained: no external scripts, styles, images or requests, so it
+  works under the host's default Content-Security-Policy. Text from results is set with textContent
+  only. Apps without MCP Apps support show the same results as text instead.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --c-bg: var(--color-background-primary, #ffffff);
+  --c-panel: var(--color-background-secondary, #f4f2ee);
+  --c-text: var(--color-text-primary, #1d1b18);
+  --c-muted: var(--color-text-secondary, #5f5a52);
+  --c-border: var(--color-border-primary, #ddd6ca);
+  --c-warn-bg: var(--color-background-warning, #fff4d6);
+  --c-warn: var(--color-text-warning, #7a5300);
+  --c-info-bg: var(--color-background-info, #e8f0fb);
+  --c-info: var(--color-text-info, #1f4f8f);
+  --c-danger: var(--color-text-danger, #a12a2a);
+  --c-accent: #8a5f12;
+  --c-accent-fill: #c99a3c;
+  --c-bar: #a87a26;
+  --c-strip: rgba(138, 95, 18, 0.06);
+  --c-inset: #e7e2d8;
+  --radius: var(--border-radius-md, 8px);
+  --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+:root[data-theme="dark"] {
+  --c-bg: var(--color-background-primary, #17191e);
+  --c-panel: var(--color-background-secondary, #20232a);
+  --c-text: var(--color-text-primary, #ece8e1);
+  --c-muted: var(--color-text-secondary, #a29c92);
+  --c-border: var(--color-border-primary, #343842);
+  --c-warn-bg: var(--color-background-warning, #3a2f12);
+  --c-warn: var(--color-text-warning, #f0c869);
+  --c-info-bg: var(--color-background-info, #172a44);
+  --c-info: var(--color-text-info, #9cc3f5);
+  --c-danger: var(--color-text-danger, #f08a8a);
+  --c-accent: #e0b450;
+  --c-accent-fill: #e0b450;
+  --c-strip: rgba(224, 180, 80, 0.06);
+  --c-inset: #121419;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--c-bg); color: var(--c-text); font: 14px/1.45 var(--font); }
+body { padding: 14px; }
+.hidden { display: none !important; }
+.status { color: var(--c-muted); margin: 0; }
+.head { display: flex; gap: 12px; align-items: center; }
+.badge {
+  flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; color: #2a1d05; background: radial-gradient(circle at 35% 30%, #f6d98b, #c99a3c 70%);
+  border: 2px solid var(--c-border);
+}
+.badge-img { overflow: hidden; background: var(--c-panel); }
+.badge-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.title { min-width: 0; }
+.title h1 { font-size: 1.15rem; margin: 0; overflow-wrap: anywhere; }
+.title h1:focus:not(:focus-visible) { outline: none; } /* focused after switching views, for screen readers */
+.sub { color: var(--c-muted); margin: 0; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.tag { border: 1px solid var(--c-border); border-radius: 999px; padding: 1px 9px; font-size: 0.8rem; color: var(--c-muted); }
+.tag-meta { color: var(--c-info); border-color: currentColor; }
+.tag-offmeta { color: var(--c-accent); border-color: currentColor; }
+.tag-fallback { color: var(--c-warn); background: var(--c-warn-bg); border-color: currentColor; }
+.skills { margin: 10px 0 0; overflow-wrap: anywhere; }
+.skills strong { font-weight: 650; }
+.skill-icon { width: 28px; height: 28px; border-radius: 5px; vertical-align: middle; margin-right: 8px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.stat { background: var(--c-panel); border: 1px solid var(--c-border); border-radius: var(--radius); padding: 7px 10px; min-width: 0; }
+.stat dt { color: var(--c-muted); font-size: 0.78rem; }
+.stat dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-main dd { color: var(--c-accent); font-size: 1.1rem; }
+.res { color: var(--c-muted); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+.res .low { color: var(--c-danger); }
+.warnings { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.note { border-radius: var(--radius); padding: 6px 10px; background: var(--c-info-bg); color: var(--c-info); overflow-wrap: anywhere; }
+.note-warn { background: var(--c-warn-bg); color: var(--c-warn); }
+/* the notes panel: a label column (coloured by kind) and a text column; stacked on a narrow card */
+.notes { list-style: none; margin: 12px 0 0; padding: 4px 12px; border: 1px solid var(--c-border);
+  border-radius: var(--radius); background: var(--c-panel); }
+.note-row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 2px 12px; padding: 6px 0;
+  overflow-wrap: anywhere; }
+.note-row + .note-row { border-top: 1px solid var(--c-border); }
+.note-label { font-size: 0.78rem; font-weight: 650; padding-top: 1px; color: var(--c-muted); }
+.note-info .note-label { color: var(--c-info); }
+.note-warn .note-label { color: var(--c-warn); }
+.note-row.note-warn { background: none; color: inherit; }
+.note-text { min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 420px) {
+  .note-row { grid-template-columns: minmax(0, 1fr); }
+}
+h2 { font-size: 0.9rem; margin: 14px 0 6px; color: var(--c-muted); font-weight: 650; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 34%) 1fr 7em; gap: 8px; align-items: center; font-size: 0.85rem; }
+.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-name .bar-status { display: block; white-space: normal; overflow-wrap: anywhere; } /* why it was picked: never cut */
+.bar-track { height: 10px; background: var(--c-panel); border-radius: 5px; overflow: hidden; border: 1px solid var(--c-border); }
+.bar-fill { height: 100%; background: var(--c-bar); }
+.bar-out .bar-fill { background: var(--c-muted); opacity: 0.5; }
+.bar-out .bar-name, .bar-out .bar-value { color: var(--c-muted); }
+.bar-answer .bar-name { font-weight: 700; color: var(--c-text); }
+.bar-answer .bar-fill { background: var(--c-accent-fill); }
+.bar-answer .bar-status { color: var(--c-accent); }
+.bar-error .bar-track { visibility: hidden; }
+/* Concepts tried: its own panel, numbered rows; a row with a build of its own opens it (the whole row) */
+.concepts-panel { margin: 14px 0 0; padding: 4px 10px 10px; background: var(--c-panel); border: 1px solid var(--c-border);
+  border-radius: var(--radius); }
+.concepts-panel h2 { margin-top: 8px; }
+.bars .bar { padding: 4px 6px; margin: 0 -6px; border-radius: var(--radius); border: 1px solid transparent; }
+.bars { counter-reset: concept; }
+.bars .bar { counter-increment: concept; }
+.bars .bar-name::before { content: counter(concept) ". "; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.bar-openable { cursor: pointer; }
+.bar-openable:hover { background: var(--c-strip); }
+.bar-current { border-color: var(--c-accent); background: var(--c-strip); }
+button.bar-open { font: inherit; padding: 0; border: 0; background: none; color: inherit; text-align: left;
+  border-radius: 0; }
+button.bar-open::after { content: " \203A"; color: var(--c-accent); font-weight: 700; }
+.bar-back button.bar-open::after { content: " \2039  back"; font-weight: 650; }
+.bar-openable:hover button.bar-open, button.bar-open:focus-visible { color: var(--c-accent); }
+/* back from a runner-up's view: a link at the top */
+button.back-link { display: inline-block; margin: 0 0 10px; padding: 2px 0; border: 0; background: none; color: var(--c-accent);
+  font-weight: 650; }
+button.back-link:hover { text-decoration: underline; }
+.bar-tags { grid-column: 1 / -1; margin: -2px 0 2px; }
+/* pills: on their own tinted strip; the open one's text in a darker box under it */
+.pill-strip { margin: 4px 0 0; padding: 4px; border-radius: var(--radius); background: var(--c-strip); }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; }
+button.pill { display: inline-flex; align-items: center; min-height: 24px; font-size: 0.75rem; padding: 0 8px;
+  border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-bg); color: var(--c-muted); }
+button.pill::after { content: " \25B8" / ""; white-space: pre; }
+button.pill[aria-expanded="true"] { border-color: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); color: var(--c-text); }
+button.pill[aria-expanded="true"]::after { content: " \25BE" / ""; }
+button.pill-warn { color: var(--c-warn); background: var(--c-warn-bg); border-color: currentColor; }
+.pill-detail { margin: 4px 0 0; padding: 6px 10px; border-radius: var(--radius); border: 1px solid var(--c-border);
+  background: var(--c-inset); color: var(--c-text); font-size: 0.8rem; overflow-wrap: anywhere; }
+.split { margin: 6px 0 0; color: var(--c-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.tag-untuned { color: var(--c-warn); background: var(--c-warn-bg); border-color: currentColor; }
+.assumptions { list-style: none; margin: 6px 0 0; padding: 0; color: var(--c-muted); font-size: 0.8rem; display: grid; gap: 2px; }
+.assumptions li::before { content: "Assumes: "; font-weight: 650; }
+.assumptions li.pob-gap::before { content: none; }
+.banner { border: 1px solid var(--c-danger); color: var(--c-danger); border-radius: var(--radius); padding: 8px 10px;
+  margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.banner p { margin: 0; overflow-wrap: anywhere; flex: 1 1 220px; }
+.banner strong { font-weight: 700; }
+.update { margin: 0 0 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--c-warn-bg);
+  color: var(--c-warn); overflow-wrap: anywhere; }
+.bar-value { font-variant-numeric: tabular-nums; color: var(--c-muted); text-align: right; overflow-wrap: anywhere; }
+.bar-status { font-size: 0.78rem; color: var(--c-muted); }
+.bars-note { color: var(--c-muted); font-size: 0.78rem; margin: 6px 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+button {
+  font: inherit; cursor: pointer; border-radius: var(--radius); padding: 6px 12px;
+  border: 1px solid var(--c-border); background: var(--c-panel); color: var(--c-text);
+}
+button:hover:not(:disabled) { border-color: var(--c-accent); }
+button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary { background: var(--c-accent-fill); border-color: var(--c-accent-fill); color: #20160a; font-weight: 650; }
+.switch { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--radius); overflow: hidden; margin: 12px 0 0; }
+.switch button { border: 0; border-radius: 0; }
+.switch button[aria-pressed="true"] { background: var(--c-accent-fill); color: #20160a; font-weight: 650; }
+.action-status { margin: 8px 0 0; color: var(--c-muted); min-height: 1.2em; overflow-wrap: anywhere; }
+.action-status.error { color: var(--c-danger); }
+textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height: 64px; background: var(--c-panel); color: var(--c-text); border: 1px solid var(--c-border); border-radius: var(--radius); }
+.foot { color: var(--c-muted); font-size: 0.75rem; margin: 14px 0 0; }
+</style>
+</head>
+<body>
+<p id="status" class="status" role="status">Waiting for the build...</p>
+<main id="card" class="hidden" aria-labelledby="card-title">
+  <p id="update" class="update hidden" role="status"></p>
+  <button type="button" id="back-btn" class="back-link hidden">&larr; Back to the answer</button>
+  <div class="head">
+    <div id="badge" class="badge" aria-hidden="true"></div>
+    <div class="title">
+      <h1 id="card-title" tabindex="-1"></h1>
+      <p id="sub" class="sub"></p>
+    </div>
+  </div>
+  <ul id="tags" class="tags" aria-label="Labels"></ul>
+  <div id="unplayable" class="banner hidden" role="alert">
+    <p><strong>Not playable as built:</strong> <span id="unplayable-text"></span></p>
+    <button type="button" id="fix-btn">Fix it</button>
+  </div>
+  <p id="skills" class="skills"></p>
+  <div id="switch" class="switch hidden" role="group" aria-label="Version">
+    <button type="button" id="show-glass" aria-pressed="true">Glass cannon</button>
+    <button type="button" id="show-sturdy" aria-pressed="false">Survivable</button>
+  </div>
+  <dl id="stats" class="stats"></dl>
+  <p id="split" class="split hidden"></p>
+  <ul id="assumptions" class="assumptions hidden" aria-label="What the Boss DPS assumes"></ul>
+  <p id="res" class="res"></p>
+  <ul id="warnings" class="warnings hidden" aria-label="Warnings"></ul>
+  <ul id="notes" class="notes hidden" aria-label="Notes"></ul>
+  <section id="concepts-box" class="concepts-panel hidden" aria-labelledby="concepts-title">
+    <h2 id="concepts-title">Concepts tried (best boss DPS)</h2>
+    <p class="bars-note">Every concept is scored under the same gear rules (realistic rares, uniques at average
+      rolls), each with its own items.</p>
+    <div id="concepts-shared" class="bar-tags hidden" aria-label="On every concept"></div>
+    <ol id="concepts" class="bars"></ol>
+    <p id="concepts-note" class="bars-note hidden"></p>
+  </section>
+  <div class="actions">
+    <button type="button" id="open-btn" class="primary">Open in viewer</button>
+    <button type="button" id="copy-btn">Copy PoB code</button>
+    <button type="button" id="compare-btn" class="hidden">Compare with the original</button>
+    <button type="button" id="compare-answer-btn" class="hidden">Compare with the answer</button>
+    <button type="button" id="tune-btn" class="hidden">Tune this one</button>
+    <button type="button" id="sturdy-btn">Make it survivable</button>
+    <button type="button" id="save-btn">Save build</button>
+  </div>
+  <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
+  <textarea id="code-box" class="code hidden" readonly aria-label="PoB code"></textarea>
+  <p class="foot">Numbers from Path of Building. Exalt Engine is unofficial and not affiliated with Grinding Gear Games.</p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const PROTOCOL_VERSION = '2026-01-26';
+  const $ = (id) => document.getElementById(id);
+  const host = window.parent;
+  const pending = new Map();
+  let nextId = 1;
+  let locale;
+  let initialized = false;
+  const state = { views: null, current: 'glass', saved: {} };
+  // PoB codes and viewer links by build id: results carry only the id (the AI never handles codes),
+  // and the card asks the server for them with card_build_links, a tool only the card can call.
+  const links = new Map();
+  const fetched = new Map(); // the same, once they have arrived (so Copy can write in the click itself)
+
+  // ---------------------------------------------------------------- messaging (JSON-RPC 2.0 over postMessage)
+
+  function post(message) {
+    host.postMessage(message, '*');
+  }
+
+  function request(method, params, timeoutMs) {
+    const id = nextId++;
+    post({ jsonrpc: '2.0', id, method, params });
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      if (timeoutMs) {
+        setTimeout(() => {
+          if (pending.delete(id)) reject(new Error('the app did not answer'));
+        }, timeoutMs);
+      }
+    });
+  }
+
+  function notify(method, params) {
+    post({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== host) return; // only the host frame talks to the card
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+    if (msg.id !== undefined && msg.id !== null && !msg.method) {
+      const waiter = pending.get(msg.id);
+      if (!waiter) return;
+      pending.delete(msg.id);
+      if (msg.error) waiter.reject(new Error(String((msg.error && msg.error.message) || 'request failed')));
+      else waiter.resolve(msg.result);
+      return;
+    }
+    if (typeof msg.method !== 'string') return;
+    if (msg.id !== undefined && msg.id !== null) {
+      // a request from the host
+      if (msg.method === 'ui/resource-teardown' || msg.method === 'ping') post({ jsonrpc: '2.0', id: msg.id, result: {} });
+      else post({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    const params = msg.params || {};
+    if (msg.method === 'ui/notifications/tool-result') showResult(params);
+    else if (msg.method === 'ui/notifications/tool-cancelled') showStatus('The tool call was cancelled.');
+    else if (msg.method === 'ui/notifications/host-context-changed') applyContext(params);
+  });
+
+  // ---------------------------------------------------------------- host context (theme, style variables, locale)
+
+  function applyContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    if (ctx.theme === 'dark' || ctx.theme === 'light') {
+      document.documentElement.dataset.theme = ctx.theme;
+      document.documentElement.style.colorScheme = ctx.theme;
+    }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      for (const [name, value] of Object.entries(vars)) {
+        if (/^--[a-z0-9-]+$/.test(name) && typeof value === 'string' && value.length < 300) {
+          document.documentElement.style.setProperty(name, value);
+        }
+      }
+    }
+    if (typeof ctx.locale === 'string' && ctx.locale.length < 40) locale = ctx.locale;
+  }
+
+  // ---------------------------------------------------------------- formatting
+
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  function fmt(v) {
+    const n = num(v);
+    if (n === null) return '-';
+    try {
+      return new Intl.NumberFormat(locale || undefined, { maximumFractionDigits: 0 }).format(n);
+    } catch {
+      return String(Math.round(n));
+    }
+  }
+  function text(v, max = 300) {
+    return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+  }
+  function initials(name) {
+    const words = text(name, 60).split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|the)$/i.test(w));
+    if (!words.length) return '?';
+    return words.length === 1 ? words[0].slice(0, 2) : (words[0][0] + words[1][0]).toUpperCase();
+  }
+  // The class or ascendancy picture and the main skill's icon card_build_links sends: small WebP data: URLs
+  // made on this computer (Path of Exile art, (c) Grinding Gear Games), so the card still loads nothing
+  // from the internet.
+  function safePortrait(uri) {
+    return typeof uri === 'string' && uri.length <= 20000 && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(uri)
+      ? uri : null;
+  }
+  /** The badge: the portrait when there is one (and it loads), else initials. */
+  function showBadge(b, portrait) {
+    const badge = $('badge');
+    const uri = safePortrait(portrait);
+    if (!uri) {
+      badge.classList.remove('badge-img');
+      badge.textContent = initials(b.ascendancy || b.class);
+      return;
+    }
+    badge.classList.add('badge-img');
+    badge.replaceChildren(picture(uri, 44, () => showBadge(b, null)));
+  }
+  /** An <img> for a data: URL safePortrait has checked; decorative (a name is next to it). */
+  function picture(uri, size, onError) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.width = size;
+    img.height = size;
+    img.addEventListener('error', onError);
+    img.src = uri;
+    return img;
+  }
+  /** The main skill's icon before its name, when there is one (and it loads); else the name alone. */
+  function showSkillIcon(icon) {
+    const skills = $('skills');
+    const old = skills.querySelector('.skill-icon');
+    if (old) old.remove();
+    const uri = safePortrait(icon);
+    if (!uri || !skills.firstChild) return;
+    const img = picture(uri, 28, () => img.remove());
+    img.className = 'skill-icon';
+    skills.prepend(img);
+  }
+  function gemName(g) {
+    if (typeof g === 'string') return text(g, 80);
+    return g && typeof g === 'object' ? text(g.name, 80) : '';
+  }
+  function el(tag, className, content) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+
+  // ---------------------------------------------------------------- reading a tool result
+
+  function payload(result) {
+    // Exalt Engine's tools return their result as JSON text (and no structuredContent).
+    const blocks = Array.isArray(result && result.content) ? result.content : [];
+    for (const b of blocks) {
+      if (b && b.type === 'text' && typeof b.text === 'string' && b.text.trim().startsWith('{')) {
+        try {
+          return JSON.parse(b.text);
+        } catch {
+          /* try the next block */
+        }
+      }
+    }
+    const sc = result && result.structuredContent;
+    return sc && typeof sc === 'object' ? sc : null;
+  }
+
+  function errorText(result) {
+    const blocks = Array.isArray(result && result.content) ? result.content : [];
+    const t = blocks.find((b) => b && b.type === 'text');
+    return t ? text(t.text, 300) : 'the tool failed';
+  }
+
+  /**
+   * A row of the notes panel: a short label, its text, and maybe a pill whose detail opens under it. A text that
+   * already starts with its label ("Runes: ...") isn't labelled twice.
+   */
+  function note(kind, label, t, extra) {
+    const own = String(t || '');
+    const twice = own.toLowerCase().startsWith(`${label.toLowerCase()}:`);
+    return { kind, label, text: twice ? own.slice(label.length + 1).trimStart() : own, ...extra };
+  }
+
+  // "Path of Building doesn't count part of <gem>[, so Boss DPS leaves it out]: <lines>" (the main skill's,
+  // from the assumptions, or another gem's): one plain line, with the lines behind a "PoB detail" pill.
+  // "Likely higher" only when the server tagged the number "Likely understated" (the lines add damage).
+  function pobNote(gem, lines, understated) {
+    return note('info', 'PoB', `Path of Building doesn't count some of ${gem}'s effects`
+      + `${understated ? ', so real damage is likely higher' : ''}.`, { pill: { label: 'PoB detail', name: `PoB detail for ${gem}`, text: lines } });
+  }
+  /**
+   * Path of Building's Full DPS of a build that uses skills in both weapon sets (from an imported build only):
+   * one line beside Boss DPS, labelled as an estimate, with each skill and its set behind a pill. Null when
+   * the build has no such number (one weapon set, or a build the engine wrote).
+   */
+  function fullDpsNote(fd) {
+    if (!fd || typeof fd !== 'object' || num(fd.total) === null || !(fd.total > 0)) return null;
+    if (!(num(fd.weapon_sets) >= 2)) return null;
+    const skills = (Array.isArray(fd.skills) ? fd.skills : [])
+      .filter((x) => x && text(x.skill, 80) && num(x.dps) !== null)
+      .slice(0, 12)
+      .map((x) => `${text(x.skill, 80)} ${fmt(x.dps)}${num(x.weapon_set) !== null ? ` (weapon set ${fmt(x.weapon_set)})` : ''}`);
+    const detail = `${skills.length ? `${skills.join('; ')}. ` : ''}Ranking uses Boss DPS, the main skill alone; `
+      + 'Full DPS doesn\'t count the time spent swapping weapons.';
+    return note('info', 'Full DPS', `Both weapon sets: ${fmt(fd.total)} (an estimate, as if every included skill `
+      + 'ran all the time)', { pill: { label: 'Full DPS detail', name: 'Full DPS detail', text: detail } });
+  }
+
+  const POB_GAP = /^Path of Building doesn't count part of (.+?), so Boss DPS leaves it out: (.+)$/s;
+
+  /** The main skill's Path of Building gap, out of the assumptions and into the notes; the rest stay. */
+  function splitAssumptions(list, understated) {
+    const assumptions = [];
+    const gaps = [];
+    for (const a of Array.isArray(list) ? list : []) {
+      const t = text(a, 400);
+      const m = t && POB_GAP.exec(t);
+      if (m) gaps.push(pobNote(text(m[1], 60), m[2], understated));
+      else if (t) assumptions.push(t);
+    }
+    return { assumptions, gaps };
+  }
+
+  /** Choice passives: the options set ("Defensive Styles: Bait and Switch"), and those left on PoB's first. */
+  function choiceNotes(chosen, defaults) {
+    const list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 200)).filter(Boolean).slice(0, 6);
+    const notes = [];
+    if (list(chosen).length) notes.push(note('plain', 'Options', list(chosen).join('; ')));
+    for (const c of list(defaults)) notes.push(note('warn', 'Choice passive', c));
+    return notes;
+  }
+
+  /** The views a result offers: {glass, sturdy?} plus what the actions need. */
+  function readViews(data) {
+    if (!data || typeof data !== 'object') return null;
+    if (typeof data.run_id === 'string' && 'result' in data) {
+      const r = data.result;
+      if (!r || !r.build) return { empty: text(data.note) || 'This run has no working build yet.' };
+      // the big warnings stay above the notes panel; the rest are labelled lines in it
+      const warnings = [];
+      const notes = [];
+      const answer = (Array.isArray(data.concepts) ? data.concepts : []).find((c) => c && c.concept_id === r.concept_id);
+      const understated = !!(answer && Array.isArray(answer.tags)
+        && answer.tags.some((t) => t && t.label === 'Likely understated'));
+      const split = splitAssumptions(r.assumptions, understated);
+      for (const v of Array.isArray(r.verify) ? r.verify : []) notes.push(note('warn', 'Verify', text(v)));
+      if (r.untested_in_play) notes.push(note('info', 'Untested', text(r.untested_in_play)));
+      if (r.vs_original && r.vs_original.gain) {
+        notes.push(note('plain', 'Gain', `${text(r.vs_original.gain, 20)} vs ${text(r.vs_original.original, 120)}`
+          + (r.vs_original.note ? ` (${text(r.vs_original.note, 80)})` : '')));
+      }
+      else if (r.vs_original_note) notes.push(note('plain', 'Vs original', text(r.vs_original_note)));
+      // the original and the improved build side by side (unless no variation beat the original)
+      const vo = r.vs_original && typeof r.vs_original === 'object' ? r.vs_original : null;
+      if (vo && vo.original_stats && typeof vo.original_stats === 'object' && !vo.note) {
+        const both = (t) => (num(t) !== null && t > 0 ? `, Full DPS ${fmt(t)} (both weapon sets)` : '');
+        notes.push(note('plain', 'Original', statLine(vo.original_score, vo.original_stats) + both(vo.original_full_dps)));
+        notes.push(note('plain', 'Improved', statLine(r.score, r.stats || {})
+          + both(r.full_dps && typeof r.full_dps === 'object' ? r.full_dps.total : null)));
+      }
+      const full = fullDpsNote(r.full_dps);
+      if (full) notes.push(full);
+      // a runner-up (or the original) shown on its own: where it stands beside the answer
+      if (r.standing) notes.unshift(note('plain', 'Standing', text(r.standing)));
+      if (r.vs_meta) notes.push(note('plain', 'Meta', text(r.vs_meta)));
+      if (r.chosen_for_cost) notes.push(note('plain', 'Cost', text(r.chosen_for_cost)));
+      if (r.sustain_fix) notes.push(note('plain', 'Mana fix', text(r.sustain_fix)));
+      if (r.as_imported) notes.push(note('plain', 'As imported', text(r.as_imported)));
+      if (r.vs_original && r.vs_original.original_note) notes.push(note('plain', 'Original', text(r.vs_original.original_note)));
+      if (r.runes_note) notes.push(note('info', 'Runes', text(r.runes_note)));
+      const fellBack = r.mode_fallback && typeof r.mode_fallback === 'object';
+      if (r.mode_note) {
+        // a run that asked for off-meta or refine-meta but ran as open: a big warning
+        if (!fellBack) notes.push(note('info', 'Mode', text(r.mode_note)));
+      }
+      // a run from before per-second scoring: its numbers may be damage per use
+      if (data.score_note) warnings.push(text(data.score_note));
+      if (r.unverified) warnings.push(text(r.unverified));
+      if (r.untuned_note) warnings.push(text(r.untuned_note));
+      if (r.mode_note && fellBack) warnings.push(text(r.mode_note));
+      for (const u of Array.isArray(data.unverified_rivals) ? data.unverified_rivals : []) {
+        if (u && u.concept) {
+          notes.push(note('info', 'Higher', `${text(u.concept, 80)} (${fmt(u.score)}), but unverified: `
+            + text(u.unverified, 300)));
+        }
+      }
+      if (data.thin && data.thin.note) notes.push(note('warn', 'Data', text(data.thin.note)));
+      notes.push(...choiceNotes(r.choices, r.choice_passives));
+      notes.push(...split.gaps);
+      for (const u of Array.isArray(r.not_modelled) ? r.not_modelled : []) {
+        const lines = (u && Array.isArray(u.lines) ? u.lines : []).map((l) => text(l, 120)).filter(Boolean);
+        if (u && u.gem && lines.length) notes.push(pobNote(text(u.gem, 60), lines.join('; '), false));
+      }
+      if (data.note) notes.push(note('info', 'Note', text(data.note)));
+      for (const alt of Array.isArray(data.alternatives) ? data.alternatives : []) {
+        if (alt && alt.offered && alt.offer) notes.push(note('info', 'Option', text(alt.offer)));
+      }
+      const earlier = data.survivable && typeof data.survivable === 'object' ? data.survivable : null;
+      if (earlier) {
+        const trade = text(earlier.trade && earlier.trade.summary);
+        notes.push(note('plain', 'Survivable', `This run already has a survivable version${trade ? ` (${trade})` : ''}; `
+          + 'making it again replaces it.', { key: 'earlier' }));
+      }
+      return {
+        kind: 'report',
+        earlierSurvivable: earlier ? (text(earlier.trade && earlier.trade.summary) || 'made earlier') : null,
+        runId: data.run_id,
+        conceptId: typeof r.concept_id === 'string' ? r.concept_id : null,
+        glass: {
+          title: text(r.concept, 100) || text(r.build.name, 100),
+          build: r.build,
+          stats: r.stats || {},
+          ...buildRef(r),
+          tags: [...tagsFor(r.mode, r.meta, r.mode_fallback), ...(r.tuned === false ? [['Untuned', 'tag-untuned']] : [])],
+          notes,
+          warnings,
+          assumptions: split.assumptions,
+          rawAssumptions: Array.isArray(r.assumptions) ? r.assumptions : [],
+          playability: r.playability,
+          damageSplit: r.damage_split,
+          originalId: vo && typeof vo.original_build_id === 'string' && /^b[0-9a-f]{12}$/.test(vo.original_build_id)
+            ? vo.original_build_id : null,
+          // the run's starting build isn't offered to tune again
+          tunable: r.baseline !== true,
+        },
+        concepts: Array.isArray(data.concepts) ? data.concepts : [],
+        answerId: r.concept_id,
+        // a report of one concept that isn't the run's answer (the AI asked for it): its rows don't open, as
+        // there is no answer here to go back to or compare with
+        notAnswer: Array.isArray(data.concepts) && data.concepts.some((c) => c && c.outcome === 'answer'
+          && c.concept_id !== r.concept_id),
+      };
+    }
+    if (data.trade && data.glass_cannon && data.build) {
+      return { kind: 'survivable', sturdy: sturdyView(data, []), glass: null };
+    }
+    if (data.build && data.summary) {
+      const notes = [];
+      if (data.note) notes.push(note('plain', 'Note', text(data.note)));
+      notes.push(note('info', 'Saved', 'The numbers are from when it was saved.'));
+      const full = fullDpsNote(data.summary.full_dps);
+      if (full) notes.push(full);
+      notes.push(...choiceNotes(data.summary.choices, data.summary.choice_passives));
+      const warnings = data.score_note ? [text(data.score_note)] : [];
+      return {
+        kind: 'saved',
+        glass: {
+          title: text(data.build.name, 100) || 'Saved build',
+          build: data.build,
+          stats: data.summary.stats || {},
+          ...buildRef(data),
+          tags: [],
+          notes,
+          warnings,
+          playability: data.summary.playability,
+          damageSplit: data.summary.damage_split,
+        },
+      };
+    }
+    return null;
+  }
+
+  /** The survivable version; its Boss DPS assumes what the glass cannon's does (from an older server, which
+   * sends no assumptions with it, take the glass cannon's). */
+  function sturdyView(data, glassAssumptions) {
+    const notes = [];
+    const warnings = data.unverified ? [text(data.unverified)] : [];
+    if (data.trade && data.trade.summary) notes.push(note('plain', 'Trade', text(data.trade.summary)));
+    const full = fullDpsNote(data.full_dps);
+    if (full) notes.push(full);
+    if (data.sustain_fix) notes.push(note('plain', 'Mana fix', text(data.sustain_fix)));
+    if (data.runes_note) notes.push(note('info', 'Runes', text(data.runes_note)));
+    if (data.not_reached) notes.push(note('warn', 'Targets', text(data.not_reached)));
+    else if (data.constraints_met === false) {
+      notes.push(note('warn', 'Targets', 'It could not reach every target (resistances or life/energy shield).'));
+    }
+    if (data.chaos_note) notes.push(note('info', 'Chaos', text(data.chaos_note)));
+    // the glass cannon's Boss DPS assumptions, when an older server sends none with it
+    const split = splitAssumptions(Array.isArray(data.assumptions) ? data.assumptions : glassAssumptions || [], false);
+    notes.push(...split.gaps);
+    return {
+      title: `${text(data.build.name, 90) || 'Build'} (survivable)`,
+      build: data.build,
+      stats: data.stats || {},
+      ...buildRef(data),
+      tags: [],
+      notes,
+      warnings,
+      assumptions: split.assumptions,
+      rawAssumptions: Array.isArray(data.assumptions) ? data.assumptions : glassAssumptions || [],
+      damageSplit: data.damage_split,
+    };
+  }
+
+  /** Where a view's code and link come from: its build id (or, from an older server, the code itself). */
+  function buildRef(data) {
+    const id = typeof data.build_id === 'string' && /^b[0-9a-f]{12}$/.test(data.build_id) ? data.build_id : null;
+    return { buildId: id, code: id ? null : data.pob_code, url: id ? null : data.viewer_url };
+  }
+
+  /** {code, url} for a view: fetched once per build id. */
+  function linksFor(view, clicked) {
+    if (!view) return Promise.resolve({ code: null, url: null });
+    if (!view.buildId) return Promise.resolve({ code: view.code, url: view.url });
+    if (!links.has(view.buildId)) {
+      const id = view.buildId;
+      // card_build_links is the card's own tool. An app that refuses a card's call to a tool the model can't
+      // see may still allow get_pob_code (same code, and the local viewer link): only on a click, since
+      // the AI may see that call
+      const b = view.build || {};
+      const args = { build_id: id };
+      if (text(b.class, 40)) args.class_name = text(b.class, 40);
+      if (text(b.ascendancy, 40)) args.ascendancy = text(b.ascendancy, 40);
+      if (gemName(b.main_skill)) args.skill = gemName(b.main_skill);
+      const p = callTool('card_build_links', args)
+        .catch((e) => {
+          if (e.fromTool || !clicked) throw e;
+          return callTool('get_pob_code', { build_id: id });
+        })
+        .then((d) => {
+          const got = { code: typeof d.pob_code === 'string' ? d.pob_code : null, url: d.viewer_url,
+            portrait: safePortrait(d.portrait), skillIcon: safePortrait(d.skill_icon) };
+          fetched.set(id, got);
+          return got;
+        });
+      p.catch(() => links.delete(view.buildId)); // let a later click try again
+      links.set(view.buildId, p);
+    }
+    return links.get(view.buildId);
+  }
+
+  /** "41,000 Boss DPS, 2,100 life, 3,800 energy shield" (the stats it has). */
+  function statLine(score, stats) {
+    const parts = [`${fmt(score)} Boss DPS`];
+    if (num(stats.life) !== null) parts.push(`${fmt(stats.life)} life`);
+    if (num(stats.energy_shield)) parts.push(`${fmt(stats.energy_shield)} energy shield`);
+    return parts.join(', ');
+  }
+
+  const ASKED = { 'off-meta': 'off-meta', 'refine-meta': 'improving a popular build' };
+  function tagsFor(mode, meta, fallback) {
+    const tags = [];
+    const asked = fallback && typeof fallback === 'object' ? ASKED[fallback.requested] : null;
+    if (mode === 'off-meta') tags.push(['Off-meta run', '']);
+    else if (mode === 'open' && asked) tags.push([`Open run (asked for ${asked})`, 'tag-fallback']);
+    else if (mode === 'open') tags.push(['Open run', '']);
+    else if (mode === 'refine-meta') tags.push(['Improving a popular build', '']);
+    else if (mode === 'improve') tags.push(['Improving your build', '']);
+    if (meta && meta.label === 'meta') tags.push(['Meta', 'tag-meta']);
+    else if (meta && meta.label === 'off-meta') tags.push(['Off-meta', 'tag-offmeta']);
+    return tags;
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  function showStatus(message) {
+    $('status').textContent = message;
+    $('status').classList.remove('hidden');
+    $('card').classList.add('hidden');
+  }
+
+  /** A newer Exalt Engine is out: the server's line about it (plain text), above the build. */
+  function showUpdate(data) {
+    const line = data && data.update && typeof data.update === 'object' ? text(data.update.text, 400) : '';
+    $('update').textContent = line;
+    $('update').classList.toggle('hidden', !line);
+  }
+
+  function showResult(result) {
+    if (result && result.isError) return showStatus(`No card: ${errorText(result)}`);
+    showUpdate(payload(result));
+    const views = readViews(payload(result));
+    if (!views) return showStatus('This result has no build to show.');
+    if (views.empty) return showStatus(views.empty);
+    state.views = views;
+    state.current = views.glass ? 'glass' : 'sturdy';
+    state.saved = {};
+    state.concepts = {};
+    say('');
+    render();
+  }
+
+  let pillIds = 0;
+  /**
+   * Pills on their own tinted strip: each opens its text in one darker box under the strip (one open at a
+   * time; the open pill has a gold outline). Buttons, so a tap, Enter or Space opens one and Escape closes it.
+   * Every text is set with textContent.
+   */
+  function pillStrip(pills) {
+    const strip = el('div', 'pill-strip');
+    const row = el('div', 'pills');
+    const detail = el('p', 'pill-detail hidden');
+    detail.id = `pill-detail-${(pillIds += 1)}`;
+    const buttons = pills.map((p) => {
+      const b = el('button', `pill${p.kind === 'warn' ? ' pill-warn' : ''}`, p.label);
+      b.type = 'button';
+      b.setAttribute('aria-expanded', 'false');
+      b.setAttribute('aria-controls', detail.id);
+      if (p.name) b.setAttribute('aria-label', p.name);
+      b.addEventListener('click', () => open(b.getAttribute('aria-expanded') === 'true' ? null : b, p));
+      return b;
+    });
+    strip.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !detail.classList.contains('hidden')) {
+        e.preventDefault();
+        open(null);
+      }
+    });
+    function open(which, p) {
+      for (const b of buttons) b.setAttribute('aria-expanded', String(b === which));
+      detail.textContent = which ? p.text : '';
+      detail.classList.toggle('hidden', !which);
+      reportSize();
+    }
+    row.append(...buttons);
+    strip.append(row, detail);
+    return strip;
+  }
+
+  const HIT_PARTS = ['Hit', 'Impale'];
+  /**
+   * What Boss DPS is made of, only where it's made of more than hits: "Boss DPS = Hit 233,564 + Bleeding 82,085,
+   * x1.1 culling". With hits alone, only what changes what the number means (damage per use; made per second
+   * from...), else ''.
+   */
+  function splitText(split) {
+    if (!split || typeof split !== 'object' || !Array.isArray(split.parts)) return '';
+    const shown = split.parts.filter((p) => p && num(p.dps) !== null && p.dps > 0);
+    const parts = shown.map((p) => `${text(p.part, 40)} ${fmt(p.dps)}`);
+    if (!parts.length) return '';
+    const dot = shown.some((p) => !HIT_PARTS.includes(p.part)) && shown.some((p) => HIT_PARTS.includes(p.part));
+    if (!dot) {
+      if (split.per_use === true) return 'Boss DPS is damage per use (damage over time not counted)';
+      // the per-second math only (a stage's "up to" is its Estimate tag; a cap needs damage over time)
+      const math = /^made per second from [^;]*/.exec(typeof split.note === 'string' ? split.note.trim() : '');
+      return math ? `Boss DPS: ${text(math[0], 160)}` : '';
+    }
+    const mult = [['culling_multiplier', 'culling'], ['reservation_multiplier', 'reservation']]
+      .filter(([k]) => num(split[k]) !== null).map(([k, w]) => `\u00d7${Math.round(split[k] * 100) / 100} ${w}`);
+    // a skill PoB shows per use: the number is damage per use, and its damage over time isn't in it
+    const head = split.per_use === true ? 'Boss DPS (damage per use; damage over time not counted)' : 'Boss DPS';
+    const note = split.per_use === true ? '' : text(split.note, 120);
+    return `${head} = ${parts.join(' + ')}${mult.length ? `, ${mult.join(', ')}` : ''}`
+      + (note ? ` (${note})` : '');
+  }
+
+  /** "a; b" when the shown build can't be played as built, else null. */
+  function problemsOf(view) {
+    const p = view && view.playability;
+    if (!p || typeof p !== 'object' || p.playable !== false) return null;
+    const list = (Array.isArray(p.problems) ? p.problems : []).map((x) => text(x && x.text, 300)).filter(Boolean);
+    return list.length ? list.join('; ') : 'Path of Building says it can\'t be used as it is.';
+  }
+
+  async function fixIt() {
+    const view = current();
+    const problems = problemsOf(view);
+    if (!problems) return;
+    view.fixAsked = true;
+    $('fix-btn').disabled = true;
+    try {
+      const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text:
+        `Make "${view.title}" playable as built, keeping its idea: ${problems}. Then show me the fixed build.` }] },
+      30000);
+      if (result && result.isError) throw new Error('the app did not accept the message');
+      say('Asked the AI to fix it.');
+    } catch (e) {
+      view.fixAsked = false;
+      if (current() === view) $('fix-btn').disabled = false;
+      say(`Could not ask the AI: ${e.message}. Ask it in the chat instead.`, true);
+    }
+  }
+
+  function render() {
+    const views = state.views;
+    const view = views[state.current];
+    const b = view.build || {};
+    $('status').classList.add('hidden');
+    $('card').classList.remove('hidden');
+    showBadge(b, view.buildId && fetched.has(view.buildId) ? fetched.get(view.buildId).portrait : null);
+    $('card-title').textContent = view.title;
+    const who = [text(b.class, 40), text(b.ascendancy, 40)].filter(Boolean).join(' · ');
+    // what the +attribute travel nodes give (the optimizer picks it): a few on the attributes gear and
+    // gems need, the rest on the main one
+    const ATTRS = ['strength', 'dexterity', 'intelligence'];
+    const attrSplit = b.attribute_split && typeof b.attribute_split === 'object' ? b.attribute_split : {};
+    // with no main attribute the rest keep Path of Building's default, Strength
+    const attrAsked = ATTRS.includes(b.attribute_preference) ? b.attribute_preference : '';
+    const few = ATTRS.filter((a) => a !== (attrAsked || 'strength'))
+      .filter((a) => Number.isInteger(attrSplit[a]) && attrSplit[a] > 0).map((a) => `${attrSplit[a]} ${a}`);
+    const attrMain = attrAsked || (few.length ? 'strength' : '');
+    const attribute = attrMain
+      ? `attribute nodes: ${[...few, few.length ? `rest ${attrMain}` : attrMain].join(', ')}` : '';
+    $('sub').textContent = [who, num(b.level) ? `level ${b.level}` : '', attribute].filter(Boolean).join(', ');
+
+    const tags = $('tags');
+    tags.replaceChildren(...view.tags.map(([label, cls]) => el('li', `tag ${cls}`.trim(), label)));
+    tags.classList.toggle('hidden', !view.tags.length);
+
+    const main = b.main_skill || {};
+    const supports = (Array.isArray(main.supports) ? main.supports : []).map(gemName).filter(Boolean);
+    const skills = $('skills');
+    skills.replaceChildren();
+    if (gemName(main)) {
+      skills.append(el('strong', '', gemName(main)));
+      if (supports.length) skills.append(document.createTextNode(` with ${supports.join(', ')}`));
+    }
+    showSkillIcon(view.buildId && fetched.has(view.buildId) ? fetched.get(view.buildId).skillIcon : null);
+
+    const unplayable = problemsOf(view);
+    $('unplayable').classList.toggle('hidden', !unplayable);
+    // only on a change, so screen readers don't announce the alert again on every render
+    if ($('unplayable-text').textContent !== (unplayable || '')) $('unplayable-text').textContent = unplayable || '';
+    $('fix-btn').disabled = Boolean(view.fixAsked);
+
+    const assumed = (view.assumptions || []).map((a) => text(a, 400)).filter(Boolean);
+    $('assumptions').replaceChildren(...assumed.map((a) => {
+      const gap = a.startsWith('Path of Building doesn'); // a cost it doesn't count, said as it is
+      return el('li', gap ? 'pob-gap' : '', gap ? a : a.replace(/^Assumes:\s*/, ''));
+    }));
+    $('assumptions').classList.toggle('hidden', !assumed.length);
+
+    const split = splitText(view.damageSplit);
+    $('split').textContent = split;
+    $('split').classList.toggle('hidden', !split);
+
+    const s = view.stats || {};
+    const rows = [
+      ['Boss DPS', s.combined_dps, true],
+      ['Life', s.life],
+      ['Energy shield', s.energy_shield],
+      ['Effective HP', s.effective_hp],
+    ].filter(([, v, main]) => main || num(v) !== null);
+    $('stats').replaceChildren(...rows.map(([label, v, main]) => {
+      const box = el('div', main ? 'stat stat-main' : 'stat');
+      box.append(el('dt', '', label), el('dd', '', fmt(v)));
+      return box;
+    }));
+
+    const res = $('res');
+    res.replaceChildren();
+    const parts = [['Fire', s.fire_res], ['Cold', s.cold_res], ['Lightning', s.lightning_res], ['Chaos', s.chaos_res]]
+      .filter(([, v]) => num(v) !== null);
+    parts.forEach(([label, v], i) => {
+      if (i) res.append(document.createTextNode(' · '));
+      const span = el('span', (label === 'Chaos' ? v < 0 : v < 75) ? 'low' : '', `${label} ${fmt(v)}%`);
+      res.append(span);
+    });
+    if (parts.length) res.prepend(document.createTextNode('Resistances: '));
+    res.classList.toggle('hidden', !parts.length);
+
+    const warnings = (view.warnings || []).filter(Boolean);
+    $('warnings').replaceChildren(...warnings.map((t) => el('li', 'note note-warn', t)));
+    $('warnings').classList.toggle('hidden', !warnings.length);
+    // one panel: a coloured label, then its text (and a pill whose detail opens under it)
+    $('notes').replaceChildren(...view.notes.map((n) => {
+      const row = el('li', `note-row note-${n.kind}`);
+      const label = el('span', 'note-label', n.label);
+      label.append(el('span', 'sr-only', ': '));
+      const body = el('div', 'note-text', n.text);
+      row.append(label, body);
+      if (n.pill) body.append(pillStrip([{ ...n.pill, kind: 'info' }]));
+      if (Array.isArray(n.pills) && n.pills.length) body.append(pillStrip(n.pills));
+      return row;
+    }));
+    $('notes').classList.toggle('hidden', !view.notes.length);
+
+    const box = $('concepts-box');
+    // a failed attempt followed by its retry is one row (the retry's), never a bar of 0
+    const all = (views.concepts || []).filter((c) => c && num(c.best_so_far) !== null && !c.merged_into);
+    // highest score first; setup errors last; ties keep the order they were tried in
+    const concepts = all.filter((c) => !c.alternative || c.concept_id === views.answerId)
+      .map((c, i) => [c, i])
+      .sort(([a, i], [b, j]) => (num(b.best_so_far) > 0 ? b.best_so_far : -1) - (num(a.best_so_far) > 0 ? a.best_so_far : -1)
+        || i - j)
+      .map(([c]) => c);
+    // information tags every row has are said once, above the rows. A warning (Unverified) stays on each
+    // row: its reason is that concept's own. Where the rows' texts differ, the answer's is shown and says so.
+    const rowTags = (c) => (Array.isArray(c.tags) ? c.tags : []).filter((t) => t && text(t.label, 30));
+    const tagOf = (c, label) => rowTags(c).find((t) => text(t.label, 30) === label);
+    const shared = concepts.length >= 2
+      ? rowTags(concepts[0]).filter((t) => t.kind !== 'warn').map((t) => text(t.label, 30))
+        .filter((label) => concepts.every((c) => { const t = tagOf(c, label); return t && t.kind !== 'warn'; }))
+      : [];
+    const sharedBox = $('concepts-shared');
+    sharedBox.replaceChildren(...(shared.length ? [pillStrip(shared.map((label) => {
+      const source = concepts.find((c) => c.concept_id === views.answerId) || concepts[0];
+      const t = tagOf(source, label);
+      const same = concepts.every((c) => text(tagOf(c, label).text, 400) === text(t.text, 400));
+      return { label: `${label} (every concept)`, text: `${same ? '' : 'For the answer: '}${text(t.text, 400)}` };
+    }))] : []));
+    sharedBox.classList.toggle('hidden', !shared.length);
+    const altCount = all.length - concepts.length;
+    $('concepts-note').textContent = altCount
+      ? `Not shown: ${altCount} alternative${altCount > 1 ? 's' : ''} that score${altCount > 1 ? '' : 's'} another skill against bosses.` : '';
+    $('concepts-note').classList.toggle('hidden', !altCount);
+    // on the answer and on a concept opened from it (the panel moves between them)
+    const onConceptView = state.current === 'concept';
+    const shownId = onConceptView ? views.openConceptId : views.answerId;
+    box.classList.toggle('hidden', !(state.current === 'glass' || onConceptView) || concepts.length < 2);
+    if (concepts.length >= 2) {
+      const top = Math.max(...concepts.map((c) => c.best_so_far), 1);
+      $('concepts').replaceChildren(...concepts.map((c) => {
+        const answer = c.concept_id === views.answerId; // the answer is never greyed, whatever its status
+        const failed = !(c.best_so_far > 0);
+        // an unverified number may be the longest bar: greyed, so it doesn't read as the winner
+        const out = !answer && (failed || ['dropped', 'collapsed'].includes(c.status) || c.outcome === 'unverified');
+        const shown = c.concept_id === shownId;
+        // a concept with a working build of its own (not dropped) opens on its own; the answer's row goes back to
+        // it from a concept; the build shown is highlighted and doesn't open again
+        const opens = !answer && !views.notAnswer && validId(c.build_id) && !failed;
+        const openable = !shown && (opens || (answer && onConceptView));
+        const row = el('li', `bar${out ? ' bar-out' : ''}${answer ? ' bar-answer' : ''}${failed ? ' bar-error' : ''}`
+          + `${openable ? ' bar-openable' : ''}${shown ? ' bar-current' : ''}${openable && answer ? ' bar-back' : ''}`);
+        if (shown) row.setAttribute('aria-current', 'true');
+        const label = `${text(c.name, 80)}${c.baseline ? ' (original)' : ''}`;
+        const name = el(openable ? 'button' : 'span', openable ? 'bar-name bar-open' : 'bar-name', label);
+        name.title = `${label}: ${text(c.reason || c.status, 200)}`;
+        if (openable) {
+          name.type = 'button';
+          const go = answer ? () => backToAnswer() : () => openConcept(c);
+          name.setAttribute('aria-label', answer ? `Back to the answer, ${label}` : `Open ${label}`);
+          name.addEventListener('click', go);
+          // the whole row opens it (its label pills keep their own taps)
+          row.addEventListener('click', (e) => {
+            if (!e.target.closest('button, .bar-tags')) name.click();
+          });
+        }
+        const why = answer && c.picked_because ? `: ${text(c.picked_because, 80)}` : '';
+        const status = (text(c.outcome_text, 60)
+          || (answer ? 'the answer' : failed ? 'setup error' : out ? text(c.status, 20) : '')) + why;
+        const retried = num(c.earlier_failed_attempts) ? ` (after ${c.earlier_failed_attempts} failed setup`
+          + `${c.earlier_failed_attempts > 1 ? 's' : ''})` : '';
+        if (status || retried) name.append(el('span', 'bar-status', `${status}${retried}`));
+        const track = el('span', 'bar-track');
+        if (!failed) {
+          const fill = el('span', 'bar-fill');
+          fill.style.display = 'block';
+          fill.style.width = `${Math.max(2, Math.round((100 * c.best_so_far) / top))}%`;
+          track.append(fill);
+        }
+        row.append(name, track, el('span', 'bar-value', failed ? '–' : fmt(c.best_so_far)));
+        // tags whose reason opens on a tap (a <details>: works on touch screens, unlike a hover tooltip)
+        const tags = rowTags(c).filter((t) => !shared.includes(text(t.label, 30))).slice(0, 4);
+        if (tags.length) {
+          const box = el('div', 'bar-tags');
+          box.append(pillStrip(tags.map((t) => ({ label: text(t.label, 30), text: text(t.text, 400), kind: t.kind }))));
+          row.append(box);
+        }
+        return row;
+      }));
+    }
+
+    const hasBoth = !!(views.glass && views.sturdy);
+    $('switch').classList.toggle('hidden', !hasBoth || state.current === 'concept');
+    $('show-glass').setAttribute('aria-pressed', String(state.current === 'glass'));
+    $('show-sturdy').setAttribute('aria-pressed', String(state.current === 'sturdy'));
+
+    const usable = !!view.buildId || (typeof view.code === 'string' && !!view.code);
+    $('open-btn').disabled = !usable || (!view.buildId && !safeUrl(view.url));
+    $('copy-btn').disabled = !usable;
+    if (view.buildId) {
+      // fetched ahead, so Copy works within the click; Open is turned off if the server has no link
+      linksFor(view).then((got) => {
+        if (current() !== view) return;
+        if (!safeUrl(got.url)) $('open-btn').disabled = true;
+        if (got.portrait) showBadge(view.build || {}, got.portrait);
+        if (got.skillIcon) showSkillIcon(got.skillIcon);
+      }).catch(() => {});
+    }
+    const onConcept = state.current === 'concept';
+    $('compare-btn').classList.toggle('hidden', !(view.buildId && view.originalId));
+    $('compare-answer-btn').classList.toggle('hidden',
+      !(onConcept && view.buildId && views.glass && views.glass.buildId && view.buildId !== views.glass.buildId));
+    $('tune-btn').classList.toggle('hidden',
+      !(views.kind === 'report' && state.current !== 'sturdy' && view.tunable && view.buildId));
+    $('tune-btn').disabled = !!view.tuneAsked;
+    $('back-btn').classList.toggle('hidden', !onConcept);
+    $('sturdy-btn').classList.toggle('hidden', views.kind !== 'report' || hasBoth || onConcept);
+    $('sturdy-btn').textContent = views.earlierSurvivable ? 'Make it survivable again' : 'Make it survivable';
+    $('save-btn').classList.toggle('hidden', views.kind === 'saved');
+    $('save-btn').disabled = !!state.saved[savedKey()];
+    $('code-box').classList.add('hidden');
+  }
+
+  function safeUrl(url) {
+    if (typeof url !== 'string' || url.length > 20000) return null;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'))
+        ? u.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  function say(message, isError) {
+    const node = $('action-status');
+    node.textContent = message;
+    node.classList.toggle('error', !!isError);
+  }
+
+  function current() {
+    return state.views && state.views[state.current];
+  }
+
+  async function openViewer() {
+    try {
+      const url = safeUrl((await linksFor(current(), true)).url);
+      if (!url) return say('This build has no viewer link.', true);
+      await request('ui/open-link', { url });
+      say('');
+    } catch (e) {
+      say(`Could not open the link: ${e.message}`, true);
+    }
+  }
+
+  // the improved build and its original side by side in the viewer's compare view
+  async function compareOriginal() {
+    const view = current();
+    if (!view || !view.buildId || !view.originalId) return;
+    try {
+      const d = await callTool('card_build_links', { build_id: view.buildId, compare_with: view.originalId });
+      const url = safeUrl(d && d.compare_url);
+      if (!url) return say('There is no viewer to compare them in.', true);
+      await request('ui/open-link', { url });
+      say('');
+    } catch (e) {
+      say(`Could not open the comparison: ${e.message}`, true);
+    }
+  }
+
+  async function copyCode() {
+    const view = current();
+    let code;
+    if (view && view.buildId && fetched.has(view.buildId)) {
+      code = fetched.get(view.buildId).code; // no waiting first: some browsers only allow copying in the click
+    } else {
+      try {
+        code = (await linksFor(view, true)).code;
+      } catch (e) {
+        return say(`Could not get the PoB code: ${e.message}`, true);
+      }
+    }
+    if (typeof code !== 'string' || !code) return say('This build has no PoB code here.', true);
+    try {
+      await navigator.clipboard.writeText(code);
+      say('PoB code copied. In Path of Building: Import/Export Build, then Import from code.');
+    } catch {
+      const box = $('code-box');
+      box.value = code;
+      box.classList.remove('hidden');
+      box.focus();
+      box.select();
+      say('Copying was blocked here: the code is selected below, press Ctrl+C (or Cmd+C).');
+    }
+  }
+
+  async function callTool(name, args) {
+    const result = await request('tools/call', { name, arguments: args });
+    const fail = (message) => Object.assign(new Error(message), { fromTool: true }); // the tool ran and said no
+    if (!result || result.isError) throw fail(errorText(result));
+    const data = payload(result);
+    if (!data) throw fail('the result was empty');
+    return data;
+  }
+
+  const done = [];
+  /** Each ui/update-model-context replaces the previous one, so always send everything the card did. */
+  function tellModel(line) {
+    done.push(line);
+    const message = `What the user did on the Exalt Engine build card:\n${done.map((d) => `- ${d}`).join('\n')}`;
+    request('ui/update-model-context', { content: [{ type: 'text', text: message }] }).catch(() => {});
+  }
+
+  async function makeSurvivable() {
+    const views = state.views;
+    if (!views || views.kind !== 'report') return;
+    const btn = $('sturdy-btn');
+    btn.disabled = true;
+    say('Re-optimizing for capped resistances and a life or energy-shield floor (about 15 seconds)...');
+    try {
+      const args = { run_id: views.runId };
+      if (views.conceptId) args.concept_id = views.conceptId;
+      const data = await callTool('make_survivable', args);
+      const trade = data.trade && data.trade.summary ? text(data.trade.summary) : 'see the card';
+      const id = buildRef(data).buildId;
+      tellModel(`Made a sturdier version of "${views.glass.title}" (run ${views.runId}): ${trade}. `
+        + `The card shows it (Copy PoB code, Open in viewer)${id ? `; its build_id is ${id}` : ''}.`);
+      if (state.views !== views) return; // a new result replaced the card meanwhile; the model still knows
+      views.sturdy = sturdyView(data, views.glass.rawAssumptions);
+      views.glass.notes = views.glass.notes.filter((n) => n.key !== 'earlier');
+      state.current = 'sturdy';
+      render();
+      say(`Survivable version: ${trade}.`);
+    } catch (e) {
+      if (state.views !== views) return;
+      say(`Could not make it survivable: ${e.message}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function saveBuild() {
+    const view = current();
+    if (!view || !view.build) return;
+    const btn = $('save-btn');
+    const key = savedKey(); // this build's, whatever view is showing when the save returns
+    if (state.saved[key]) return;
+    btn.disabled = true;
+    state.saved[key] = 'saving';
+    say('Saving...');
+    try {
+      const data = await callTool('save_build', { build: view.build, note: '' });
+      state.saved[key] = true;
+      const id = text(data.saved && data.saved.id, 120);
+      say(id ? `Saved to your builds as ${id}.` : 'Saved to your builds.');
+      tellModel(`Saved "${view.title}" to the user's saved builds${id ? ` (id ${id})` : ''}.`);
+    } catch (e) {
+      delete state.saved[key];
+      if (savedKey() === key) btn.disabled = false;
+      say(`Could not save it: ${e.message}`, true);
+    }
+  }
+
+  function validId(id) {
+    return typeof id === 'string' && /^b[0-9a-f]{12}$/.test(id);
+  }
+
+  /** Each concept view has its own Save state (they share the 'concept' slot). */
+  function savedKey() {
+    const view = current();
+    return state.current === 'concept' && view ? `concept:${view.buildId}` : state.current;
+  }
+
+  /** A runner-up (or the original) on its own: the run's report for that concept, fetched once. A second
+   * click on a row that is still opening waits for the same reply; the last row clicked is the one shown. */
+  async function openConcept(row) {
+    const views = state.views;
+    if (!views || views.kind !== 'report' || !row || !row.concept_id) return;
+    const id = row.concept_id;
+    const concepts = state.concepts;
+    const click = state.openClick = (state.openClick || 0) + 1;
+    if (!concepts[id]) {
+      say(`Opening ${text(row.name, 80)}...`);
+      concepts[id] = fetchConcept(views, row);
+    }
+    const pending = concepts[id];
+    let view;
+    try {
+      view = await pending;
+    } catch (e) {
+      if (concepts[id] === pending) delete concepts[id]; // a later click tries again
+      if (state.views === views && state.openClick === click) say(`Could not open it: ${e.message}`, true);
+      return;
+    }
+    if (state.views !== views || state.openClick !== click) return; // a new result, or another row clicked
+    views.concept = view;
+    views.openConceptId = id; // (views.conceptId is the report's own: make_survivable uses it)
+    state.current = 'concept';
+    say('');
+    render();
+    $('card-title').focus();
+  }
+
+  async function fetchConcept(views, row) {
+    const data = await callTool('tuning_report', { run_id: views.runId, concept_id: row.concept_id });
+    const got = readViews(data);
+    if (!got || !got.glass) throw new Error('it has no build to show');
+    const view = got.glass;
+    // its own labels (Unverified, Estimate...), as on its row
+    const tags = (Array.isArray(row.tags) ? row.tags : []).filter((t) => t && text(t.label, 30)).slice(0, 6);
+    if (tags.length) {
+      view.notes.unshift(note('info', 'Labels', '', {
+        pills: tags.map((t) => ({ label: text(t.label, 30), text: text(t.text, 400), kind: t.kind })) }));
+    }
+    return view;
+  }
+
+  function backToAnswer() {
+    if (!state.views || !state.views.glass) return;
+    state.current = 'glass';
+    say('');
+    render();
+    $('card-title').focus();
+  }
+
+  /** Ask the AI to start an Improve run from this build (the same way Fix it asks). */
+  async function tuneIt() {
+    const view = current();
+    if (!view || !validId(view.buildId) || !view.tunable || view.tuneAsked) return;
+    view.tuneAsked = true;
+    $('tune-btn').disabled = true;
+    try {
+      const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text:
+        `Tune "${view.title}" further: start an Improve run (start_tuning_run with mode "improve" and build_id `
+        + `"${view.buildId}"), keeping its main skill.` }] }, 30000);
+      if (result && result.isError) throw new Error('the app did not accept the message');
+      say('Asked the AI to tune it.');
+    } catch (e) {
+      view.tuneAsked = false;
+      if (current() === view) $('tune-btn').disabled = false;
+      say(`Could not ask the AI: ${e.message}. Ask it in the chat instead.`, true);
+    }
+  }
+
+  // a runner-up and the answer side by side in the viewer's compare view
+  async function compareAnswer() {
+    const view = current();
+    const answer = state.views && state.views.glass;
+    if (!view || !answer || !validId(view.buildId) || !validId(answer.buildId)) return;
+    try {
+      const d = await callTool('card_build_links', { build_id: view.buildId, compare_with: answer.buildId });
+      const url = safeUrl(d && d.compare_url);
+      if (!url) return say('There is no viewer to compare them in.', true);
+      await request('ui/open-link', { url });
+      say('');
+    } catch (e) {
+      say(`Could not open the comparison: ${e.message}`, true);
+    }
+  }
+
+  function show(which) {
+    if (!state.views || !state.views[which]) return;
+    state.current = which;
+    say('');
+    render();
+  }
+
+  $('open-btn').addEventListener('click', openViewer);
+  $('copy-btn').addEventListener('click', copyCode);
+  $('compare-btn').addEventListener('click', compareOriginal);
+  $('compare-answer-btn').addEventListener('click', compareAnswer);
+  $('tune-btn').addEventListener('click', tuneIt);
+  $('back-btn').addEventListener('click', backToAnswer);
+  $('sturdy-btn').addEventListener('click', makeSurvivable);
+  $('save-btn').addEventListener('click', saveBuild);
+  $('fix-btn').addEventListener('click', fixIt);
+  $('show-glass').addEventListener('click', () => show('glass'));
+  $('show-sturdy').addEventListener('click', () => show('sturdy'));
+
+  // ---------------------------------------------------------------- size reporting and start-up
+
+  let lastSize = '';
+  function reportSize() {
+    if (!initialized) return;
+    const width = Math.ceil(window.innerWidth);
+    const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    const key = `${width}x${height}`;
+    if (key === lastSize) return;
+    lastSize = key;
+    notify('ui/notifications/size-changed', { width, height });
+  }
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => requestAnimationFrame(reportSize));
+    ro.observe(document.documentElement);
+    ro.observe(document.body);
+  }
+
+  request('ui/initialize', {
+    appInfo: { name: 'exalt-engine-build-card', version: '1' },
+    appCapabilities: { availableDisplayModes: ['inline'] },
+    protocolVersion: PROTOCOL_VERSION,
+  }).then((result) => {
+    applyContext(result && result.hostContext);
+    initialized = true;
+    notify('ui/notifications/initialized', {});
+    reportSize();
+  }).catch(() => showStatus('This card needs an AI app that supports MCP Apps.'));
+})();
+</script>
+</body>
+</html>

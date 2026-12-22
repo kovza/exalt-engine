@@ -1,0 +1,79 @@
+{
+  "name": "Storm Loop Stormweaver",
+  "class": "Sorceress",
+  "ascendancy": "Stormweaver",
+  "level": 90,
+  "main_skill": {
+    "name": "Spark",
+    "supports": [
+      "Lightning Attunement",
+      "Lightning Exposure",
+      "Controlled Destruction",
+      "Projectile Acceleration"
+    ]
+  },
+  "other_skills": [
+    {
+      "gems": [
+        "Archmage"
+      ]
+    }
+  ],
+  "ascendancy_nodes": [
+    "Strike Twice",
+    "Tempest Caller",
+    "Shaper of Storms"
+  ],
+  "passives": [
+    "Chaos Inoculation",
+    "Electric Amplification",
+    "Brain Storm",
+    "Pure Power",
+    "Overload",
+    "Echoing Thunder",
+    "Raw Power",
+    "Practiced Signs",
+    "Potent Incantation",
+    "Hastening Barrier",
+    "Lightning Quick",
+    "Mental Alacrity",
+    "Lasting Incantations",
+    "Spiral into Mania",
+    "Electrifying Nature"
+  ],
+  "attribute_preference": "intelligence",
+  "items": [
+    {
+      "unique": "Adonia's Ego"
+    },
+    {
+      "base": "Silk Robe",
+      "name": "Storm Shroud",
+      "mods": [
+        "+250 to maximum Energy Shield",
+        "+40% to Lightning Resistance",
+        "+35% to Fire Resistance"
+      ]
+    },
+    {
+      "base": "Sapphire Ring",
+      "name": "Cold Loop",
+      "mods": [
+        "+40% to Cold Resistance",
+        "+60 to maximum Energy Shield"
+      ],
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Sapphire Ring",
+      "name": "Spark Loop",
+      "mods": [
+        "+30 to Dexterity",
+        "+30% to Fire Resistance",
+        "Adds 5 to 80 Lightning Damage to Spells"
+      ],
+      "slot": "Ring 2"
+    }
+  ],
+  "why": "Chaos Inoculation makes chaos damage irrelevant while Stormweaver's Strike Twice and Tempest Caller multiply every Spark cast; Adonia's Ego adds +3 spell levels for a cheap damage spike."
+}

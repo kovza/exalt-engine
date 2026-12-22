@@ -1,0 +1,52 @@
+[project]
+name = "exalt-engine"
+version = "0.1.0"
+description = "MCP server that lets your own AI theorycraft Path of Exile 2 builds and test them with Path of Building's real game math."
+readme = "README.md"
+# Exalt Engine's own code is MIT. Release wheels also bundle Path of Building
+# (MIT; its runtime/lua/base64.lua is LGPL-2.0) and LuaJIT (MIT). See NOTICE.md.
+license = "MIT AND LGPL-2.0-only"
+license-files = ["LICENSE", "NOTICE.md"]
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=2.3,<3",
+    "pydantic>=2",
+    "httpx>=0.27",
+    # class and ascendancy portraits: cuts and shrinks Path of Building's art on the user's computer
+    "pillow>=10.1",
+    # cryptography 49.0.0-51.0.1 ship Intel-Mac wheels with OpenSSL left unlinked
+    # (ImportError: symbol not found '_BIO_ADDR_free'). The MCP SDK imports it.
+    # Drop this cap once a fixed release is out.
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    # skill icons: unpacks Path of Building's gem icon sheet (zstd) on the user's computer
+    "zstandard>=0.23",
+]
+
+[project.scripts]
+exalt-engine = "exalt_engine.entry:main"
+exalt-engine-cli = "exalt_engine.cli:main"
+
+[dependency-groups]
+# pytest-xdist runs the tests on 4 workers (see [tool.pytest.ini_options])
+dev = ["pytest>=8", "pytest-xdist>=3.6"]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/exalt_engine"]
+
+# Release wheels bundle Path of Building and LuaJIT when EXALT_BUNDLE=1 (see hatch_build.py).
+[tool.hatch.build.hooks.custom]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# A plain `uv run pytest` is the fast set: the slow optimizer and benchmark tests are left out.
+# scripts/test-all.sh runs everything (the Python tests with -m "", then the viewer tests);
+# it is required before every merge. -n 0 runs the tests one at a time, for debugging.
+# loadgroup: the tests that share one long setup run on one worker (tests/conftest.py groups them).
+addopts = ["-m", "not slow", "-n", "4", "--dist", "loadgroup"]
+markers = [
+    "slow: a long optimizer or benchmark run; only the full run (scripts/test-all.sh) includes it",
+]

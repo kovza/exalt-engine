@@ -1,0 +1,13 @@
+vendor/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+*.egg-info/
+dist/
+build/
+_site/
+
+# the builders' local working notes: kept on this computer, never published
+/CLAUDE.md

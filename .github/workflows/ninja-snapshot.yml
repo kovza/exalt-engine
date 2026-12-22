@@ -1,0 +1,192 @@
+# Weekly: refresh the meta snapshot (src/exalt_engine/data/ninja_snapshot.json) from
+# poe.ninja's PoE2 build statistics and open, or update, a pull request with it. A human
+# reviews and merges it; nothing here merges or releases. Data credit: poe.ninja (Exalt
+# Engine is not affiliated with it). Format: docs/META_SNAPSHOT.md.
+#
+# Maintainer switch: the repository variable NINJA_SNAPSHOT. Only "on" runs anything; off or
+# unset means no updates, and releases ship without a snapshot as long as none is committed
+# (the engine then runs in open mode).
+#
+# NOT AVAILABLE YET: poe.ninja refuses automated requests until its owner allows an address,
+# so scripts/ninja_snapshot.py's download() raises. Switching this on early fails `prepare`
+# with that message and pushes nothing.
+#
+# Trust boundaries: `prepare` handles the downloaded (untrusted) data with a read-only token
+# and no persisted git credentials; its only output is the snapshot JSON, as an artifact.
+# `propose` holds the write permissions, runs only the base commit's code (with python3 -I)
+# to validate that file again, and copies only that one file into place before pushing.
+name: Update meta snapshot
+
+on:
+  schedule:
+    - cron: "17 4 * * 3"  # Wednesdays 04:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ninja-snapshot
+  cancel-in-progress: false
+
+env:
+  BASE_BRANCH: main
+  BRANCH: ninja-snapshot/update
+  SNAPSHOT: src/exalt_engine/data/ninja_snapshot.json
+
+jobs:
+  prepare:
+    name: download, convert and validate
+    if: vars.NINJA_SNAPSHOT == 'on'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      base_sha: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          persist-credentials: false
+
+      - name: Record the base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Error messages can quote names from the downloaded data, so workflow commands are
+      # switched off while the converter runs.
+      - name: Download, convert, validate and swing-check
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
+          status=0
+          python3 -I scripts/ninja_snapshot.py --download --previous "$SNAPSHOT" \
+            --out "$RUNNER_TEMP/out/ninja_snapshot.json" 2> "$RUNNER_TEMP/err.txt" || status=$?
+          cat "$RUNNER_TEMP/err.txt" >&2
+          echo "::$token::"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::No new meta snapshot: the download, conversion or validation failed (see the run summary)."
+            { echo "### No new meta snapshot"; echo; echo '```'; head -c 4000 "$RUNNER_TEMP/err.txt"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ninja-snapshot
+          path: ${{ runner.temp }}/out/ninja_snapshot.json
+          if-no-files-found: error
+          retention-days: 7
+
+  propose:
+    name: open or update the pull request
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # push the update branch
+      pull-requests: write  # open or edit the PR
+    outputs:
+      head_sha: ${{ steps.push.outputs.head_sha }}
+    env:
+      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_SHA }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ninja-snapshot
+          path: ${{ runner.temp }}/snapshot
+
+      - name: Validate the snapshot again and put it in place
+        id: check
+        run: |
+          set -euo pipefail
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::unexpected base commit"; exit 1; fi
+          new="$RUNNER_TEMP/snapshot/ninja_snapshot.json"
+          if [ "$(find "$RUNNER_TEMP/snapshot" -mindepth 1 | wc -l)" -ne 1 ] || [ ! -f "$new" ] || [ -L "$new" ]; then
+            echo "::error::the artifact must hold exactly one regular file, ninja_snapshot.json"; exit 1
+          fi
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
+          status=0
+          python3 -I scripts/ninja_snapshot.py --check "$new" --previous "$SNAPSHOT" || status=$?
+          echo "::$token::"
+          if [ "$status" -ne 0 ]; then echo "::error::the snapshot failed validation; nothing was pushed"; exit 1; fi
+          cp "$new" "$SNAPSHOT"
+          if git ls-files --error-unmatch -- "$SNAPSHOT" > /dev/null 2>&1 && git diff --quiet -- "$SNAPSHOT"; then
+            echo "The meta snapshot is unchanged." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only fields the validator pins to a fixed shape (a date, a patch number, counts) go
+      # into the commit message and the PR.
+      - name: Commit and push the update branch
+        id: push
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          taken="$(jq -r '.taken_at[:10]' "$SNAPSHOT")"
+          patch="$(jq -r '.game_patch' "$SNAPSHOT")"
+          [[ "$taken" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$patch" =~ ^[0-9.]+[a-z]?$ ]] || { echo "::error::unexpected date or patch"; exit 1; }
+          git add -- "$SNAPSHOT"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update the meta snapshot (poe.ninja, $taken, patch $patch)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push -q --force "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+          {
+            echo "head_sha=$(git rev-parse HEAD)"
+            echo "taken=$taken"
+            echo "patch=$patch"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAKEN: ${{ steps.push.outputs.taken }}
+          PATCH: ${{ steps.push.outputs.patch }}
+        run: |
+          set -euo pipefail
+          chars="$(jq -r '.characters' "$SNAPSHOT")"
+          combos="$(jq -r '.combos | length' "$SNAPSHOT")"
+          starters="$(jq -r '.starters | length' "$SNAPSHOT")"
+          [[ "$chars" =~ ^[0-9]+$ && "$combos" =~ ^[0-9]+$ && "$starters" =~ ^[0-9]+$ ]] || { echo "::error::unexpected counts"; exit 1; }
+          title="Update the meta snapshot (poe.ninja, $TAKEN)"
+          {
+            echo "Weekly meta snapshot from poe.ninja's PoE2 build statistics (data credit: [poe.ninja](https://poe.ninja); Exalt Engine is not affiliated with it)."
+            echo
+            echo "- taken: $TAKEN, game patch $PATCH"
+            echo "- level 90+ characters: $chars; combos: $combos; starter builds: $starters"
+            echo "- validated and swing-checked against the current snapshot by \`scripts/ninja_snapshot.py\`"
+            echo
+            echo "Review before merging: the numbers decide which builds the engine calls meta. Format: \`docs/META_SNAPSHOT.md\`."
+            echo "The tests in this workflow run on this commit; pushes made by the workflow don't start CI on the PR by themselves."
+          } > "$RUNNER_TEMP/body.md"
+          pr="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository == false)) | .[0].number // ""')"
+          if [ -z "$pr" ]; then
+            gh pr create --base "$BASE_BRANCH" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+  # Pushes made with GITHUB_TOKEN don't start ci.yml, so run it here on the update commit.
+  tests:
+    needs: propose
+    if: needs.propose.outputs.head_sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.propose.outputs.head_sha }}
+      save-cache: false

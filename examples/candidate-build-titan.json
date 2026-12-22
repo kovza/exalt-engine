@@ -1,0 +1,76 @@
+{
+  "name": "Earthbreaker Bonecrusher",
+  "class": "Warrior",
+  "ascendancy": "Titan",
+  "level": 90,
+  "main_skill": {
+    "name": "Boneshatter",
+    "supports": [
+      "Brutality I",
+      "Heft",
+      "Close Combat I",
+      "Concentrated Area"
+    ]
+  },
+  "ascendancy_nodes": [
+    "Hulking Form",
+    "Crushing Impacts",
+    "Stone Skin"
+  ],
+  "passives": [
+    "Resolute Technique",
+    "Skullcrusher",
+    "Split the Earth",
+    "Brute Strength",
+    "Barbaric Strength",
+    "Beef",
+    "Heavy Weaponry",
+    "Colossal Weapon",
+    "Aftershocks",
+    "Impact Force",
+    "Groundbreaking",
+    "Hefty Unit"
+  ],
+  "attribute_preference": "strength",
+  "items": [
+    {
+      "base": "Oak Greathammer",
+      "name": "Bone Breaker",
+      "mods": [
+        "Adds 40 to 70 Physical Damage",
+        "20% increased Attack Speed"
+      ]
+    },
+    {
+      "base": "Full Plate",
+      "name": "Iron Hide",
+      "mods": [
+        "+60 to Strength",
+        "+120 to maximum Life",
+        "+40% to Fire Resistance",
+        "+40% to Cold Resistance"
+      ]
+    },
+    {
+      "base": "Ruby Ring",
+      "name": "Warm Band",
+      "mods": [
+        "+40 to Strength",
+        "+40 to maximum Life",
+        "+35% to Lightning Resistance"
+      ],
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Ruby Ring",
+      "name": "Ember Band",
+      "mods": [
+        "+40 to Strength",
+        "+40 to maximum Life",
+        "+40% to Lightning Resistance"
+      ],
+      "slot": "Ring 2"
+    }
+  ],
+  "why": "Resolute Technique removes the miss chance that usually holds slams back, so all the Titan's slam multipliers land; Hulking Form and Stone Skin keep a tanky life pool."
+}

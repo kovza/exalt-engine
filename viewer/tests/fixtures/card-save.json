@@ -1,0 +1,16 @@
+{
+  "saved": {
+    "id": "storm-spark-20261221t042149z",
+    "name": "Storm Spark",
+    "class": "Sorceress",
+    "ascendancy": "Stormweaver",
+    "main_skill": "Spark",
+    "level": 90,
+    "combined_dps": 41000.0,
+    "life": 2100.0,
+    "energy_shield": null,
+    "note": "league starter",
+    "saved_at": "2026-12-21T04:21:49+00:00"
+  },
+  "build_id": "b29cc7db7cbe0"
+}

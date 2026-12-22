@@ -1,0 +1,876 @@
+{
+ "format": 1,
+ "note": "MADE-UP SAMPLE for tests. Every number here is invented; it is not real poe.ninja data.",
+ "source": "poe.ninja",
+ "league": "Sample Challenge League",
+ "game_patch": "1.0.2",
+ "taken_at": "2026-12-14T06:00:00Z",
+ "min_level": 90,
+ "characters": 48250,
+ "combos": [
+  {
+   "skill": "Spark",
+   "ascendancy": "Stormweaver",
+   "share": 0.062,
+   "uniques": [
+    {
+     "name": "Adonia's Ego",
+     "share_within_combo": 0.31
+    },
+    {
+     "name": "Atziri's Disdain",
+     "share_within_combo": 0.12
+    },
+    {
+     "name": "Astramentis",
+     "share_within_combo": 0.05
+    }
+   ]
+  },
+  {
+   "skill": "Lightning Arrow",
+   "ascendancy": "Deadeye",
+   "share": 0.055,
+   "uniques": [
+    {
+     "name": "Death's Harp",
+     "share_within_combo": 0.22
+    },
+    {
+     "name": "Widowhail",
+     "share_within_combo": 0.09
+    }
+   ]
+  },
+  {
+   "skill": "Ice Strike",
+   "ascendancy": "Invoker",
+   "share": 0.048,
+   "uniques": [
+    {
+     "name": "Atziri's Acuity",
+     "share_within_combo": 0.18
+    },
+    {
+     "name": "Astramentis",
+     "share_within_combo": 0.04
+    }
+   ]
+  },
+  {
+   "skill": "Comet",
+   "ascendancy": "Chronomancer",
+   "share": 0.041,
+   "uniques": [
+    {
+     "name": "Choir of the Storm",
+     "share_within_combo": 0.14
+    }
+   ]
+  },
+  {
+   "skill": "Boneshatter",
+   "ascendancy": "Titan",
+   "share": 0.037,
+   "uniques": [
+    {
+     "name": "Thunderfist",
+     "share_within_combo": 0.08
+    },
+    {
+     "name": "Darkness Enthroned",
+     "share_within_combo": 0.06
+    }
+   ]
+  },
+  {
+   "skill": "Tornado Shot",
+   "ascendancy": "Deadeye",
+   "share": 0.033,
+   "uniques": [
+    {
+     "name": "Death's Harp",
+     "share_within_combo": 0.27
+    }
+   ]
+  },
+  {
+   "skill": "Ball Lightning",
+   "ascendancy": "Stormweaver",
+   "share": 0.031,
+   "uniques": [
+    {
+     "name": "Adonia's Ego",
+     "share_within_combo": 0.26
+    },
+    {
+     "name": "Choir of the Storm",
+     "share_within_combo": 0.03
+    }
+   ]
+  },
+  {
+   "skill": "Ember Fusillade",
+   "ascendancy": "Infernalist",
+   "share": 0.028,
+   "uniques": [
+    {
+     "name": "Corona of the Red Sun",
+     "share_within_combo": 0.11
+    }
+   ]
+  },
+  {
+   "skill": "Explosive Shot",
+   "ascendancy": "Witchhunter",
+   "share": 0.026,
+   "uniques": [
+    {
+     "name": "Widowhail",
+     "share_within_combo": 0.12
+    }
+   ]
+  },
+  {
+   "skill": "Rake",
+   "ascendancy": "Amazon",
+   "share": 0.024,
+   "uniques": [
+    {
+     "name": "Atziri's Step",
+     "share_within_combo": 0.07
+    }
+   ]
+  },
+  {
+   "skill": "Glacial Cascade",
+   "ascendancy": "Invoker",
+   "share": 0.022,
+   "uniques": [
+    {
+     "name": "Polcirkeln",
+     "share_within_combo": 0.15
+    }
+   ]
+  },
+  {
+   "skill": "Earthquake",
+   "ascendancy": "Warbringer",
+   "share": 0.021,
+   "uniques": [
+    {
+     "name": "Darkness Enthroned",
+     "share_within_combo": 0.05
+    }
+   ]
+  },
+  {
+   "skill": "Galvanic Rounds",
+   "ascendancy": "Tactician",
+   "share": 0.019,
+   "uniques": [
+    {
+     "name": "Doryani's Prototype",
+     "share_within_combo": 0.04
+    }
+   ]
+  },
+  {
+   "skill": "Essence Drain",
+   "ascendancy": "Lich",
+   "share": 0.018,
+   "uniques": [
+    {
+     "name": "Bursting Decay",
+     "share_within_combo": 0.1
+    },
+    {
+     "name": "Morior Invictus",
+     "share_within_combo": 0.06
+    }
+   ]
+  },
+  {
+   "skill": "Contagion",
+   "ascendancy": "Abyssal Lich",
+   "share": 0.017,
+   "uniques": [
+    {
+     "name": "Bursting Decay",
+     "share_within_combo": 0.21
+    }
+   ]
+  },
+  {
+   "skill": "Killing Palm",
+   "ascendancy": "Acolyte of Chayula",
+   "share": 0.016,
+   "uniques": [
+    {
+     "name": "Darkness Enthroned",
+     "share_within_combo": 0.03
+    }
+   ]
+  },
+  {
+   "skill": "Whirling Assault",
+   "ascendancy": "Smith of Kitava",
+   "share": 0.015,
+   "uniques": []
+  },
+  {
+   "skill": "Twister",
+   "ascendancy": "Amazon",
+   "share": 0.014,
+   "uniques": [
+    {
+     "name": "Atziri's Step",
+     "share_within_combo": 0.05
+    }
+   ]
+  },
+  {
+   "skill": "Detonate Dead",
+   "ascendancy": "Infernalist",
+   "share": 0.013,
+   "uniques": []
+  },
+  {
+   "skill": "Lightning Spear",
+   "ascendancy": "Ritualist",
+   "share": 0.012,
+   "uniques": [
+    {
+     "name": "Death's Harp",
+     "share_within_combo": 0.02
+    }
+   ]
+  },
+  {
+   "skill": "Ice Nova",
+   "ascendancy": "Chronomancer",
+   "share": 0.011,
+   "uniques": []
+  },
+  {
+   "skill": "Flameblast",
+   "ascendancy": "Blood Mage",
+   "share": 0.01,
+   "uniques": [
+    {
+     "name": "Corona of the Red Sun",
+     "share_within_combo": 0.07
+    }
+   ]
+  },
+  {
+   "skill": "Firestorm",
+   "ascendancy": "Infernalist",
+   "share": 0.009,
+   "uniques": []
+  },
+  {
+   "skill": "Hammer of the Gods",
+   "ascendancy": "Smith of Kitava",
+   "share": 0.008,
+   "uniques": []
+  },
+  {
+   "skill": "Cross Slash",
+   "ascendancy": "Master at Arms",
+   "share": 0.008,
+   "uniques": []
+  },
+  {
+   "skill": "Volcanic Fissure",
+   "ascendancy": "Titan",
+   "share": 0.007,
+   "uniques": []
+  },
+  {
+   "skill": "Bonestorm",
+   "ascendancy": "Lich",
+   "share": 0.006,
+   "uniques": []
+  },
+  {
+   "skill": "Siege Ballista",
+   "ascendancy": "Tactician",
+   "share": 0.006,
+   "uniques": []
+  },
+  {
+   "skill": "Arc",
+   "ascendancy": "Stormweaver",
+   "share": 0.005,
+   "uniques": [
+    {
+     "name": "Choir of the Storm",
+     "share_within_combo": 0.09
+    }
+   ]
+  },
+  {
+   "skill": "Incinerate",
+   "ascendancy": "Blood Mage",
+   "share": 0.004,
+   "uniques": []
+  },
+  {
+   "skill": "Fireball",
+   "ascendancy": "Disciple of Varashta",
+   "share": 0.004,
+   "uniques": []
+  },
+  {
+   "skill": "Cyclone",
+   "ascendancy": "Warbringer",
+   "share": 0.003,
+   "uniques": []
+  },
+  {
+   "skill": "Tempest Flurry",
+   "ascendancy": "Martial Artist",
+   "share": 0.003,
+   "uniques": []
+  },
+  {
+   "skill": "Wave of Frost",
+   "ascendancy": "Shaman",
+   "share": 0.003,
+   "uniques": []
+  },
+  {
+   "skill": "Frostbolt",
+   "ascendancy": "Oracle",
+   "share": 0.002,
+   "uniques": []
+  },
+  {
+   "skill": "Raise Zombie",
+   "ascendancy": "Infernalist",
+   "share": 0.002,
+   "uniques": []
+  }
+ ],
+ "skills": [
+  {
+   "name": "Spark",
+   "share": 0.0742
+  },
+  {
+   "name": "Lightning Arrow",
+   "share": 0.0645
+  },
+  {
+   "name": "Ice Strike",
+   "share": 0.0558
+  },
+  {
+   "name": "Comet",
+   "share": 0.0471
+  },
+  {
+   "name": "Boneshatter",
+   "share": 0.0407
+  },
+  {
+   "name": "Tornado Shot",
+   "share": 0.0363
+  },
+  {
+   "name": "Ball Lightning",
+   "share": 0.0341
+  },
+  {
+   "name": "Ember Fusillade",
+   "share": 0.0308
+  },
+  {
+   "name": "Explosive Shot",
+   "share": 0.0286
+  },
+  {
+   "name": "Rake",
+   "share": 0.0264
+  },
+  {
+   "name": "Glacial Cascade",
+   "share": 0.0242
+  },
+  {
+   "name": "Earthquake",
+   "share": 0.0231
+  },
+  {
+   "name": "Galvanic Rounds",
+   "share": 0.0209
+  },
+  {
+   "name": "Essence Drain",
+   "share": 0.0198
+  },
+  {
+   "name": "Contagion",
+   "share": 0.0187
+  },
+  {
+   "name": "Killing Palm",
+   "share": 0.0176
+  },
+  {
+   "name": "Whirling Assault",
+   "share": 0.0165
+  },
+  {
+   "name": "Twister",
+   "share": 0.0154
+  },
+  {
+   "name": "Detonate Dead",
+   "share": 0.0143
+  },
+  {
+   "name": "Lightning Spear",
+   "share": 0.0132
+  },
+  {
+   "name": "Ice Nova",
+   "share": 0.0121
+  },
+  {
+   "name": "Flameblast",
+   "share": 0.011
+  },
+  {
+   "name": "Firestorm",
+   "share": 0.0099
+  },
+  {
+   "name": "Hammer of the Gods",
+   "share": 0.0088
+  },
+  {
+   "name": "Cross Slash",
+   "share": 0.0088
+  },
+  {
+   "name": "Volcanic Fissure",
+   "share": 0.0077
+  },
+  {
+   "name": "Bonestorm",
+   "share": 0.0066
+  },
+  {
+   "name": "Siege Ballista",
+   "share": 0.0066
+  },
+  {
+   "name": "Arc",
+   "share": 0.0055
+  },
+  {
+   "name": "Incinerate",
+   "share": 0.0044
+  },
+  {
+   "name": "Fireball",
+   "share": 0.0044
+  },
+  {
+   "name": "Cyclone",
+   "share": 0.0033
+  },
+  {
+   "name": "Tempest Flurry",
+   "share": 0.0033
+  },
+  {
+   "name": "Wave of Frost",
+   "share": 0.0033
+  },
+  {
+   "name": "Frostbolt",
+   "share": 0.0022
+  },
+  {
+   "name": "Raise Zombie",
+   "share": 0.0022
+  }
+ ],
+ "uniques": [
+  {
+   "name": "Adonia's Ego",
+   "share": 0.027,
+   "price": {
+    "low": 3,
+    "high": 6,
+    "listings": 41,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Death's Harp",
+   "share": 0.024,
+   "price": {
+    "low": 40,
+    "high": 70,
+    "listings": 63,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Darkness Enthroned",
+   "share": 0.021,
+   "price": {
+    "low": 1,
+    "high": 3,
+    "listings": 120,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Atziri's Disdain",
+   "share": 0.016,
+   "price": {
+    "low": 60,
+    "high": 140,
+    "listings": 22,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Astramentis",
+   "share": 0.015,
+   "price": {
+    "low": 180,
+    "high": 320,
+    "listings": 18,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Widowhail",
+   "share": 0.012,
+   "price": {
+    "low": 8,
+    "high": 15,
+    "listings": 37,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Choir of the Storm",
+   "share": 0.011,
+   "price": {
+    "low": 12,
+    "high": 25,
+    "listings": 29,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Atziri's Acuity",
+   "share": 0.01,
+   "price": {
+    "low": 250,
+    "high": 400,
+    "listings": 14,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Bursting Decay",
+   "share": 0.009,
+   "price": {
+    "low": 2,
+    "high": 4,
+    "listings": 55,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Corona of the Red Sun",
+   "share": 0.008,
+   "price": {
+    "low": 5,
+    "high": 9,
+    "listings": 33,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Polcirkeln",
+   "share": 0.006,
+   "price": {
+    "low": 1,
+    "high": 2,
+    "listings": 48,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Thunderfist",
+   "share": 0.005,
+   "price": {
+    "low": 0.2,
+    "high": 0.6,
+    "listings": 71,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Atziri's Step",
+   "share": 0.005,
+   "price": {
+    "low": 20,
+    "high": 35,
+    "listings": 26,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Morior Invictus",
+   "share": 0.004,
+   "price": {
+    "low": 90,
+    "high": 150,
+    "listings": 11,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Doryani's Prototype",
+   "share": 0.004,
+   "price": {
+    "low": 300,
+    "high": 500,
+    "listings": 9,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Headhunter",
+   "share": 0.004,
+   "price": {
+    "low": 500,
+    "high": 800,
+    "listings": 24,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Mageblood",
+   "share": 0.002,
+   "price": {
+    "low": 1500,
+    "high": 2600,
+    "listings": 12,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Bones of Ullr",
+   "share": 0.003,
+   "price": {
+    "low": 1,
+    "high": 2,
+    "listings": 30,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Quill Rain",
+   "share": 0.003,
+   "price": {
+    "low": 0.3,
+    "high": 0.8,
+    "listings": 52,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Deathrattle",
+   "share": 0.002,
+   "price": {
+    "low": 2,
+    "high": 5,
+    "listings": 19,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Wanderlust",
+   "share": 0.002,
+   "price": {
+    "low": 0.1,
+    "high": 0.4,
+    "listings": 88,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Briskwrap",
+   "share": 0.002,
+   "price": {
+    "low": 0.5,
+    "high": 1.5,
+    "listings": 44,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Ghostwrithe",
+   "share": 0.002,
+   "price": {
+    "low": 3,
+    "high": 7,
+    "listings": 15,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Prism Guardian",
+   "share": 0.001,
+   "price": {
+    "low": 4,
+    "high": 8,
+    "listings": 6,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Kalandra's Touch",
+   "share": 0.001,
+   "price": null
+  },
+  {
+   "name": "Blackbraid",
+   "share": 0.001,
+   "price": {
+    "low": 6,
+    "high": 12,
+    "listings": 21,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Lightning Coil",
+   "share": 0.001,
+   "price": {
+    "low": 0.5,
+    "high": 1,
+    "listings": 13,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Heatshiver",
+   "share": 0.002,
+   "price": {
+    "low": 2,
+    "high": 3,
+    "listings": 9,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Ingenuity",
+   "share": 0.003,
+   "price": {
+    "low": 150,
+    "high": 260,
+    "listings": 4,
+    "currency": "exalted"
+   }
+  },
+  {
+   "name": "Seed of Cataclysm",
+   "share": 0.001,
+   "price": {
+    "low": 1,
+    "high": 4,
+    "listings": 17,
+    "currency": "exalted"
+   }
+  }
+ ],
+ "starters": [
+  {
+   "skill": "Spark",
+   "ascendancy": "Stormweaver",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOpOWQUQuigxBr87SLpAhTTBJi_x7t-1Ucbxk9-3Hy3uJGH0VmlXovLIm4cPLAWdoMpsrs0342-rp4o6P0r5YQNi9bh5KpetOnPZ7ogEMfIYmn2jwfg4FJlwG64ojAnFylu3AQRbQPWOFelwG-2JzGtqA9kjtszXrMnToPWe6nk34fcxZAcpIm-0xzJwtDySQswBui-G9kzz4oFql8Ngyr5bTKSd5PbHQcEInAwTm6Uj4xBZrZTB_XEjaAF3S-DC-ur655VFtKGoc1ZncK609I-WqwgZIDPXlqegQU_lZgd4M1hqpFFyJre7x73Y7OcOCGTIrD5iR4QO4_Y_ZmN79swStwqkFfwmjVEQNUxdJQZf6WvHcBvRUaWNfRP8-7Bvo6KD6"
+  },
+  {
+   "skill": "Lightning Arrow",
+   "ascendancy": "Deadeye",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOtOWQUAuiAxFr87SLiVDmmCSFvn3btqp6HjJ5r39yHubaPRVSlajsUKrmA-vB5yhynQuVBHzt83z1QMfJf1oBW7_unuqhPSZMOn3ogYwsBmqfCLB2iWUGPMpQo5n5Czbg4HMoVlgjXJcOf2icyrYgbQ-fWlZgyrQcCZ9YcwfQ85KECrV2QHd3OjqSMo4c2AKdO-d1sEHcbXAUzt2s57NOOnqRSsJZzSpA8csHTGf6HIrFObTVUodICsqH4Y3t3f3PPBOgsaKv6UHIaVlJFvU2IAUnX88iTrERP6LoGXBViJRzlTY6h5futvKOZZMkdP0iFnMF6LYO0VbZGNj9OnHdkir_6xACnduwd_RQRIFzcwukpbuar32pXZoiWljPwr-_dk3jNuhgA=="
+  },
+  {
+   "skill": "Ice Strike",
+   "ascendancy": "Invoker",
+   "pob_code": "eNplUV1PwjAUfYZf0fRdB_MjmnQjiEhMBBeLvprSXaBZ12LbTfn33m2ZaHzp7Tn3o-fcsslXqUkNzitrEjo-H1ECRtpcmV1CX9cPZzd0kg5ZJsL-eXtXKd1k4nQ4YC0gwksw-UwL71eihIQ-mtoW4CiRe-GEDOCeoAY9rYJd2hwLtkJ7wPSpZWlNQYluyhJ6G1NSCmW4lQWEhbPVAXVREoTbQXjrlY7ekasVfHZD1y_zOUVVA5ZpcQTHgwjE45HQmS03ykB-n3HsELrC8nF8cXl1TaPGR9QaaW68UFp7gqJVDS3gEJrHU9YjovJfBK5KbDQgFVwFne7pqburXEBJDPrkB5C4HgmEB6cK-HEc484_KqFVOHbg79QoZVE7ro8oo7_6RvbKBvDIdHHIon-f9Q3-iZ63"
+  },
+  {
+   "skill": "Comet",
+   "ascendancy": "Chronomancer",
+   "pob_code": "eNplkU1TwjAQhs_wKzK5a6F-jM6kZRCRi2LHoFdnaRfIkCaYpFX-vdt2Kjpesp_v5tlETL5KzWp0XlmT8PH5iDM0uS2U2Sb8dfVwdsMn6VBkEHbPm7tK6aYSp8OBaAMGPkdTzDR4v4QSEz7bOWtsCSZHx1m-Awd5QPeINeppFeyTLahrA9ojlU86aR0p0HvOdNOb8NuYsxKUkTbfY1g4Wx2IkLMAbovhrWcevVOuVvjZTV69zOec-AYi03BEJwME5ukgNFuulcHiPpOkAF1R-zi-uLy65lGzUdSu1Hhyr7T2jMhVjW0gMTSXp6KPmCp-JejRYK2RUsFV2HFPT-quc4ElM7SsPGDe0mD4WTamh_-oQKtw7IK_A6NURO2k3hJB7_qGeGkDesp0diiifz_2DWZIoTE="
+  },
+  {
+   "skill": "Boneshatter",
+   "ascendancy": "Titan",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOtOWAUQuioxFPTpLu0CGNMFkW-Xfu22nouMlm_f2I-9totFXoUWFzitrYjk8H0iBJrO5MttYvqzuz27kKOlHS6Dd02ZSKl1nwqTfixogwGdo8qkG7xdQYCxXisBIke3AQUboHrBCPS7JPtqc0xvQHjl9angD55R1Uui6Mpa3oRQFKJPabI80d7Y8sDApCNwW6bWTOnhnrlL42c5dPc9mkmX1oqWGI7qUgITnI5ZTW6yVwfxumXIH6JLLh-HF5dW1DGojQeOkvqV7pbUXrFtV2IAUqX48iTokVP6L4F3BWiNT5EpsdY9P3W3lHAth2Gp6wCyWE2vQ74B4NT-WQ976Rwla0bEFf8cGSRQ087rIOrqrr3UvLKFnpo39KPj3Xd-gDKAG"
+  },
+  {
+   "skill": "Tornado Shot",
+   "ascendancy": "Deadeye",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOpOWQUAuigxBr87SLpAhTTBJq_x7t-1UdLxk9739yHuJGH0VmlXovLIm4cPLAWdoMpsrs0v46_rx4o6P0r5YQti_bB9KpetKnPZ7ogEMfIYmn2jwfgEFJnyKkOMJOcv24CAL6J6wQj0ug322OTVsQfu6fB5Zgdmh40zXjQm_jzkrQBlpswOGubPlkZRxFsDtMLx1WgfvxFUKP9u169VsxklXTyw1nNDJAIF5OhI-scVGGcynS0kToEtqH8ZX1ze3PKqdRI2VOpMHpbVnJFtV2ACJob48FR1iKv9F0GPBRiNRwZXY6h6fp9vOORbMkFN5xIyEWmcgt0zubfjxHNO7f5SgVTi14O_eKBVRs7CLJKRLfS18YQN6YtrYF9G_D_sGjKigRg=="
+  },
+  {
+   "skill": "Ball Lightning",
+   "ascendancy": "Stormweaver",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOpOWAUQuiIxFr86SLpAhTTBJi_57t-1Ucbxk9739yNtdMfosNKvQeWVNwoeXA87QSJsrs0v46_rx4o6P0r5YQdg_byel0nUkTvs90QAGXqLJpxq8X0KBCc-CdcUJgXpyJvfgQAZ0C6xQj8tgn2xOSVvQHil8VmadRIfec6br3ITfx5wVoExm5QHD3NnySAI5C-B2GN46yYN34iqFp7bz-mU24ySvJ1YavtBlAQLz9CR8aouNMpg_rDKqAF1S-jC-ur655VE9UNRMVHvZQWntGSlXFTYgw1B_nooOMZWfEbQz2GgkKrgSW93j3-o2c44FMzRsdkSZ8AlQ2ULt9sHQRn-mjukAHyVoFb5a8LdzlIqoadlZktK5vpa-tAE9Ma3ti-jf5b4BxyikOA=="
+  },
+  {
+   "skill": "Ember Fusillade",
+   "ascendancy": "Infernalist",
+   "pob_code": "eNplUV1PwjAUfYZf0fRdB_MjmnQjiEBMFIlDfTSX7gINXYttN-Xfe7dlfsSX3p5zP3rOrRh9FppV6LyyJuHD0wFnaKTNldkm_Hk1O7nio7QvlhB2j5ubUuk6E6f9nmgAAy_R5BMN3i-gwITfmQ06A1r5wJncgQMZ0N1jhXpcBvtgcyragPZI6Z-2VxXkjjNd1yX8OuasAGUyK_cY5s6WBxLHWQC3xfDSyR28EVcp_Ginrp6mU07SemKp4YguCxCYpyPhE1uslcH8dplRB-iSyofx2fnFJY9qM1Hjpr5le6W1Z6RaVdiADEP9eCo6xFT-i6B9wVojUcGV2Ooe_3S3lXMsmCGj2QFlwqfFGh2blZ7ykOO37Zi2_17S7sKxBX9HR6mImpldJC3d1dfaFzagJ6aNfRH9-7YvFj6iww=="
+  },
+  {
+   "skill": "Explosive Shot",
+   "ascendancy": "Witchhunter",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOtOWQUQugoxBPTpLu9AMaYJJWuHfs22nouMlu_v27ea9JBodCsUqtE4aHfPh5YAz1KnJpN7G_G31dHHHR0k_WoLPXzYPpVR1J0z6vagpGLgUdTZR4NwCCoz5h_Rpnpfao-UszcFCSukzVqjGpTdzkxFpA8ohtc9jc7S0COyRM1VzY34fclaA1MKkO_Qza8o9CeTMg92if-8kDz4JqyR-t5tXr9MpJ3m9aKngiFZ48MzREfOJKdZSY_a4FDQBqiT6MLy6vrnlQW0oaBzVmdhJpRwj5bLCphDo68uTqKuYzH4B9GawVkiQtyW2usfn6ZY5w4JpMiv2mMZ8etgr44jBRG78j-uQPuCrBCX9sS3-bg6SKGhWdpGkdKmrpS-MR0dIG_tR8O_nTrompFk="
+  },
+  {
+   "skill": "Glacial Cascade",
+   "ascendancy": "Invoker",
+   "pob_code": "eNplUV1PwjAUfYZf0fRdB_MjmnQjiEhMBBeHvprLdoFmXYttN-Xfe7dlovGlt-fcj55zKyZfpWI1WieNjvj4fMQZ6szkUu8i_rp-OLvhk3goEvD75-1dJVWTCePhQLSAgctQ5zMFzq2gxIg_6toUaDnL9mAh82ifsEY1rbxZmpwKtqAcUvrUsjS64Ew1ZRG_DTkrQerUZAX6hTXVgXRx5sHu0L_1SkfvxNUSP7uh65f5nJOqgUgUHNGmHjxzdER8ZsqN1JjfJyl1gKqofBxeXF5d86DxEbRGmltaSKUcI9Gyxhak6JvHY9EjJvNfBK0KNgqJ8rbCTvf01N1VLrBkmnymB8wivlCQSVBsRouDHH9sh7T4jwqU9McO_B0dxCJoZ_aRtPRX12hfGY-OmC4ORfDvx74BNMOghQ=="
+  },
+  {
+   "skill": "Earthquake",
+   "ascendancy": "Warbringer",
+   "pob_code": "eNplUU1PwzAMPW-_IsodupUPgZR2GqPsAmOiA47Ia70tapqMJC3s389tVWDiEtvP7znPiZh8l4rVaJ00OuLj8xFnqDOTS72N-Ovq4eyGT-KhWILfPW_uKqmaThgPB6ItGLgMdT5T4NwCSoz4O9i1JQ5azrIdWMg82kesUU0rb55MTpwNKIfUPlFZaUiiGmbEb0POSpA6NVmBfm5NtSd3nHmwW_Rvvd_RB2G1xK9u7uolSTh5G4ilggPa1INnjo6Iz0y5lhrz-2VKClAV0cfhxeXVNQ-abYJ2nSZLC6mUY-Rb1tgWKfrm8lj0FZP5H4AeDNYKCfK2ws739FfdMedYMk2rpnvMIp6A9bvPCgr82TiklydESX_oitOpQSyCdlwfyUafusb2wnh0hHRxKIJ_X3YExFShpQ=="
+  },
+  {
+   "skill": "Galvanic Rounds",
+   "ascendancy": "Tactician",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOtOWQUQuggxFr86SLpAhTTBJq_x7N-1UdLxk9-3Hy3tJMvoqFavROml0yoeXA85QC1NIvUv56_rp4o6Psn6yBL9_2T5UUoVOnPV7SQMYOIG6mChwbgElpnwNwkshQXMm9mAJoX3GGtW48mZuChrZgnJI7fPSHC3RgD1xpsJsyu9jzkqQOjfigH5mTXUkeZx5sDv0b53gwTvVaomfLfN6NZ1yEtdLlgpOaHMPnjk6Uj4x5UZqLB6XOW2Aqmh8GF9d39zyKNiJGj8hyw9SKceCjxobkKMPl2dJh5gsfhXoxWCjkEreVtjqHp-328kZlkyT2fyIIuUzUDVoKdjKVLpwP7Zjev-PCpT0pxb8pY6yJGo4u0hautQF7Qvj0VGljf0k-vdx33jyo5c="
+  },
+  {
+   "skill": "Essence Drain",
+   "ascendancy": "Lich",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOpOWQUAuiIxFPTpLukCGtMEkrfrv3bRT0fGSzdt9u3lvI0afhWY1WqdMmfDh-YAzLKXJVblL-PP6_uyGj9K-WIHfP27vKqVDJU77PdEABk5imU80OLeEAhO-UHLPmdyDBenRLrBGPa68eTA5VbegHVL5xH9VPjTowEv4bcxZAarMjDygn1tTHUkVZx7sDv1Lp3PwRrla4Uc7df00m3HS1BMrDV9oMw-eOToSPjHFRpWYT1cZdYCuiD6MLy6vrnkUXESNjXDLDkprx0i1qrEBGfrweCo6xFT-K0GLgo1GSnlbYat7fOpumXMsWElGsyPKhM-co-0im1ri_piOaenvFWjlv1rwd3CUiqiZ2EVS0l1dUL40Hh1l2tgX0b_f-gY9c570"
+  },
+  {
+   "skill": "Contagion",
+   "ascendancy": "Abyssal Lich",
+   "pob_code": "eNplUU1TwjAQPcOvyOSuhfoxOtOWQUQuiIxFPTpLukCGNMEkrfLv3bRT0fGS3be7b_Nekoy-SsVqtE4anfLh-YAz1MIUUm9T_rJ6OLvho6yfLMHvnjZ3lVShE2f9XtIABk6gLiYKnFtAiSkfr4_OgWJzKXaciR1YEB7tHGtU48qbR1PQ1AaUQ2qfeG_SB4IKcym_jTkrQerciD36mTXVgdRx5sFu0b92egfvVKslfrZbV8_TKSdtvWSp4Ig29-CZoyPlE1OupcbifpkTA1RF48P44vLqmkfBTdTYCVm-l0o5RqpljQ3I0YfLs6RDTBa_CvRgsFZIJW8rbHWPT-x2coYl02Q0P6AIarSHLVn4MRzTw39UoKQ_tuDv0ihLomZbF0lFl7qgemE8Oqq0sZ9E_37sG0fIoLE="
+  },
+  {
+   "skill": "Whirling Assault",
+   "ascendancy": "Smith of Kitava",
+   "pob_code": "eNplUU1PwzAMPW-_IsodupUPgdR2GmPsAIyKDjgir_XWaGkzErewf4_bqgzEJfbzV96zg8lXoUWN1ilThnJ8OpICy9RkqtyG8mV1d3IlJ9EwiIHyp81NpXST8aPhIGiBAJdimc00OLeEAkOZFIpyYTbiXhHUIEWag4WU0D5gjXpakXk0GRduQDvk9LH1DaxVxkqhm8pQXvtSFKDKxKQ7pIU11Z4pSkFgt0ivPenRO8dqhZ_d3NXzfC6Z4CCINRzQJgQkHD-hnJlirUrMbuOEO0BXXD72z84vLqXXSPJaTY2X7JTWTjBvVWMLEqTm8yjokVDZrwBvDdYaOUS2wo739NjdVS6wECVLTfaYstxcWc3bFFPnoNL0o9vnI3xUoBUdOvB3thcFXju0t0ymd11DfmkIHUc6Owy8f9f7BohMpUI="
+  }
+ ]
+}

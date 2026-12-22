@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Exalt Engine · About</title>
+  <meta name="description" content="Exalt Engine is a free, open-source MCP server that uses Path of Building to suggest and tune Path of Exile 2 builds with your own AI.">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="stylesheet" href="css/viewer.css">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="app-brand" href="index.html">
+        <img class="app-logo" src="img/logo-96.jpg" width="40" height="40" alt="">
+        <span class="app-name">Exalt Engine</span>
+        <span class="app-chip">PoE2</span>
+      </a>
+      <nav class="app-tabs" aria-label="Pages">
+        <a class="app-tab app-tab-new-build" href="start.html">New Build</a>
+        <a class="app-tab app-tab-viewer" href="index.html">Build Viewer</a>
+        <a id="nav-builds" class="app-tab app-tab-builds" href="index.html?view=builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
+        <a href="about.html" aria-current="page">About</a>
+        <a href="setup.html">How to set up</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="site-page">
+    <div class="page-title">
+      <h1>About</h1>
+      <p class="tagline">Path of Exile 2 builds, suggested by your AI and checked by Path of Building.</p>
+    </div>
+
+    <section class="panel prose" aria-labelledby="what-title">
+      <h2 id="what-title">What it is</h2>
+      <p>Exalt Engine is a free, open-source MCP server that suggests and tunes Path of Exile 2 builds
+        with your own AI. MCP is the standard way AI apps use outside tools.</p>
+      <p>Your AI comes up with build ideas. Exalt Engine works out their numbers with
+        <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" rel="noopener noreferrer">Path of Building</a>,
+        the community's build calculator, and tunes the gear and support gems. You get a Path of Building
+        code to import, and a link to see the build in this site's viewer.</p>
+    </section>
+
+    <section class="panel prose" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol>
+        <li>You ask your AI for a build: a class, a skill, an item, or just "surprise me".</li>
+        <li>The AI suggests a few ideas.</li>
+        <li>Exalt Engine scores each one with Path of Building: damage, life, energy shield and resistances.</li>
+        <li>It tunes the best ones over a few rounds and keeps the strongest result.</li>
+        <li>You get the build's Path of Building code, its numbers, and the runners-up.</li>
+      </ol>
+      <p>Not sure what to ask? <a href="start.html">Start a build</a> writes the request for you.</p>
+    </section>
+
+    <section class="panel prose" aria-labelledby="good-title">
+      <h2 id="good-title">Good to know</h2>
+      <ul>
+        <li>It runs on your computer. You use the AI app you already have; Exalt Engine needs no API key
+          and never sees your AI account.</li>
+        <li>It never touches the game: no mods, no injection, no reading the game's memory.</li>
+        <li>The numbers are Path of Building's. Path of Building doesn't model every mechanic, so check a
+          build before you spend currency on it.</li>
+        <li>The code is open source under the MIT License.</li>
+      </ul>
+      <p><a href="setup.html">How to set it up</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="disclaimer">
+      <h2 class="disclaimer-title">Disclaimer</h2>
+      <p>Exalt Engine is unofficial and not affiliated with Grinding Gear Games.
+        "Path of Exile" and "Path of Exile 2" are trademarks of Grinding Gear Games.</p>
+      <p>Calculations by
+        <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" rel="noopener noreferrer">Path of Building Community (PoE2)</a>,
+        MIT License. Game data is &copy; Grinding Gear Games. <a href="NOTICE.txt">Licenses and notices</a>.</p>
+      <p class="site-links"><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>
+      <p class="site-address">exaltengine.com</p>
+    </div>
+  </footer>
+</body>
+</html>

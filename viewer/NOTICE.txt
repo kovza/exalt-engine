@@ -1,0 +1,52 @@
+Exalt Engine viewer — third-party notices
+
+Exalt Engine is an unofficial fan project, not affiliated with or endorsed by Grinding Gear Games.
+"Path of Exile" and "Path of Exile 2" are trademarks of Grinding Gear Games.
+
+data/tree.json is generated from Path of Building Community (PoE2),
+https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2, which is MIT-licensed:
+
+Copyright (c) 2016 David Gowor
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Fonts (fonts/) are licensed under the SIL Open Font License 1.1; each license is next to it:
+  Exo 2 (fonts/exo2.woff2, latin subset), Copyright 2013 The Exo 2 Project Authors,
+    fonts/OFL-Exo2.txt
+  Recursive (fonts/recursive.woff2, latin subset), Copyright 2020 The Recursive Project
+    Authors, fonts/OFL-Recursive.txt
+  Source Code Pro (fonts/source-code-pro.woff2, Adobe's unmodified release),
+    (c) 2023 Adobe, with Reserved Font Name 'Source',
+    fonts/OFL-SourceCodePro.txt
+
+Icons (img/icons/) are Material Symbols by Google, licensed under the Apache License 2.0;
+see img/icons/LICENSE.txt.
+
+The passive tree data (names, stat text, layout) is (c) Grinding Gear Games.
+
+Class and ascendancy portraits, where shown, are Path of Exile art, (c) Grinding Gear Games. They
+are not part of this repository or its releases: Exalt Engine downloads them onto your own computer
+from Path of Building's GitHub (see src/exalt_engine/portraits.py), and the public site shows
+initials instead.
+
+Skill gem icons, where shown, are Path of Exile art, (c) Grinding Gear Games, made on your own
+computer from Path of Building's gem icon sheet the same way (see src/exalt_engine/icons.py). The
+public site shows plain dots instead.
+
+Exalt Engine itself is MIT-licensed (Copyright (c) 2026 Exalt Engine contributors).

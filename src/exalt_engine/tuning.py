@@ -1,0 +1,842 @@
+"""Tuning runs: the server-side rules of the theorycrafting loop.
+
+A run explores one request (class, ascendancy, maybe a skill) like this:
+
+1. First pass: the AI adds up to 5 concepts. Each is optimized and scored once.
+   A concept that fails to work (no damage, unknown main skill, engine error) is dropped
+   at once, with the reason.
+2. Closing the first pass: concepts scoring under half of the best concept are dropped
+   (with the numbers). The best 2 are kept for tuning; the rest wait in reserve.
+3. Tuning rounds: the AI proposes changes to a kept concept, the optimizer re-tunes it,
+   and the server returns a verdict. All rounds come from one budget per run (6), at most
+   3 per concept. A concept stops when a round improves its best-so-far by less than 5%
+   (a worse round never replaces the best), when it has used 3 rounds, or when the run's
+   budget is gone. Two broken rounds in a row collapse a kept concept, and the best
+   reserve takes its place (spending from the same budget); so does a kept concept the AI
+   drops on purpose.
+4. The answer is the best build seen anywhere in the run (first passes included), except
+   from concepts that were dropped (the AI dropping one means it shouldn't be the answer).
+
+Setup mistakes are free. A build that can't be played as built or doesn't work (unknown main
+skill, no damage) is not recorded: the AI gets the exact error and may fix it and send it again,
+without using a concept slot or a round. The third such try in a row for the same slot or round is
+final: a new concept is recorded as dropped, a tuning concept stops (no round is charged). If the
+run would end while the leading concept was never tuned and rounds are left, it gets one more go
+with them (once), so a winner doesn't end untuned.
+A first pass with fewer than 3 working concepts is offered a top-up once before it closes; closed
+like that, the run is marked thin.
+
+When the user asks for a skill, that skill is the one scored. A concept may still use it only
+for clearing, with another boss skill: such an alternative is scored once in the first pass,
+never tuned and never the answer. The report offers it when it does at least 1.25x the boss
+damage of the answer, so the user can choose it.
+
+A refine-meta run starts from a popular build: its first concept is that build unchanged (the
+baseline). The baseline is optimized and scored once like any concept (re-tuned like-for-like),
+then never tuned and takes no kept slot; it can still be the answer when no variation beats it,
+and the report measures the answer's gain against it.
+
+This module is pure bookkeeping (no PoB): the server scores builds and passes the results
+in as attempts. Runs are saved as JSON in the user's data folder and expire after 7 days.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import secrets
+import tempfile
+import threading
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from .goal import SCORE_VERSION, get_goal
+
+MAX_CONCEPTS = 5
+KEEP = 2
+ROUND_BUDGET = 6
+ROUNDS_PER_CONCEPT = 3
+DROP_BELOW = 0.5  # of the best concept's first-pass score
+MIN_GAIN = 0.05  # of the concept's best-so-far
+COLLAPSE_AFTER = 2  # broken rounds in a row
+FLAT_ROUNDS_TO_STOP = 2  # the run's leader stops after this many rounds in a row without a real gain
+MAX_TRIES = 3  # a setup mistake is free; the third in a row for the same slot or round is final
+MIN_WORKING = 3  # fewer working concepts than this makes a thin run
+MAX_ALTERNATIVES = 2  # concepts that use the requested skill only for clearing
+OFFER_ABOVE = 1.25  # an alternative is offered when it beats the answer by this factor
+RUN_TTL = timedelta(days=7)
+MAX_RUN_BYTES = 8_000_000
+
+_RUN_ID = re.compile(r"run-\d{8}t\d{6}z-[0-9a-f]{6}")
+
+# Concept statuses
+SCORED, KEPT, RESERVE, DROPPED, STOPPED, COLLAPSED = "scored", "kept", "reserve", "dropped", "stopped", "collapsed"
+ALTERNATIVE, BASELINE = "alternative", "baseline"
+_STATUSES = (SCORED, KEPT, RESERVE, DROPPED, STOPPED, COLLAPSED, ALTERNATIVE, BASELINE)
+# Run phases
+FIRST_PASS, TUNING, FINISHED = "first_pass", "tuning", "finished"
+
+
+class RunError(ValueError):
+    """A request the rules don't allow (shown to the AI as a tool error)."""
+
+
+@dataclass
+class Attempt:
+    """One optimized and scored build: a concept's first pass (round 0) or a tuning round."""
+
+    round: int
+    score: float
+    stats: dict[str, Any]
+    build: dict[str, Any] | None = None  # CandidateBuild JSON after optimizing
+    pob_code: str | None = None
+    changes: list[str] = field(default_factory=list)  # what the optimizer changed
+    proposal: str = ""  # what the AI said it changed this round
+    broken: str | None = None  # why it doesn't work, if it doesn't
+    warnings: list[str] = field(default_factory=list)
+    conditions: list[dict[str, Any]] = field(default_factory=list)
+    runners_up: list[dict[str, Any]] = field(default_factory=list)  # other optimizer variants
+    verdict: str = ""
+    # gem lines Path of Building leaves out of its numbers: other gems, and the main skill's own (its
+    # mechanics, e.g. Worldcutter's stages: assumptions behind the number)
+    not_modelled: list[dict[str, Any]] = field(default_factory=list)
+    main_not_modelled: dict[str, Any] | None = None
+    # why its number can't be trusted, if it can't: the main skill needs something Path of Building doesn't
+    # count (e.g. a Frenzy Charge per use) and the build has no way to get it. It can't be the answer.
+    unverified: str | None = None
+    resource_note: str | None = None  # what its number assumes about such a cost, when the build can pay it
+    # its main skill costs more mana a second than comes back (regeneration, leech, one mana flask): also why
+    # it's unverified
+    cannot_sustain: str | None = None
+    # the most damaging build found couldn't sustain and the optimizer paid for it: what that cost
+    # ({summary, damage_before, damage_after, cost_pct, changes...}, server._sustain_fix)
+    sustain_fix: dict[str, Any] | None = None
+    damage_split: dict[str, Any] | None = None  # what Boss DPS is made of (hit, bleeding... and multipliers)
+    # an imported build whose Path of Building Full DPS adds skills of both weapon sets: that estimate
+    # ({total, sets, skills}, server._full_dps); never what it's ranked by
+    full_dps: dict[str, Any] | None = None
+    # choice passives no option was asked for (they have Path of Building's first), and the options set
+    choice_passives: list[str] = field(default_factory=list)
+    choices: list[str] = field(default_factory=list)  # "<choice passive>: <option>"
+    # an imported build's score with its own runes and soul cores, before the optimizer filled its sockets by
+    # the rule every build follows (lua/runes.lua); `score` is under that rule
+    as_imported: float | None = None
+
+
+@dataclass
+class Concept:
+    id: str
+    name: str
+    idea: str
+    skills: dict[str, str | None]  # {"boss": ..., "clear": ...}; the goal scores the boss skill
+    status: str = SCORED
+    reason: str = ""
+    attempts: list[Attempt] = field(default_factory=list)
+    rounds_used: int = 0
+    broken_streak: int = 0
+    flat_streak: int = 0  # working rounds in a row without a real gain
+    alternative: bool = False  # uses the requested skill only for clearing: offered, never the answer
+    baseline: bool = False  # refine-meta: the popular build unchanged; scored once, never tuned
+    setup_errors: list[dict[str, Any]] = field(default_factory=list)  # free tries that were refused: {round, reason}
+    reopened: bool = False  # given the run's unused rounds because it led untuned
+
+    @property
+    def best(self) -> Attempt | None:
+        good = [a for a in self.attempts if not a.broken]
+        # a fully counted build beats an unverified one whatever the numbers; max() keeps the earliest of
+        # equal scores, so a tie never displaces the incumbent
+        return max(good, key=_rank) if good else None
+
+    @property
+    def first_score(self) -> float:
+        return self.attempts[0].score if self.attempts and not self.attempts[0].broken else 0.0
+
+
+@dataclass
+class Run:
+    id: str
+    created_at: str
+    updated_at: str
+    goal: str
+    request: dict[str, Any]
+    phase: str = FIRST_PASS
+    budget_left: int = ROUND_BUDGET
+    calls: int = 0
+    concepts: list[Concept] = field(default_factory=list)
+    log: list[str] = field(default_factory=list)
+    survivable: dict[str, Any] | None = None
+    starter_build: dict[str, Any] | None = None  # refine-meta: the popular build the run starts from
+    tries: dict[str, int] = field(default_factory=dict)  # refused tries in a row: "add:<name>" or a concept id
+    pending_errors: list[str] = field(default_factory=list)  # refused tries of the new concept being added
+    top_up_offered: bool = False
+    thin: bool = False
+    working_concepts: int = 0  # concepts with a working first pass when it closed
+    score_version: int = 1  # how its scores were worked out (goal.SCORE_VERSION); runs saved before it are 1
+
+    # -- construction ---------------------------------------------------------
+
+    @classmethod
+    def new(cls, request: dict[str, Any], goal: str | None = None, now: datetime | None = None) -> "Run":
+        now = now or datetime.now(timezone.utc)
+        stamp = now.isoformat(timespec="seconds")
+        run_id = f"run-{now.strftime('%Y%m%dt%H%M%Sz')}-{secrets.token_hex(3)}"
+        return cls(id=run_id, created_at=stamp, updated_at=stamp, goal=get_goal(goal).key, request=request,
+                   score_version=SCORE_VERSION)
+
+    # -- lookups --------------------------------------------------------------
+
+    def concept(self, concept_id: str) -> Concept:
+        for c in self.concepts:
+            if c.id == concept_id:
+                return c
+        known = ", ".join(f"{c.id} ({c.name})" for c in self.concepts) or "none yet"
+        raise RunError(f"no concept {concept_id!r} in this run; concepts: {known}")
+
+    def active(self) -> list[Concept]:
+        return [c for c in self.concepts if c.status == KEPT]
+
+    def best(self) -> tuple[Concept, Attempt] | None:
+        """Best build anywhere in the run: the best fully counted one, or, when every build is unverified, the
+        best of those. Dropped concepts don't count; the earliest wins a tie."""
+        best: tuple[Concept, Attempt] | None = None
+        for c in self.concepts:
+            if c.status == DROPPED or c.alternative:
+                continue
+            a = c.best
+            if a and a.score > 0 and (best is None or _rank(a) > _rank(best[1])):
+                best = (c, a)
+        return best
+
+    def leader(self) -> Concept | None:
+        """The concept that leads the run among those that can be tuned (a refine-meta original can't be)."""
+        best: tuple[Concept, Attempt] | None = None
+        for c in self.concepts:
+            a = c.best
+            if c.status == DROPPED or c.alternative or c.baseline or a is None or a.score <= 0:
+                continue
+            if best is None or _rank(a) > _rank(best[1]):
+                best = (c, a)
+        return best[0] if best else None
+
+    def unverified_rivals(self, answer: tuple[Concept, Attempt] | None = None) -> list[tuple[Concept, Attempt]]:
+        """Unverified builds that score above the answer (default: the best build): shown beside it, never
+        instead of it."""
+        best = answer or self.best()
+        if best is None or best[1].unverified:
+            return []
+        rows = [(c, c.best) for c in self.concepts
+                if c is not best[0] and not c.alternative and c.status != DROPPED and c.best is not None
+                and c.best.unverified and c.best.score > best[1].score]
+        return sorted(rows, key=lambda r: -r[1].score)
+
+    # -- step 1: first pass ---------------------------------------------------
+
+    def check_current_scores(self) -> None:
+        """A run from before per-second scoring would compare new numbers with damage-per-use ones."""
+        if self.score_version < SCORE_VERSION:
+            raise RunError("this run started before Exalt Engine's current scoring (skills Path of Building shows "
+                           "per use made per second, Worldcutter at one stage, a mana cost it can't keep paying "
+                           "makes a number unverified, runes filled by one rule), so its numbers can't be compared "
+                           "with new ones; start a new run")
+
+    def check_can_add(self) -> None:
+        self.check_current_scores()
+        if self.phase != FIRST_PASS:
+            raise RunError("the first pass is closed; tune the kept concepts with tune_concept instead")
+        if len(self.concepts) >= MAX_CONCEPTS:
+            raise RunError(f"a run has at most {MAX_CONCEPTS} concepts; call close_first_pass next")
+
+    def check_can_add_alternative(self) -> None:
+        if sum(c.alternative for c in self.concepts) >= MAX_ALTERNATIVES:
+            raise RunError(f"a run has at most {MAX_ALTERNATIVES} concepts that use the requested skill only for "
+                           "clearing; make this one score the requested skill")
+
+    def check_can_add_baseline(self) -> None:
+        if any(c.baseline for c in self.concepts):
+            raise RunError("this run already has its original (baseline) concept; add variations of it")
+
+    def baseline(self) -> Concept | None:
+        return next((c for c in self.concepts if c.baseline), None)
+
+    def add_concept(self, name: str, idea: str, skills: dict[str, str | None], attempt: Attempt,
+                    alternative: bool = False, baseline: bool = False) -> dict[str, Any]:
+        self.check_can_add()
+        if alternative and baseline:
+            raise RunError("the original build can't be an alternative")
+        if alternative:
+            self.check_can_add_alternative()
+        if baseline:
+            self.check_can_add_baseline()
+        concept = Concept(id=f"c{len(self.concepts) + 1}", name=name, idea=idea, skills=skills,
+                          alternative=alternative, baseline=baseline,
+                          setup_errors=[{"round": 0, "reason": r} for r in self.pending_errors]
+                          if f"add:{_key(name)}" in self.tries else [])
+        self._clear_pending()
+        _guard(attempt)
+        attempt.round = 0
+        concept.attempts.append(attempt)
+        self.concepts.append(concept)
+        self.calls += 1
+        if attempt.broken:
+            concept.status = DROPPED
+            tried = len(concept.setup_errors) + 1
+            concept.reason = (f"dropped: setup error ({attempt.broken})" if tried < MAX_TRIES else
+                              f"dropped: setup error, still after {tried} tries ({attempt.broken})")
+            attempt.verdict = concept.reason
+        elif baseline:
+            concept.status = SCORED
+            attempt.verdict = ("scored as the original (the baseline the variations are measured against); it "
+                               "isn't tuned, and stays the answer only if no variation beats it")
+        elif alternative:
+            concept.status = SCORED
+            attempt.verdict = ("scored as an alternative (the requested skill only clears); it isn't tuned and "
+                               f"can't be the answer, but it is offered if it does {OFFER_ABOVE:g}x the answer's damage")
+        else:
+            concept.status = SCORED
+            attempt.verdict = "scored; waiting for the first pass to close"
+        self._log(f"{concept.id} {name}: first pass {_fmt(attempt.score)} ({attempt.verdict})")
+        left = MAX_CONCEPTS - len(self.concepts)
+        nxt = (
+            f"Add another concept ({left} more allowed) or call close_first_pass."
+            if left
+            else "That's the maximum; call close_first_pass."
+        )
+        return {"concept_id": concept.id, "verdict": attempt.verdict, "score": attempt.score,
+                "standings": self.standings(), "next": nxt}
+
+    def refuse_new(self, name: str, reason: str) -> int:
+        """A new concept's build was refused (a setup mistake): nothing is recorded. Returns the tries
+        left; 0 means this was the last free one, and the caller records the concept as dropped.
+        Tries count per concept name: moving on to another concept starts its count afresh."""
+        self.check_can_add()
+        key = f"add:{_key(name)}"
+        if key not in self.tries:
+            self._clear_pending()
+        n = self.tries.get(key, 0) + 1
+        if n >= MAX_TRIES:
+            return 0
+        self.tries[key] = n
+        self.pending_errors.append(reason)
+        self._log(f"new concept refused ({n} of {MAX_TRIES} tries): {reason}")
+        return MAX_TRIES - n
+
+    def refuse_round(self, concept_id: str, reason: str) -> dict[str, Any]:
+        """A tuning round's build was refused (a setup mistake): no round is charged. The third refusal
+        in a row stops the concept (its best so far still counts)."""
+        c = self.check_can_tune(concept_id)
+        n = self.tries.get(c.id, 0) + 1
+        c.setup_errors.append({"round": c.rounds_used + 1, "reason": reason})
+        self._log(f"{c.id} round {c.rounds_used + 1} refused ({n} of {MAX_TRIES} tries): {reason}")
+        if n < MAX_TRIES:
+            self.tries[c.id] = n
+            return {"concept_id": c.id, "refused": reason, "tries_left": MAX_TRIES - n, "budget_left": self.budget_left}
+        self.tries.pop(c.id, None)
+        c.status = COLLAPSED
+        c.reason = (f"stop: {MAX_TRIES} tries in a row couldn't be used ({reason}); no round was charged and its "
+                    "best so far still counts")
+        promoted = self._promote_reserve()
+        self._maybe_finish()
+        out = {"concept_id": c.id, "refused": reason, "tries_left": 0, "verdict": c.reason,
+               "budget_left": self.budget_left, "phase": self.phase, "next": self._next_hint()}
+        if promoted:
+            out["promoted"] = f"{promoted.id} ({promoted.name}) moved from reserve to tuning"
+        if c.status == KEPT:  # it leads untuned and was given the unused rounds
+            out["verdict"] = c.reason
+        return out
+
+    def _clear_pending(self) -> None:
+        self.pending_errors = []
+        self.tries = {k: v for k, v in self.tries.items() if not k.startswith("add:")}
+
+    def working(self) -> list[Concept]:
+        """First-pass concepts still in play with a working build (the original counts; alternatives don't)."""
+        return [c for c in self.concepts if c.status == SCORED and c.first_score > 0 and not c.alternative]
+
+    def close_first_pass(self) -> dict[str, Any]:
+        self.check_current_scores()
+        if self.phase != FIRST_PASS:
+            raise RunError("the first pass is already closed")
+        if not self.concepts:
+            raise RunError("add at least one concept with add_concept first")
+        if all(c.alternative or c.baseline for c in self.concepts):
+            if any(c.baseline for c in self.concepts):
+                raise RunError("add at least one variation of the original build first")
+            raise RunError("every concept so far uses the requested skill only for clearing; add at least one "
+                           "that scores it (as the main skill) first")
+        working = len(self.working())
+        if working < MIN_WORKING and not self.top_up_offered and len(self.concepts) < MAX_CONCEPTS:
+            self.top_up_offered = True
+            self._log(f"top-up offered: {working} working concepts")
+            left = MAX_CONCEPTS - len(self.concepts)
+            done = ("No concept" if not working else f"Only {working} concept{'s' if working != 1 else ''}")
+            return {"phase": self.phase, "closed": False, "working_concepts": working, "standings": self.standings(),
+                    "next": (f"{done} produced a playable build. Add up to {left} more (different ideas) with "
+                             "add_concept, or call close_first_pass again to go on with these; the run is then "
+                             "marked thin.")}
+        self._clear_pending()
+        self.working_concepts = working
+        for c in self.concepts:
+            if c.alternative and c.status == SCORED:
+                c.status = ALTERNATIVE
+                c.reason = "alternative: scored once, offered in the report if it clearly beats the answer"
+                c.attempts[0].verdict = c.reason
+            elif c.baseline and c.status == SCORED:
+                c.status = BASELINE
+                c.reason = "the original: scored once (re-tuned like-for-like), not tuned; the yardstick for the variations"
+                c.attempts[0].verdict = c.reason
+        base = self.baseline()
+        scored = [c for c in self.concepts if c.status == SCORED]
+        if not scored:
+            self.phase = FINISHED
+            self._log("first pass closed: no concept works; run finished without a result")
+            alts = any(c.status == ALTERNATIVE for c in self.concepts)
+            return {"phase": self.phase, "standings": self.standings(),
+                    "next": "No concept worked. Start a new run with different ideas"
+                            + (" (tuning_report lists the alternatives that did)." if alts else ".")}
+        # the bar is the best fully counted first pass: an unverified number (e.g. a skill whose charge cost
+        # isn't counted) mustn't push honest concepts under it
+        bar = [c for c in scored + ([base] if base and base.status == BASELINE else []) if not c.attempts[0].unverified]
+        top = max(c.first_score for c in (bar or scored + ([base] if base and base.status == BASELINE else [])))
+        leaders = {c.skills.get("boss") for c in scored + ([base] if base and base.status == BASELINE else [])
+                   if c.first_score == top}
+        survivors, understated = [], []
+        for c in scored:
+            if (c.first_score < DROP_BELOW * top and understated_lines(c.attempts[0])
+                    and c.skills.get("boss") not in leaders):
+                # its number leaves out part of its own skill's damage, so half the leader's isn't a fair bar
+                understated.append(c)
+            elif c.first_score < DROP_BELOW * top:
+                c.status = DROPPED
+                c.reason = (f"dropped: first pass {_fmt(c.first_score)} is under half of the best concept's "
+                            f"{_fmt(top)} ({c.first_score / top:.0%})")
+                c.attempts[0].verdict = c.reason
+            else:
+                survivors.append(c)
+        survivors.sort(key=lambda c: (-c.first_score, self.concepts.index(c)))
+        # the best fully counted concept always gets a kept slot: unverified numbers (a skill whose cost isn't
+        # counted) mustn't take every slot and use up the rounds, though they may still be tuned into counted ones
+        counted = next((c for c in survivors if not c.attempts[0].unverified), None)
+        if counted is not None:
+            survivors.remove(counted)
+            survivors.insert(0, counted)
+        for i, c in enumerate(survivors):
+            if i < KEEP:
+                c.status, c.reason = KEPT, "kept for tuning"
+            else:
+                c.status, c.reason = RESERVE, "in reserve (replaces a kept concept that collapses)"
+            c.attempts[0].verdict = c.reason
+        for c in sorted(understated, key=lambda c: (-c.first_score, self.concepts.index(c))):
+            c.status = RESERVE
+            c.reason = (f"in reserve, not dropped: first pass {_fmt(c.first_score)} is under half of the best concept's "
+                        f"{_fmt(top)} ({c.first_score / top:.0%}), but Path of Building doesn't count part of its main "
+                        "skill's own damage, so it's likely understated")
+            c.attempts[0].verdict = c.reason
+        self.phase = TUNING
+        self.thin = working < MIN_WORKING
+        self._log("first pass closed: " + "; ".join(f"{c.id} {c.status}" for c in self.concepts)
+                  + ("; thin run" if self.thin else ""))
+        self._maybe_finish()
+        return {"phase": self.phase, "budget_left": self.budget_left, "standings": self.standings(),
+                "next": self._next_hint()}
+
+    # -- step 3: tuning rounds ------------------------------------------------
+
+    def check_can_tune(self, concept_id: str) -> Concept:
+        """Raise before any expensive work if this round isn't allowed."""
+        self.check_current_scores()
+        if self.phase == FIRST_PASS:
+            raise RunError("close the first pass (close_first_pass) before tuning")
+        if self.phase == FINISHED:
+            raise RunError("this run is finished; use tuning_report for the result")
+        c = self.concept(concept_id)
+        if c.status != KEPT:
+            raise RunError(f"{c.id} ({c.name}) is not being tuned: {c.reason or c.status}")
+        if self.budget_left <= 0:  # defensive: the run finishes when the budget is gone
+            raise RunError("the run's round budget is used up")
+        return c
+
+    def record_round(self, concept_id: str, attempt: Attempt) -> dict[str, Any]:
+        c = self.check_can_tune(concept_id)
+        _guard(attempt)
+        before = c.best
+        best_before = before.score if before else 0.0
+        if before is not None and before.unverified and not attempt.unverified and not attempt.broken:
+            best_before = 0.0  # its first fully counted build: progress, whatever the number
+        self.tries.pop(c.id, None)
+        c.rounds_used += 1
+        self.budget_left -= 1
+        self.calls += 1
+        attempt.round = c.rounds_used
+        c.attempts.append(attempt)
+        promoted = None
+        gain = None
+
+        if attempt.broken:
+            c.broken_streak += 1
+            c.flat_streak += 1  # a broken round didn't improve it either
+            if c.broken_streak >= COLLAPSE_AFTER:
+                verdict = (f"dropped: collapsed after {c.broken_streak} broken rounds in a row ({attempt.broken}); "
+                           "its earlier best build still counts")
+                c.status, c.reason = COLLAPSED, verdict
+                promoted = self._promote_reserve()
+            elif c.rounds_used >= ROUNDS_PER_CONCEPT:
+                verdict = (f"stop: rounds used ({ROUNDS_PER_CONCEPT} of {ROUNDS_PER_CONCEPT}; this round broke the "
+                           f"build: {attempt.broken}; best so far unchanged)")
+                c.status, c.reason = STOPPED, verdict
+            else:
+                verdict = f"keep going: this round broke the build ({attempt.broken}); best so far unchanged"
+        else:
+            c.broken_streak = 0
+            gain = (attempt.score - best_before) / best_before if best_before > 0 else None
+            unverified_now = before is not None and not before.unverified and attempt.unverified
+            if unverified_now:
+                # a bigger number that isn't fully counted is no gain over a fully counted build
+                gain = min(gain, 0.0) if gain is not None else None
+            flat = gain is not None and gain < MIN_GAIN
+            c.flat_streak = c.flat_streak + 1 if flat else 0
+            leads = self.leader() is c
+            why = (f"this round's build is unverified ({attempt.unverified}), so it doesn't count against the fully "
+                   f"counted best so far {_fmt(best_before)}" if unverified_now else
+                   f"gain under {MIN_GAIN:.0%} ({_pct(gain)} vs best so far {_fmt(best_before)})")
+            unchanged = "; best so far unchanged" if unverified_now or (gain is not None and gain <= 0) else ""
+            if (flat and leads and c.flat_streak < FLAT_ROUNDS_TO_STOP and c.rounds_used < ROUNDS_PER_CONCEPT
+                    and self.budget_left > 0):
+                # one direction that didn't pay off shouldn't end the run's best concept untried
+                verdict = (f"keep going: {why}{unchanged}. It leads the run, so it gets one more try: change "
+                           "direction (other supports, another way to scale, other ascendancy nodes or passives), "
+                           "not a small tweak of this round")
+            elif flat:
+                verdict = f"stop: {why}{unchanged}"
+                if leads and c.flat_streak >= FLAT_ROUNDS_TO_STOP:
+                    verdict += f" ({c.flat_streak} rounds in a row without a real gain)"
+                elif leads and c.rounds_used >= ROUNDS_PER_CONCEPT:
+                    verdict += f"; its {ROUNDS_PER_CONCEPT} rounds are used"
+                c.status, c.reason = STOPPED, verdict
+            elif c.rounds_used >= ROUNDS_PER_CONCEPT:
+                verdict = f"stop: rounds used ({ROUNDS_PER_CONCEPT} of {ROUNDS_PER_CONCEPT}, last gain {_pct(gain)})"
+                c.status, c.reason = STOPPED, verdict
+            else:
+                verdict = f"keep going ({_pct(gain)} vs best so far)" if gain is not None else "keep going"
+        if c.status == KEPT and self.budget_left <= 0:
+            verdict = verdict.replace("keep going", "stop: run budget used", 1)
+            c.status, c.reason = STOPPED, verdict
+        attempt.verdict = verdict
+        self._log(f"{c.id} round {attempt.round}: {_fmt(attempt.score)} -> {verdict}")
+        self._maybe_finish()
+        out = {"concept_id": c.id, "round": attempt.round, "score": attempt.score, "gain": gain,
+               "best_so_far": c.best.score if c.best else 0.0, "verdict": verdict,
+               "budget_left": self.budget_left, "phase": self.phase, "next": self._next_hint()}
+        if promoted:
+            out["promoted"] = f"{promoted.id} ({promoted.name}) moved from reserve to tuning"
+        return out
+
+    def drop_concept(self, concept_id: str, reason: str) -> dict[str, Any]:
+        """Drop a concept (any status but dropped, even after the run finished): it can't be the answer."""
+        c = self.concept(concept_id)
+        if c.status == DROPPED:
+            raise RunError(f"{c.id} is already dropped")
+        was_kept = c.status == KEPT
+        c.status = DROPPED
+        c.reason = f"dropped: {reason.strip() or 'dropped by the AI'}"
+        self._log(f"{c.id} {c.reason}")
+        promoted = self._promote_reserve() if was_kept and self.phase == TUNING else None
+        self._maybe_finish()
+        out = {"concept_id": c.id, "status": c.status, "phase": self.phase, "next": self._next_hint()}
+        if promoted:
+            out["promoted"] = f"{promoted.id} ({promoted.name}) moved from reserve to tuning"
+        return out
+
+    # -- step 4: results ------------------------------------------------------
+
+    def alternatives(self) -> list[dict[str, Any]]:
+        """Alternatives (the requested skill only clears), best first, each saying whether it is offered:
+        at least OFFER_ABOVE x the answer's score, or any working one when there is no answer."""
+        best = self.best()
+        top = best[1].score if best else 0.0
+        skill = self.request.get("skill") or "the requested skill"
+        rows = []
+        for c in self.concepts:
+            a = c.best
+            if not c.alternative or c.status == DROPPED or a is None:
+                continue
+            ratio = a.score / top if top else None
+            # an alternative's clear skill is the requested one: use the run's spelling of it
+            pairing = f"{skill} for clearing with {c.skills.get('boss')} for bosses"
+            row = {"concept_id": c.id, "concept": c.name, "skills": c.skills, "score": a.score,
+                   "vs_result": _times(ratio) if ratio is not None else None,
+                   # an unverified number is offered only when there's no answer to compare
+                   "offered": ratio is None or (ratio >= OFFER_ABOVE and not a.unverified),
+                   **({"unverified": a.unverified} if a.unverified else {})}
+            if ratio is None:
+                row["offer"] = f"{pairing}: no build that scores {skill} worked; this one does {_fmt(a.score)}"
+            elif row["offered"]:
+                row["offer"] = f"{pairing}: {_times(ratio)} the boss damage of the best {skill} build"
+            elif a.unverified:
+                row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
+            else:
+                row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
+            rows.append(row)
+        return sorted(rows, key=lambda r: -r["score"])
+
+    def standings(self) -> list[dict[str, Any]]:
+        rows = []
+        for c in self.concepts:
+            best = c.best
+            rows.append({
+                "concept_id": c.id, "name": c.name, "status": c.status, "reason": c.reason,
+                "skills": c.skills, **({"alternative": True} if c.alternative else {}),
+                **({"baseline": True} if c.baseline else {}),
+                "first_pass": c.first_score, "best_so_far": best.score if best else 0.0,
+                **({"unverified": best.unverified} if best and best.unverified else {}),
+                "rounds_used": c.rounds_used,
+                "rounds": [{"round": a.round, "score": a.score, "verdict": a.verdict,
+                            **({"broken": a.broken} if a.broken else {})} for a in c.attempts],
+                **({"setup_errors": c.setup_errors} if c.setup_errors else {}),
+            })
+        return rows
+
+    def _promote_reserve(self) -> Concept | None:
+        if self.budget_left <= 0:
+            return None
+        reserves = [c for c in self.concepts if c.status == RESERVE]
+        if not reserves:
+            return None
+        pick = max(reserves, key=lambda c: (not c.attempts[0].unverified, c.first_score, -self.concepts.index(c)))
+        pick.status, pick.reason = KEPT, "kept for tuning (promoted from reserve)"
+        self._log(f"{pick.id} promoted from reserve")
+        return pick
+
+    def _maybe_finish(self) -> None:
+        if self.phase == TUNING and self.budget_left <= 0:
+            for c in self.active():
+                c.status, c.reason = STOPPED, "stop: run budget used"
+        if self.phase == TUNING and not self.active():
+            self._reopen_untuned_leader()
+        if self.phase == TUNING and not self.active():
+            self.phase = FINISHED
+            self._log("run finished")
+
+    def _reopen_untuned_leader(self) -> None:
+        """The run would end with rounds left while its leader was never tuned: the rounds go to it (once)."""
+        best = self.best()
+        if best is None or self.budget_left <= 0:
+            return
+        c = best[0]
+        # A leader stopped by its refused tries gets this one more go (once): a winner shouldn't end untuned
+        # while rounds are left (a counted reserve can lead when the kept ones' numbers are unverified).
+        if c.rounds_used or c.reopened or c.baseline or c.alternative or c.status not in (STOPPED, RESERVE, COLLAPSED):
+            return
+        c.status, c.reopened = KEPT, True
+        n = min(self.budget_left, ROUNDS_PER_CONCEPT)
+        c.reason = (f"kept for tuning: it leads the run but was never tuned, so it gets {n} of the run's unused "
+                    f"round{'s' if n != 1 else ''}")
+        self._log(f"{c.id} reopened: leads untuned")
+
+    def _next_hint(self) -> str:
+        if self.phase == FINISHED:
+            return "The run is finished: call tuning_report and present the result."
+        if self.phase == FIRST_PASS:
+            return "Add concepts or call close_first_pass."
+        names = ", ".join(f"{c.id} ({c.name})" for c in self.active())
+        return f"Tune a kept concept with tune_concept: {names}. Rounds left in this run: {self.budget_left}."
+
+    def _log(self, line: str) -> None:
+        self.log.append(line)
+
+    # -- persistence ----------------------------------------------------------
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "Run":
+        concepts = []
+        for c in data.get("concepts") or []:
+            attempts = [Attempt(**a) for a in c.get("attempts") or []]
+            concepts.append(Concept(**{**c, "attempts": attempts}))
+        run = cls(**{**data, "concepts": concepts})
+        run.validate()
+        return run
+
+    def validate(self) -> None:
+        """Refuse a run file whose bookkeeping doesn't add up (edited or damaged on disk)."""
+        def bad(why: str) -> RunError:
+            return RunError(f"run {self.id} is inconsistent ({why}); start a new run")
+
+        if self.phase not in (FIRST_PASS, TUNING, FINISHED):
+            raise bad("unknown phase")
+        if not isinstance(self.budget_left, int) or not isinstance(self.calls, int):
+            raise bad("counters are not numbers")
+        if self.starter_build is not None and not isinstance(self.starter_build, dict):
+            raise bad("starter build")
+        if (not isinstance(self.tries, dict) or not all(isinstance(k, str) and isinstance(v, int) for k, v in self.tries.items())
+                or not isinstance(self.pending_errors, list) or not all(isinstance(r, str) for r in self.pending_errors)
+                or not isinstance(self.thin, bool) or not isinstance(self.top_up_offered, bool)
+                or not isinstance(self.working_concepts, int) or not isinstance(self.score_version, int)):
+            raise bad("try counters")
+        if len(self.concepts) > MAX_CONCEPTS:
+            raise bad("too many concepts")
+        used = 0
+        for i, c in enumerate(self.concepts):
+            if c.id != f"c{i + 1}" or c.status not in _STATUSES or not isinstance(c.alternative, bool):
+                raise bad(f"concept {c.id!r}")
+            if (c.status == ALTERNATIVE) != (c.alternative and c.status != SCORED and c.status != DROPPED):
+                raise bad(f"{c.id} alternative status")
+            if c.alternative and c.rounds_used:
+                raise bad(f"{c.id} alternatives are not tuned")
+            if not isinstance(c.baseline, bool) or (c.baseline and (c.alternative or c.rounds_used)):
+                raise bad(f"{c.id} baseline")
+            if (c.status == BASELINE) != (c.baseline and c.status not in (SCORED, DROPPED)):
+                raise bad(f"{c.id} baseline status")
+            if not isinstance(c.rounds_used, int) or not 0 <= c.rounds_used <= ROUNDS_PER_CONCEPT:
+                raise bad(f"{c.id} rounds")
+            for streak in (c.broken_streak, c.flat_streak):
+                if not isinstance(streak, int) or isinstance(streak, bool) or not 0 <= streak <= c.rounds_used:
+                    raise bad(f"{c.id} round counts")
+            if not c.attempts or [a.round for a in c.attempts] != list(range(c.rounds_used + 1)):
+                raise bad(f"{c.id} attempts")
+            for a in c.attempts:
+                if (isinstance(a.score, bool) or not isinstance(a.score, (int, float))
+                        or not math.isfinite(a.score) or a.score < 0):
+                    raise bad(f"{c.id} score")
+            if self.phase == FIRST_PASS and c.status not in (SCORED, DROPPED):
+                raise bad(f"{c.id} status in the first pass")
+            used += c.rounds_used
+        if sum(c.alternative for c in self.concepts) > MAX_ALTERNATIVES:
+            raise bad("too many alternatives")
+        if sum(c.baseline for c in self.concepts) > 1:
+            raise bad("more than one baseline")
+        kept = sum(c.status == KEPT for c in self.concepts)
+        if kept > KEEP or (self.phase == FINISHED and kept):
+            raise bad("kept concepts")
+        if self.budget_left != ROUND_BUDGET - used:
+            raise bad("round budget")
+        if self.calls != len(self.concepts) + used:
+            raise bad("call count")
+
+
+def _key(name: str) -> str:
+    return " ".join(str(name).split()).lower()
+
+
+def _guard(attempt: Attempt) -> None:
+    """A build that scores nothing doesn't work, whatever else is said about it."""
+    if not attempt.broken and not attempt.score > 0:
+        attempt.broken = "it scores no damage"
+    if attempt.broken:
+        attempt.score = 0.0
+
+
+# The main skill's own lines Path of Building doesn't count that would add damage ("150% more damage per
+# stage"): its number is likely understated. A line that lowers damage, or hurts the user, doesn't count.
+_MORE_DAMAGE = re.compile(r"\b(more|increased|additional)\b.*\bdamage\b|\bdamage\b.*\bper\b", re.I)
+_LESS_DAMAGE = re.compile(r"\b(less|reduced|lower|takes?|taken|penetrates?)\b", re.I)
+
+
+def understated_lines(a: Attempt) -> list[str]:
+    """The main skill's uncounted lines that would add damage, for a counted number (an unverified one may be
+    far too high, so "understated" would mislead)."""
+    if a.unverified:
+        return []
+    main = a.main_not_modelled or {}
+    return [x for x in map(str, main.get("lines") or []) if _MORE_DAMAGE.search(x) and not _LESS_DAMAGE.search(x)]
+
+
+def _rank(a: Attempt) -> tuple[bool, float]:
+    """How builds compare across concepts: fully counted before unverified, then by score."""
+    return (not a.unverified, a.score)
+
+
+CANT_SUSTAIN = "Can't sustain"  # how server.py's sustain verdict starts, in an unverified chain
+
+
+def unverified_reason(why: str | None) -> str:
+    """Why a number is unverified, in a few words: a mana (or life) cost it can't keep paying, something about the
+    skill Path of Building doesn't count (a cost, a support's limit, a use rate), or both ("x; also, y" chains,
+    server.py _summarise)."""
+    parts = [p.strip() for p in (why or "").split("; also, ") if p.strip()]
+    sustain = any(p.startswith(CANT_SUSTAIN) for p in parts)
+    other = any(not p.startswith(CANT_SUSTAIN) for p in parts) or not parts
+    reasons = (["Path of Building doesn't fully count its skill"] if other else []) + (
+        ["it can't keep paying its skill's cost"] if sustain else [])
+    return " and ".join(reasons)
+
+
+def _fmt(score: float) -> str:
+    return f"{score:,.0f}" if score >= 100 else f"{score:,.2f}"
+
+
+def _times(ratio: float) -> str:
+    """2.0 -> "2x", 1.25 -> "1.25x", 1.3333 -> "1.33x" (never rounded across the offer threshold)."""
+    return f"{math.floor(ratio * 100) / 100:.2f}".rstrip("0").rstrip(".") + "x"
+
+
+def _pct(gain: float | None) -> str:
+    return "n/a" if gain is None else f"{gain:+.1%}"
+
+
+class RunStore:
+    """Runs as JSON files in <data dir>/runs; old runs are removed after 7 days."""
+
+    def __init__(self, base: Path) -> None:
+        self.dir = base / "runs"
+        self._lock = threading.Lock()
+
+    def _path(self, run_id: str) -> Path:
+        if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+            raise RunError(f"unknown run id {run_id!r}; start one with start_tuning_run")
+        return self.dir / f"{run_id}.json"
+
+    def save(self, run: Run, now: datetime | None = None) -> None:
+        run.updated_at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+        text = json.dumps(run.to_json(), ensure_ascii=False, allow_nan=False)
+        if len(text.encode("utf-8")) > MAX_RUN_BYTES:
+            raise RunError("this run has grown too large to save")
+        with self._lock:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".saving-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                os.replace(tmp, self._path(run.id))
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+
+    def load(self, run_id: str) -> Run:
+        path = self._path(run_id)
+        try:
+            if path.stat().st_size > MAX_RUN_BYTES:
+                raise RunError(f"run {run_id} is too large to load")
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return Run.from_json(data)
+        except FileNotFoundError:
+            raise RunError(f"no run {run_id!r} (runs are kept for 7 days); start one with start_tuning_run") from None
+        except RunError:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
+            raise RunError(f"run {run_id} can't be read: {exc}") from None
+
+    def cleanup(self, now: datetime | None = None) -> int:
+        """Delete runs not touched for RUN_TTL. Returns how many were removed."""
+        cutoff = (now or datetime.now(timezone.utc)) - RUN_TTL
+        removed = 0
+        if not self.dir.is_dir():
+            return 0
+        for path in self.dir.glob("run-*.json"):
+            if not _RUN_ID.fullmatch(path.stem):
+                continue
+            try:
+                if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < cutoff:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                continue
+        return removed

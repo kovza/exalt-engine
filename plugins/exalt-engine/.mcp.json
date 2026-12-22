@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "exalt-engine": {
+      "command": "uvx",
+      "startup_timeout_sec": 60,
+      "args": ["exalt-engine==0.1.0", "serve", "--plugin"]
+    }
+  }
+}

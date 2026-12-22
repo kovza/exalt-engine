@@ -1,0 +1,6 @@
+# Shell scripts and the pins file are read by bash, also on Windows (Git Bash):
+# keep LF line endings regardless of core.autocrlf.
+*.sh text eol=lf
+scripts/pins.env text eol=lf
+*.lua text eol=lf
+*.ps1 text eol=crlf

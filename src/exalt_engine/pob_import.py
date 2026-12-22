@@ -1,0 +1,1127 @@
+"""Turn a Path of Building (PoE2) share code or build XML into a CandidateBuild.
+
+The reverse of what lua/driver.lua does with a CandidateBuild: read PoB's saved XML (see PoB's
+Modules/Build.lua, Classes/PassiveSpec.lua, SkillsTab.lua, ItemsTab.lua and Item.lua for the
+writers) and keep what the build format can express. Anything dropped or approximated becomes a
+one-line warning. Pure Python, no Path of Building process needed.
+
+Never copied: the account/character import data and the Notes text.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from . import pobcode
+from .build_format import (GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_PASSIVES, MAX_RUNES_PER_ITEM,
+                           MAX_SET_PASSIVES,
+                           RUNE_SLOTS, CandidateBuild, _gem_name)
+from .goal import ENEMY_STAT_KEYS
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+# A code is compressed base64, so a legitimate one is far smaller than the XML cap.
+MAX_CODE_CHARS = pobcode.MAX_XML_BYTES
+MAX_XML_BYTES = pobcode.MAX_XML_BYTES
+
+IMPORTED_WHY = "Imported from a Path of Building code"
+
+# Limits of the build format (build_format.py).
+MAX_SUPPORTS = 8
+MAX_OTHER_GROUPS = 8
+MAX_GROUP_GEMS = 9
+MAX_ASCENDANCY_NODES = 12
+MAX_ITEMS = 16
+MAX_IMPLICITS = 4
+MAX_MODS = 12
+MAX_MOD_CHARS = 200
+
+_DTD = re.compile(r"<!\s*(DOCTYPE|ENTITY|ELEMENT|ATTLIST)", re.I)
+_CONFIG_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# Same checks ItemSpec applies to a mod line (kept in sync with build_format._ITEM_PROPERTY).
+_ITEM_PROPERTY = re.compile(
+    r"^(rarity|quality|sockets|rune|levelreq|item level|implicits|requires|variant|selected variant|corrupted|"
+    r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|talisman tier|evasion|armour|energy shield|"
+    r"ward|spirit)\s*:|^corrupted$|^mirrored$|^unidentified$",
+    re.I,
+)
+# PoB's line flags ({crafted}, " (crafted)", ...), Item.lua lineFlags.
+_LINE_FLAGS = frozenset(
+    {"crafted", "custom", "disabled", "enchant", "fractured", "implicit", "desecrated", "mutated", "rune",
+     "unscalable", "prefix", "suffix"}
+)
+_TAG = re.compile(r"\{(\w*):?([^}]*)\}")
+_FLAG_SUFFIX = re.compile(r" \(([a-z]+)\)")
+_ADVANCED_VALUE = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)(?:-(-?\d+(?:\.\d+)?))?\)")
+_RANGE = re.compile(r"([+-]?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
+_ANTONYM = {"increased": "reduced", "reduced": "increased", "more": "less", "less": "more"}
+_NEGATIVE_WORD = re.compile(r"-(\d+(?:\.\d+)?%) (increased|reduced|more|less)\b")
+# Lines that are markers after the mods, not mods (Item.lua BuildRaw).
+_TRAILERS = frozenset({"Corrupted", "Mirrored", "Sanctified", "Twice Corrupted", "Unidentified"})
+_SPEC_LINE = re.compile(r"^([A-Za-z][A-Za-z ()]*?):\s*(.*)$")
+
+
+class PobImportError(ValueError):
+    """The code or XML is not a Path of Building PoE2 build this importer can read."""
+
+
+@dataclass
+class ImportResult:
+    """The imported build (CandidateBuild JSON), what was dropped or approximated, and a summary."""
+
+    build: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+    summary: dict[str, Any] = field(default_factory=dict)
+
+    def candidate(self) -> CandidateBuild:
+        return CandidateBuild.model_validate(self.build)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"build": self.build, "warnings": list(self.warnings), "summary": dict(self.summary)}
+
+
+# ---------------------------------------------------------------------------
+# Entry points
+# ---------------------------------------------------------------------------
+
+
+def import_pob_code(code: str) -> ImportResult:
+    """Import a PoB share code (the base64 text PoB's "Generate" button makes)."""
+    if not isinstance(code, str):
+        raise PobImportError("a PoB code must be text")
+    if len(code) > MAX_CODE_CHARS:
+        raise PobImportError("PoB code is too large")
+    stripped = code.strip()
+    if stripped.startswith("<"):
+        return import_pob_xml(stripped)
+    if re.match(r"^https?://", stripped, re.I):
+        raise PobImportError("that is a link; paste the PoB code itself (PoB: Import/Export Build > Generate)")
+    try:
+        xml = pobcode.decode(stripped)
+    except pobcode.PobCodeError as exc:
+        raise PobImportError(f"not a Path of Building code: {exc}") from exc
+    return import_pob_xml(xml)
+
+
+def import_pob_xml(xml: str) -> ImportResult:
+    """Import PoB's build XML (<PathOfBuilding2>...)."""
+    root = _parse_xml(xml)
+    return _Importer(root).run()
+
+
+def _parse_xml(xml: str) -> ET.Element:
+    if not isinstance(xml, str):
+        raise PobImportError("build XML must be text")
+    if len(xml) > MAX_XML_BYTES or len(xml.encode("utf-8", errors="replace")) > MAX_XML_BYTES:
+        raise PobImportError("build XML is too large")
+    # No DTDs at all: they are how entity-expansion ("billion laughs") and external-entity attacks work.
+    if _DTD.search(xml):
+        raise PobImportError("build XML must not contain DOCTYPE or ENTITY declarations")
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise PobImportError(f"not valid XML: {exc}") from exc
+    if root.tag == "PathOfBuilding":
+        raise PobImportError("this is a Path of Exile 1 build; Exalt Engine reads Path of Exile 2 builds only")
+    if root.tag != "PathOfBuilding2":
+        raise PobImportError(f"not a Path of Building PoE2 build (root element <{root.tag}>)")
+    return root
+
+
+# ---------------------------------------------------------------------------
+# Game data (the same JSON the search tools use) and PoB's item bases
+# ---------------------------------------------------------------------------
+
+
+def _load_json(name: str) -> Any:
+    with open(DATA_DIR / f"{name}.json", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _loose(text: str) -> str:
+    """Compare names ignoring case, apostrophes and repeated spaces (like driver.lua looseName)."""
+    return " ".join(text.lower().replace("'", "").replace("’", "").split())
+
+
+@cache
+def _passives() -> dict[int, dict]:
+    return {int(p["id"]): p for p in _load_json("passives") if "id" in p}
+
+
+@cache
+def _gem_names() -> dict[str, tuple[str, bool]]:
+    """skillId -> (gem name, is support)."""
+    out: dict[str, tuple[str, bool]] = {}
+    for entry in _load_json("skills"):
+        if entry.get("skillId"):
+            out[entry["skillId"]] = (entry["name"], False)
+    for entry in _load_json("supports"):
+        if entry.get("skillId"):
+            out[entry["skillId"]] = (entry["name"], True)
+    return out
+
+
+@cache
+def _uniques() -> dict[str, dict]:
+    return {_loose(u["name"]): u for u in _load_json("uniques")}
+
+
+@cache
+def _meta() -> dict:
+    try:
+        return _load_json("meta")
+    except (OSError, ValueError):
+        return {}
+
+
+@cache
+def _classes() -> dict[str, list[str]]:
+    return {c["class"]: list(c.get("ascendancies") or []) for c in _load_json("classes")}
+
+
+@cache
+def _item_bases() -> dict[str, str]:
+    """Base name -> item type, read from PoB's Data/Bases (empty if PoB isn't installed)."""
+    try:
+        from .pob import _default_pob_dir
+
+        bases_dir = Path(_default_pob_dir()) / "src" / "Data" / "Bases"
+        files = sorted(bases_dir.glob("*.lua"))
+    except Exception:  # noqa: BLE001 - optional data; the importer falls back to guessing
+        return {}
+    out: dict[str, str] = {}
+    entry = re.compile(r'^\tname = "((?:[^"\\]|\\.)*)",\s*\n\ttype = "([^"]*)"', re.M)
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for name, kind in entry.findall(text):
+            out.setdefault(name.replace('\\"', '"'), kind)
+    for unique in _load_json("uniques"):
+        if unique.get("base"):
+            out.setdefault(unique["base"], unique.get("itemType") or "")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Item text
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _ModLine:
+    text: str  # resolved, tags stripped
+    flags: set[str]
+    range: float | None
+    implicit: bool
+
+
+@dataclass
+class _Item:
+    rarity: str
+    name: str
+    base: str | None
+    props: dict[str, list[str]]
+    lines: list[_ModLine]
+    markers: set[str]
+    variants: list[str]
+    selected_variant: int | None
+    has_versions: bool
+    custom_rolls: bool
+
+
+def _first(props: dict[str, list[str]], key: str) -> str | None:
+    values = props.get(key)
+    return values[0] if values else None
+
+
+def _num(text: str) -> float:
+    return float(text)
+
+
+def _fmt(value: float, decimals: int) -> str:
+    """Round half away from zero (PoB roundSymmetric) and print like Lua tostring."""
+    power = 10**decimals
+    rounded = math.floor(abs(value) * power + 0.5) / power
+    rounded = -rounded if value < 0 else rounded
+    if decimals == 0 or rounded == int(rounded):
+        return str(int(rounded))
+    return f"{rounded:.{decimals}f}".rstrip("0").rstrip(".")
+
+
+def _decimals(*numbers: str) -> int:
+    return min(2, max((len(n.split(".")[1]) if "." in n else 0) for n in numbers))
+
+
+def _apply_range(line: str, rng: float) -> str:
+    """'+(100-150) to maximum Mana' at range 0.5 -> '+125 to maximum Mana' (itemLib.applyRange, simplified)."""
+
+    def one(match: re.Match) -> str:
+        sign, lo, hi = match.groups()
+        value = _num(lo) + rng * (_num(hi) - _num(lo))
+        if sign == "-":
+            value = -value
+        text = _fmt(value, _decimals(lo, hi))
+        if sign == "+" and not text.startswith("-") and text != "0":
+            return "+" + text
+        return text
+
+    line = _RANGE.sub(one, line)
+    return _NEGATIVE_WORD.sub(lambda m: f"{m.group(1)} {_ANTONYM[m.group(2)]}", line)
+
+
+def _is_zero_line(line: str) -> bool:
+    """PoB hides mods that resolve to 0 (itemLib.isZeroValueLine)."""
+    if re.match(r"^\+?0%? ", line):
+        return True
+    if re.search(r" \+?0%? ", line) and not re.search(r"0 to [1-9]", line) and not re.search(r"0% to \d+%", line):
+        return True
+    return bool(re.search(r" 0-0 | 0 to 0 ", line))
+
+
+def _id_list(spec: str) -> set[int]:
+    out: set[int] = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if "-" in part:
+            lo, _, hi = part.partition("-")
+            if lo.isdigit() and hi.isdigit():
+                out.update(range(int(lo), int(hi) + 1))
+        elif part.isdigit():
+            out.add(int(part))
+    return out
+
+
+def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
+    raw_lines = [ln.strip() for ln in (text or "").splitlines()]
+    lines = [ln for ln in raw_lines if ln]
+    if not lines:
+        return None
+    i = 0
+    if lines[i].startswith("Item Class:"):
+        i += 1
+    rarity = "RARE"
+    if i < len(lines) and lines[i].startswith("Rarity:"):
+        rarity = lines[i].split(":", 1)[1].strip().upper() or "RARE"
+        i += 1
+    if i < len(lines) and lines[i] == "--------":
+        i += 1
+    if i >= len(lines):
+        return None
+    name = lines[i]
+    i += 1
+    base = None
+    if rarity not in ("NORMAL", "MAGIC") and i < len(lines):
+        base = _TAG.sub("", lines[i]).strip()
+        i += 1
+
+    variants: list[str] = []
+    selected: int | None = None
+    has_versions = False
+    for ln in lines:
+        if ln.startswith("Variant:"):
+            variants.append(ln.split(":", 1)[1].strip())
+        elif ln.startswith("Selected Variant:"):
+            try:
+                selected = int(ln.split(":", 1)[1].strip())
+            except ValueError:
+                pass
+        elif ln.startswith(("Version:", "Selected Version:", "Selected Variant Group:")):
+            has_versions = True
+    if attrib_variant and attrib_variant.isdigit():
+        selected = int(attrib_variant)
+    if variants:
+        selected = max(1, min(len(variants), selected or len(variants)))
+
+    props: dict[str, list[str]] = {}
+    mods: list[_ModLine] = []
+    saved_layout = any(_TAG.sub("", ln).startswith("Implicits:") for ln in lines[i:])
+    markers: set[str] = set()
+    implicit_count: int | None = None
+    custom_rolls = False
+    mod_index = 0
+    in_mods = False
+    for ln in lines[i:]:
+        if ln == "--------":
+            continue
+        if ln in _TRAILERS:
+            markers.add(ln)
+            continue
+        if not in_mods:
+            plain = _TAG.sub("", ln)
+            spec = _SPEC_LINE.match(plain)
+            if plain.startswith("Implicits:"):
+                try:
+                    implicit_count = int(plain.split(":", 1)[1].strip())
+                except ValueError:
+                    implicit_count = 0
+                in_mods = True
+                continue
+            if spec and not ln.startswith("{"):
+                props.setdefault(spec.group(1).strip(), []).append(spec.group(2).strip())
+                continue
+            if saved_layout:
+                # Before "Implicits:" PoB writes only properties, "Requires Class ..." and variant base lines.
+                continue
+            # Not PoB's saved layout (no "Implicits:" line): treat what follows as explicit mods.
+            in_mods = True
+        mod = _parse_mod_line(ln, selected if variants else None)
+        index = mod_index
+        mod_index += 1
+        if mod is None:
+            continue
+        mod.implicit = implicit_count is not None and index < implicit_count or "implicit" in mod.flags
+        if mod.range is not None and abs(mod.range - 0.5) > 1e-6 and _RANGE.search(mod.text):
+            custom_rolls = True
+        if mod.range is None and _RANGE.search(mod.text):
+            mod.range = 0.5
+        if mod.range is not None:
+            mod.text = _apply_range(mod.text, mod.range)
+        mods.append(mod)
+    return _Item(
+        rarity=rarity,
+        name=name,
+        base=base,
+        props=props,
+        lines=mods,
+        markers=markers,
+        variants=variants,
+        selected_variant=selected if variants else None,
+        has_versions=has_versions,
+        custom_rolls=custom_rolls,
+    )
+
+
+def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
+    """Strip PoB's {tags}; None if the line belongs to a variant that isn't selected."""
+    flags: set[str] = set()
+    rng: float | None = None
+    keep = True
+
+    def tag(match: re.Match) -> str:
+        nonlocal rng, keep
+        key, value = match.group(1), match.group(2)
+        if key == "variant" and selected_variant is not None:
+            if selected_variant not in _id_list(value):
+                keep = False
+        elif key == "range":
+            try:
+                rng = float(value)
+            except ValueError:
+                pass
+        elif key in _LINE_FLAGS:
+            flags.add(key)
+        return ""
+
+    text = _TAG.sub(tag, line)
+    if not keep:
+        return None
+
+    def suffix(match: re.Match) -> str:
+        if match.group(1) in _LINE_FLAGS:
+            flags.add(match.group(1))
+            return ""
+        return match.group(0)
+
+    text = _FLAG_SUFFIX.sub(suffix, text)
+    # "Bonded: ..." is display text for a rune's bonus, not a modifier (PoB skips it too).
+    if text.startswith("Bonded:"):
+        return None
+    # Advanced copy format: "25(20-30)% increased ..." -> "25% increased ..."
+    text = _ADVANCED_VALUE.sub(lambda m: m.group(1), text).strip()
+    if not text:
+        return None
+    return _ModLine(text=text, flags=flags, range=rng, implicit=False)
+
+
+def _resolve_magic_base(name: str) -> str | None:
+    """The base type inside a magic/normal item's name ('Hale Sapphire Ring of the Whale')."""
+    bases = _item_bases()
+    if name in bases:
+        return name
+    best = None
+    for base in bases:
+        if base in name and (best is None or len(base) > len(best)):
+            best = base
+    return best
+
+
+# ---------------------------------------------------------------------------
+# The importer
+# ---------------------------------------------------------------------------
+
+
+def _int(value: str | None, default: int) -> int:
+    try:
+        return int(float(value)) if value not in (None, "", "nil") else default
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _ids(text: str | None) -> list[int]:
+    return [int(x) for x in re.findall(r"\d+", text or "")]
+
+
+def _pick(parent: ET.Element | None, tag: str, active: str | None) -> ET.Element | None:
+    """The child <tag id=active>, else the first one."""
+    if parent is None:
+        return None
+    children = parent.findall(tag)
+    for child in children:
+        if active is not None and child.get("id") == active:
+            return child
+    return children[0] if children else None
+
+
+class _Importer:
+    def __init__(self, root: ET.Element) -> None:
+        self.root = root
+        self.warnings: list[str] = []
+        self.dropped_items: list[str] = []
+        self.runes: dict[str, list[str]] = {}  # the build's own runes and soul cores, by slot
+        self._main_elsewhere = False  # the main skill is used only in the build's other weapon set
+
+    def warn(self, message: str) -> None:
+        message = " ".join(message.split())
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    # -- top level -----------------------------------------------------------
+
+    def run(self) -> ImportResult:
+        build_el = self.root.find("Build")
+        if build_el is None:
+            raise PobImportError("build XML has no <Build> element")
+        class_name = (build_el.get("className") or "").strip()
+        if not class_name or class_name == "None":
+            raise PobImportError("build has no class")
+        ascendancy = (build_el.get("ascendClassName") or "").strip()
+        if ascendancy in ("", "None", "nil"):
+            ascendancy = None
+        classes = _classes()
+        if classes and class_name not in classes:
+            self.warn(f"class '{class_name}' is not in Exalt Engine's game data")
+        elif ascendancy and classes and ascendancy not in classes.get(class_name, []):
+            self.warn(f"ascendancy '{ascendancy}' is not in Exalt Engine's game data for {class_name}")
+        level = max(1, min(100, _int(build_el.get("level"), 90)))
+        for tag, what in (("Spectre", "spectres"), ("BeastCompanion", "beast companions")):
+            if build_el.find(tag) is not None:
+                self.warn(f"{what} chosen in PoB are not kept")
+
+        item_set, weapon_set = self._item_set()
+        items = self._items(item_set)
+        main_skill, other_skills = self._skills(_int(build_el.get("mainSocketGroup"), 1), weapon_set)
+        # Two weapon sets count only when Path of Building's Full DPS adds a skill used only in the other set:
+        # then each skill keeps its sets, and each set its own passives. Otherwise as one set, as before.
+        # (not when the main skill itself is used only in the other set: it's scored in this one, so the sets'
+        # skills wouldn't be where Path of Building puts them)
+        two_sets = (not self._main_elsewhere
+                    and any(g.get("full_dps") and g.get("weapon_sets") == [2] for g in other_skills))
+        if not two_sets:
+            for group in [main_skill, *other_skills]:
+                group.pop("full_dps", None)
+                group.pop("weapon_sets", None)
+        passives, asc_nodes, (attribute, attribute_split), tree_info = self._tree(ascendancy, weapon_set, two_sets)
+        config = self._config()
+
+        name = " ".join(x for x in (main_skill["name"], ascendancy or class_name) if x)[:100]
+        data: dict[str, Any] = {
+            "name": name,
+            "class": class_name,
+            "ascendancy": ascendancy,
+            "level": level,
+            "main_skill": main_skill,
+            "other_skills": other_skills,
+            "passives": passives,
+            "ascendancy_nodes": asc_nodes,
+            "attribute_preference": attribute,
+            "attribute_split": attribute_split,
+            "items": items,
+            "config": config,
+            "runes": self.runes or None,
+            "why": IMPORTED_WHY,
+            "set1_passives": tree_info["set1"],
+            "set2_passives": tree_info["set2"],
+        }
+        try:
+            candidate = CandidateBuild.model_validate(data)
+        except ValueError as exc:  # pydantic ValidationError is a ValueError
+            raise PobImportError(f"the imported build does not fit the build format: {exc}") from exc
+        build = candidate.model_dump(mode="json", by_alias=True, exclude_none=True)
+        for item in build["items"]:  # a unique is just its name; drop the empty rare fields
+            for key in ("implicits", "mods"):
+                if not item.get(key):
+                    item.pop(key, None)
+
+        summary = {
+            "class": class_name,
+            "ascendancy": ascendancy,
+            "level": level,
+            "main_skill": main_skill["name"],
+            "supports": [s if isinstance(s, str) else s["name"] for s in main_skill.get("supports", [])],
+            "other_skill_groups": len(other_skills),
+            "passive_nodes": len(passives),
+            "ascendancy_nodes": len(asc_nodes),
+            "keystones": tree_info["keystones"],
+            "notables": tree_info["notables"],
+            "tree_version": tree_info["tree_version"],
+            "items": len(items),
+            "runes": sum(len(v) for v in self.runes.values()),
+            "config_keys": len(config),
+            "warnings": len(self.warnings),
+        }
+        return ImportResult(build=build, warnings=list(self.warnings), summary=summary)
+
+    # -- tree ------------------------------------------------------------------
+
+    def _tree(self, ascendancy: str | None, weapon_set: int, two_sets: bool = False
+              ) -> tuple[list[int | str], list[int | str], tuple[str | None, dict[str, int] | None], dict]:
+        tree_el = self.root.find("Tree")
+        specs = tree_el.findall("Spec") if tree_el is not None else []
+        info: dict[str, Any] = {"keystones": [], "notables": 0, "tree_version": None, "set1": [], "set2": []}
+        if not specs:
+            self.warn("the build has no passive tree")
+            return [], [], (None, None), info
+        active = _int(tree_el.get("activeSpec"), 1)
+        spec = specs[active - 1] if 1 <= active <= len(specs) else specs[0]
+        if len(specs) > 1:
+            self.warn(f"the build has {len(specs)} passive trees; imported the active one ('{spec.get('title') or active}')")
+        tree_version = spec.get("treeVersion")
+        info["tree_version"] = tree_version
+        current = _meta().get("treeVersion")
+        if tree_version and current and tree_version != current:
+            self.warn(f"tree version {tree_version} differs from the engine's {current}; node ids may have moved")
+        nodes = _ids(spec.get("nodes"))
+        if not nodes and spec.find("URL") is not None:
+            self.warn("the passive tree is only stored as a URL (old PoB format) and is not imported")
+        if spec.get("masteryEffects"):
+            self.warn("mastery choices are not kept")
+        secondary = spec.get("secondaryAscendClassId")
+        if secondary not in (None, "", "nil", "0"):
+            self.warn("a second (bloodline) ascendancy is not kept")
+
+        # Weapon-set passives: keep the active set's as ordinary passives, drop the other sets'. A build whose
+        # Full DPS uses both sets keeps both: the active set's (our set 1) and the other one's (our set 2).
+        own_set: list[int] = []
+        other_set: set[int] = set()
+        second: list[int] = []
+        partner = 2 if weapon_set == 1 else 1
+        for child in spec:
+            m = re.match(r"^WeaponSet(\d)$", child.tag)
+            if not m:
+                continue
+            ids = _ids(child.get("nodes"))
+            if int(m.group(1)) == weapon_set:
+                own_set += [n for n in ids if n not in own_set]
+            else:
+                other_set.update(ids)
+                if two_sets and int(m.group(1)) == partner:
+                    second += [n for n in ids if n not in second]
+        if own_set and two_sets:
+            self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept for this set's skills")
+        elif own_set:
+            self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept as ordinary passives (they cost main-tree points)")
+        nodes = [n for n in nodes if n not in other_set]
+        if second:
+            known = _passives()
+            second = [n for n in second if not (known.get(n) or {}).get("ascendancy")][:MAX_SET_PASSIVES]
+        dropped = len(other_set) - len(second)
+        if second:
+            self.warn(f"{len(second)} weapon-set {partner} passives are kept for its own skills (Full DPS)")
+        if dropped:
+            self.warn(f"{dropped} passives of the other weapon set are not kept")
+
+        overrides = spec.find("Overrides")
+        attribute, split = None, None
+        choices: dict[int, str] = {}  # choice passive id -> its option, asked for as "<passive>: <option>"
+        attribute_ids: dict[str, set[int]] = {"strength": set(), "dexterity": set(), "intelligence": set()}
+        if overrides is not None:
+            unknown = []
+            for v in overrides.findall("VariantOverride"):
+                node_id, effect_id = _int(v.get("nodeId"), 0), _int(v.get("effectId"), 0)
+                entry = _passives().get(node_id) or {}
+                option = next((o for o in entry.get("options") or [] if o.get("effect_id") == effect_id), None)
+                if option and (node_id in nodes or node_id in second):
+                    choices[node_id] = option["ask_as"]
+                elif node_id in nodes or node_id in second:
+                    unknown.append(str(node_id))
+            if unknown:
+                self.warn(f"choice passives ({', '.join(unknown)}) have options this tree doesn't know: they get "
+                          "Path of Building's first option")
+            for attr_el in overrides.findall("AttributeOverride"):
+                for key, attr in (("strNodes", "strength"), ("dexNodes", "dexterity"), ("intNodes", "intelligence")):
+                    attribute_ids[attr].update(_ids(attr_el.get(key)))
+                if attr_el.find("other") is not None:
+                    self.warn("special attribute node choices are not kept")
+
+        if two_sets:
+            # each set's passives as `passives` asks for them (a choice passive with its option)
+            info["set1"] = [choices.get(n, n) for n in own_set if n in nodes][:MAX_SET_PASSIVES]
+            info["set2"] = [choices.get(n, n) for n in second]
+            set2_attrs = {a for a, ids in attribute_ids.items() if ids & set(second)}
+        data = _passives()
+        asc_nodes: list[int | str] = []
+        passives: list[int | str] = []
+        for node in nodes:
+            entry = data.get(node)
+            ref: int | str = choices.get(node, node)  # a choice passive is asked for with its option
+            if entry and entry.get("ascendancy"):
+                if ascendancy and entry["ascendancy"] != ascendancy:
+                    self.warn(f"ascendancy node '{entry['name']}' ({entry['ascendancy']}) is not kept")
+                    continue
+                if len(asc_nodes) < MAX_ASCENDANCY_NODES:
+                    asc_nodes.append(ref)
+                    continue
+            passives.append(ref)
+            if entry and entry.get("type") == "Keystone":
+                info["keystones"].append(entry["name"])
+            elif entry and entry.get("type") == "Notable":
+                info["notables"] += 1
+        # Keystones and notables first, so the list reads as the build's choices.
+        rank = {"Keystone": 0, "Notable": 1}
+        passives.sort(key=lambda n: (rank.get((data.get(n) or {}).get("type"), 2), 0, n, "") if isinstance(n, int)
+                      else (0, 1, 0, n))  # a choice passive's option first: it's a choice
+        if len(passives) > MAX_PASSIVES:
+            self.warn(f"{len(passives) - MAX_PASSIVES} passive nodes over the format's limit of {MAX_PASSIVES} are not kept")
+            passives = passives[:MAX_PASSIVES]
+        # what the kept attribute passives give: the most common attribute, and how many give each of the
+        # others (every one gives +5, so which gives what doesn't change the numbers)
+        kept = set(passives) | set(asc_nodes)
+        chosen = {a: len(ids & kept) for a, ids in attribute_ids.items() if ids & kept}
+        if chosen:
+            attribute = max(chosen, key=lambda k: chosen[k])
+            split = {k: v for k, v in chosen.items() if k != attribute} or None
+        if two_sets and set2_attrs - {attribute or "strength"}:
+            self.warn(f"weapon set {partner}'s attribute passives all give {attribute or 'strength'} here (in Path of "
+                      "Building some give another), so its Full DPS can differ a little")
+
+        sockets = spec.find("Sockets")
+        if sockets is not None:
+            jewels = []
+            for socket in sockets.findall("Socket"):
+                item_id = socket.get("itemId")
+                if item_id and item_id != "0":
+                    jewels.append(self._item_label(item_id))
+            if jewels:
+                self.warn(f"tree jewels are not kept (the build format has no jewel sockets): {', '.join(jewels)}")
+        return passives, asc_nodes, (attribute, split), info
+
+    # -- items -------------------------------------------------------------------
+
+    def _items_el(self) -> ET.Element | None:
+        return self.root.find("Items")
+
+    def _item_label(self, item_id: str) -> str:
+        items_el = self._items_el()
+        if items_el is not None:
+            for el in items_el.findall("Item"):
+                if el.get("id") == item_id:
+                    parsed = _parse_item(el.text or "", el.get("variant"))
+                    if parsed:
+                        return f"'{parsed.name}'"
+        return f"item {item_id}"
+
+    def _item_set(self) -> tuple[list[tuple[str, ET.Element | None]], int]:
+        """[(slot name, slot element)] of the active item set, and its weapon set.
+
+        The weapon set is read as Path of Building reads it (ItemsTab.lua loadWeaponSet): weaponSet, or older
+        files' useSecondWeaponSet="true" for set 2. Exalt Engine scores the main weapon slots, so with set 2 in
+        use its weapons ("Weapon 1 Swap", "Weapon 2 Swap") take the main slots, before their runes are read,
+        and set 1's become the swap gear (kept, not counted). Set 3 isn't supported: nothing moves."""
+        items_el = self._items_el()
+        if items_el is None:
+            return [], 1
+        item_set = _pick(items_el, "ItemSet", items_el.get("activeItemSet"))
+        holder = item_set if item_set is not None else items_el  # very old builds keep Slots under Items
+        raw = (holder.get("weaponSet") or "").strip()
+        if raw:  # a set PoB doesn't have (0, 4, 2.7, text) is set 1
+            weapon_set = int(raw) if raw in ("1", "2", "3") else 1
+        else:
+            weapon_set = 2 if holder.get("useSecondWeaponSet") == "true" else 1
+        slots = [(el.get("name") or "", el) for el in holder.findall("Slot")]
+        if weapon_set == 2:
+            swap = {"weapon 1": "Weapon 1 Swap", "weapon 2": "Weapon 2 Swap",
+                    "weapon 1 swap": "Weapon 1", "weapon 2 swap": "Weapon 2"}
+            armed = any(name.lower() in ("weapon 1 swap", "weapon 2 swap") and el.get("itemId") not in (None, "", "0")
+                        for name, el in slots)
+            slots = [(swap.get(name.lower(), name), el) for name, el in slots]
+            if armed:
+                self.warn("This build uses weapon set 2: its set-2 weapons are scored in the main weapon slots, and "
+                          "its set-1 weapons are kept as swap gear (not counted).")
+            else:
+                self.warn("This build uses weapon set 2, which has no weapons, so it's scored unarmed, as Path of "
+                          "Building scores it; its set-1 weapons are kept as swap gear (not counted).")
+        elif weapon_set == 3:
+            # its set-1 weapons are scored, so its set-1 passives go with them (_tree is given set 1)
+            self.warn("This build uses weapon set 3, which Exalt Engine doesn't support: its set-1 weapons and "
+                      "weapon-set passives are scored, and its set-3 weapons and passives are not kept.")
+            weapon_set = 1
+        return slots, weapon_set
+
+    def _items(self, slots: list[tuple[str, ET.Element | None]]) -> list[dict]:
+        items_el = self._items_el()
+        by_id = {el.get("id"): el for el in items_el.findall("Item")} if items_el is not None else {}
+        out: list[dict] = []
+        active_flasks = []
+        for slot_name, slot_el in slots:
+            item_id = slot_el.get("itemId") if slot_el is not None else None
+            if not item_id or item_id == "0":
+                continue
+            el = by_id.get(item_id)
+            if el is None:
+                continue
+            parsed = _parse_item(el.text or "", el.get("variant"))
+            if parsed is None:
+                self.warn(f"item {item_id} in {slot_name} has no text and is not kept")
+                continue
+            label = parsed.name
+            slot = next((s for s in ITEM_SLOTS if s.lower() == slot_name.lower()), None)
+            if slot is None:
+                self.warn(f"'{label}' in {slot_name} is not kept (the build format has no such slot)")
+                continue
+            if slot_el is not None and slot_el.get("active") == "true" and slot.startswith(("Flask", "Charm")):
+                active_flasks.append(label)
+            spec = self._item_spec(parsed, slot)
+            if spec is None:
+                continue
+            if len(out) >= MAX_ITEMS:
+                self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
+                continue
+            out.append(spec)
+        if active_flasks:
+            self.warn(f"flasks/charms switched on in PoB are not applied: {', '.join(active_flasks)}")
+        return out
+
+    def _take_runes(self, item: _Item, slot: str) -> None:
+        """The item's socketed runes and soul cores, kept by slot (CandidateBuild.runes): they count in the build
+        as imported, and the optimizer fills every socket by its own rule (lua/runes.lua) instead."""
+        names = [v.strip() for v in item.props.get("Rune", []) if v.strip() and v.strip() != "None"]
+        if not names:
+            given = sum(1 for m in item.lines if "rune" in m.flags)
+            if given:
+                # what runes give, without the runes' names: nothing to put back in the sockets
+                self.warn(f"item '{item.name}': {given} line{'s' if given != 1 else ''} its runes give "
+                          f"{'are' if given != 1 else 'is'} not kept, as the code doesn't name the runes")
+            return
+        if slot not in RUNE_SLOTS:
+            self.warn(f"item '{item.name}': its runes in {slot} are not kept (only the main weapons and armour take "
+                      "runes)")
+            return
+        if len(names) > MAX_RUNES_PER_ITEM:
+            self.warn(f"item '{item.name}': runes past the first {MAX_RUNES_PER_ITEM} are not kept")
+            names = names[:MAX_RUNES_PER_ITEM]
+        self.runes[slot] = [n[:80] for n in names]
+        self.warn("its runes and soul cores count in the build as imported; optimizing it fills every socket by the "
+                  "rule every build follows (common runes at the best tier), for a fair comparison")
+
+    def _item_spec(self, item: _Item, slot: str) -> dict | None:
+        label = item.name
+        if "Unidentified" in item.markers:
+            self.warn(f"unidentified item '{label}' in {slot} is not kept")
+            return None
+        self._take_runes(item, slot)
+        if item.rarity in ("UNIQUE", "RELIC"):
+            known = _uniques().get(_loose(item.name))
+            if known:
+                self._unique_notes(item, known["name"], slot)
+                return {"unique": known["name"], "slot": slot}
+            self.warn(f"unique '{label}' is not in Exalt Engine's data; kept as a rare with the same mods")
+
+        if item.rarity in ("NORMAL", "MAGIC"):
+            base = _resolve_magic_base(item.name)
+            if base is None:
+                guess = re.sub(r" of .*$", "", item.name).strip()
+                base = guess
+                self.warn(f"item '{label}' in {slot}: base type guessed as '{guess}'")
+            name = None
+        else:
+            base = item.base
+            name = item.name
+        if not base:
+            self.warn(f"item '{label}' in {slot} has no base type and is not kept")
+            return None
+        bases = _item_bases()
+        if bases and base not in bases:
+            self.warn(f"item '{label}' in {slot}: base '{base}' is not a known PoB base")
+
+        implicits: list[str] = []
+        mods: list[str] = []
+        moved = {"rune": 0, "crafted": 0}
+        dropped: list[str] = []
+        for mod in item.lines:
+            text = mod.text
+            if "rune" in mod.flags:
+                continue  # what a socketed rune gives: the rune itself is kept (self.runes)
+            if "disabled" in mod.flags:
+                dropped.append(text)
+                continue
+            if _is_zero_line(text):
+                continue
+            if len(text) > MAX_MOD_CHARS or _CONTROL.search(text) or _ITEM_PROPERTY.match(text):
+                dropped.append(text[:60])
+                continue
+            if "enchant" in mod.flags:
+                moved["rune"] += 1
+            if "crafted" in mod.flags:
+                moved["crafted"] += 1
+            (implicits if mod.implicit else mods).append(text)
+        if len(implicits) > MAX_IMPLICITS:
+            extra = implicits[MAX_IMPLICITS:]
+            implicits = implicits[:MAX_IMPLICITS]
+            mods = extra + mods
+            self.warn(f"item '{label}': {len(extra)} implicit lines over the limit of {MAX_IMPLICITS} kept as explicit mods")
+        if len(mods) > MAX_MODS:
+            self.warn(f"item '{label}': {len(mods) - MAX_MODS} mod lines over the limit of {MAX_MODS} are not kept")
+            mods = mods[:MAX_MODS]
+        if dropped:
+            self.warn(f"item '{label}': lines not kept: {'; '.join(dropped)}")
+        notes = []
+        if moved["rune"]:
+            notes.append(f"{moved['rune']} enchant lines kept as implicit mods")
+        if moved["crafted"]:
+            notes.append(f"{moved['crafted']} crafted lines kept as ordinary mods")
+        if notes:
+            self.warn(f"item '{label}': " + ", ".join(notes))
+        self._property_notes(item, label)
+
+        spec: dict[str, Any] = {"base": base[:80], "implicits": implicits, "mods": mods, "slot": slot}
+        if name and name != base:
+            spec["name"] = name[:60]
+        return spec
+
+    def _property_notes(self, item: _Item, label: str) -> None:
+        quality = _int(_first(item.props, "Quality"), 0)
+        if quality:
+            self.warn(f"item '{label}': quality {quality}% is not kept (the build format has no quality), so its base defences or damage are lower")
+        if item.has_versions:
+            self.warn(f"item '{label}': versioned or grouped variants are read as written, without choosing a version")
+
+    def _unique_notes(self, item: _Item, name: str, slot: str) -> None:
+        if item.variants and item.selected_variant and item.selected_variant != len(item.variants):
+            chosen = item.variants[item.selected_variant - 1]
+            self.warn(f"unique '{name}': the code uses variant '{chosen}'; the import uses PoB's default variant")
+        if item.custom_rolls:
+            self.warn(f"unique '{name}': its mod rolls are reset to PoB's average rolls")
+        # (its runes are kept by name: self.runes)
+        extra = sorted({f for m in item.lines for f in m.flags} & {"enchant", "crafted", "fractured", "desecrated", "mutated", "custom"})
+        if extra or "Corrupted" in item.markers or "Twice Corrupted" in item.markers:
+            what = ", ".join(extra + (["corruption"] if "Corrupted" in item.markers or "Twice Corrupted" in item.markers else []))
+            self.warn(f"unique '{name}': its {what} lines are not kept (a unique is imported by name)")
+        quality = _int(_first(item.props, "Quality"), 20)
+        if quality != 20:
+            self.warn(f"unique '{name}': quality {quality}% becomes 20% (PoB's default for uniques)")
+
+    # -- skills ------------------------------------------------------------------
+
+    def _gem(self, el: ET.Element) -> dict | None:
+        skill_id = el.get("skillId") or ""
+        gem_id = el.get("gemId") or ""
+        name, support = _gem_names().get(skill_id, (None, None))
+        if name is None:
+            name = (el.get("nameSpec") or "").strip()
+            support = skill_id.startswith("Support") or "SupportGem" in gem_id or name.endswith(" Support")
+        if not name:
+            return None
+        try:
+            name = _gem_name(name)
+        except ValueError:
+            self.warn(f"gem '{name[:80]}' has a name the build format cannot hold and is not kept")
+            return None
+        level = max(1, _int(el.get("level"), 1 if support else 20))
+        quality = max(0, _int(el.get("quality"), 0))
+        if level > GEM_LEVEL_IN_PLAY or quality > GEM_QUALITY_IN_PLAY:
+            # corrupted 21/23 gems: tuning runs score every build at what gems reach without corruption
+            self.warn(f"{name} level {level} quality {quality}% is set to at most level {GEM_LEVEL_IN_PLAY} "
+                      f"quality {GEM_QUALITY_IN_PLAY}%")
+        return {
+            "name": name,
+            "level": min(level, GEM_LEVEL_IN_PLAY),
+            "quality": min(quality, GEM_QUALITY_IN_PLAY),
+            "support": bool(support),
+            "el": el,
+        }
+
+    @staticmethod
+    def _group_sets(el: ET.Element, weapon_set: int) -> list[int] | None:
+        """The weapon sets a skill group is used in, renumbered so the build's active set is 1 and its partner
+        2 (SkillsTab.lua reads set1/set2/set3 the same way: missing means used); [] for set 3 only."""
+        def used(n: int) -> bool:
+            value = el.get(f"set{n}")
+            if n == 3 and value is None:
+                return el.get("set1") != "false" and el.get("set2") != "false"
+            return value != "false"
+        active = 1 if weapon_set == 3 else weapon_set  # set 3 is scored as set 1
+        partner = 2 if active == 1 else 1
+        sets = [ours for ours, theirs in ((1, active), (2, partner)) if used(theirs)]
+        return None if sets == [1, 2] else sets
+
+    def _skills(self, main_index: int, weapon_set: int = 1) -> tuple[dict, list[dict]]:
+        skills_el = self.root.find("Skills")
+        if skills_el is None:
+            raise PobImportError("the build has no skills")
+        skill_set = _pick(skills_el, "SkillSet", skills_el.get("activeSkillSet"))
+        holder = skill_set if skill_set is not None else skills_el
+        groups = [g for g in holder.findall("Skill") if g.get("removed") != "true"]
+        if not groups:
+            raise PobImportError("the build has no skill groups")
+
+        parsed = []
+        disabled_gems: list[str] = []
+        for g in groups:
+            gems = []
+            for gem_el in g.findall("Gem"):
+                gem = self._gem(gem_el)
+                if gem is None:
+                    continue
+                if gem_el.get("enabled") == "false":
+                    disabled_gems.append(gem["name"])
+                    continue
+                gems.append(gem)
+            parsed.append({"el": g, "gems": gems, "source": g.get("source") or "", "enabled": g.get("enabled") != "false"})
+        if disabled_gems:
+            self.warn(f"disabled gems are not kept: {', '.join(disabled_gems)}")
+
+        main = parsed[main_index - 1] if 1 <= main_index <= len(parsed) else None
+        if main is None or not any(not gem["support"] for gem in main["gems"]):
+            main = next((p for p in parsed if p["enabled"] and any(not gem["support"] for gem in p["gems"])), None)
+            if main is None:
+                raise PobImportError("the build has no active skill gem to use as the main skill")
+            self.warn("the main skill group in the code has no active gem; used the first group that has one")
+        actives = [gem for gem in main["gems"] if not gem["support"]]
+        supports = [gem for gem in main["gems"] if gem["support"]]
+        pick = _int(main["el"].get("mainActiveSkill"), 1)
+        active = actives[pick - 1] if 1 <= pick <= len(actives) else actives[0]
+        if main["source"]:
+            self.warn(f"main skill '{active['name']}' is granted by {main['source'].split(':')[0].lower()} in PoB; it is imported as a gem of its own")
+        if not main["enabled"]:
+            self.warn("the main skill group was disabled in PoB")
+        settings = [k for k in ("skillPart", "skillStageCount", "skillMineCount", "skillMinion") if active["el"].get(k)]
+        if active["el"].get("statSetIndex") not in (None, "", "1", "nil"):
+            settings.append("statSetIndex")
+        if settings:
+            self.warn(f"main skill settings ({', '.join(settings)}) are not kept; PoB uses its defaults")
+        if len(supports) > MAX_SUPPORTS:
+            self.warn(f"main skill: {len(supports) - MAX_SUPPORTS} supports over the limit of {MAX_SUPPORTS} are not kept")
+            supports = supports[:MAX_SUPPORTS]
+        main_skill: dict[str, Any] = {
+            "name": active["name"],
+            "level": active["level"],
+            "quality": active["quality"],
+            "supports": [self._gem_ref(s, support=True) for s in supports],
+            "full_dps": main["el"].get("includeInFullDPS") == "true",
+        }
+        self._main_elsewhere = self._group_sets(main["el"], weapon_set) == [2]
+        if self._main_elsewhere:
+            self.warn("the main skill is used only in the build's other weapon set; it's scored with this set's weapons")
+
+        other: list[dict] = []
+        extra_actives = [gem for gem in actives if gem is not active]
+        if extra_actives:
+            other.append({"gems": [self._gem_ref(g, support=False) for g in extra_actives]})
+            self.warn("other active gems in the main skill group are imported as a separate group without its supports")
+        skipped_disabled, lost_supports, orphans, set3 = [], [], 0, []
+        for group in parsed:
+            if group is main:
+                continue
+            if group["source"]:
+                # Made by PoB itself (an item's or a passive's granted skill, the weapon's default
+                # attack, ...): it comes back with that item or node, so only added supports are lost.
+                lost_supports += [gem["name"] for gem in group["gems"] if gem["support"]]
+                continue
+            if not group["gems"]:
+                continue
+            if not group["enabled"]:
+                skipped_disabled.append(group["gems"][0]["name"])
+                continue
+            g_actives = [gem for gem in group["gems"] if not gem["support"]]
+            g_supports = [gem for gem in group["gems"] if gem["support"]]
+            if not g_actives:
+                orphans += 1
+                continue
+            gems = [self._gem_ref(g, support=False) for g in g_actives] + [self._gem_ref(g, support=True) for g in g_supports]
+            if len(gems) > MAX_GROUP_GEMS:
+                self.warn(f"skill group '{g_actives[0]['name']}': {len(gems) - MAX_GROUP_GEMS} gems over the limit of {MAX_GROUP_GEMS} are not kept")
+                gems = gems[:MAX_GROUP_GEMS]
+            sets = self._group_sets(group["el"], weapon_set)
+            if sets == []:
+                set3.append(g_actives[0]["name"])
+                continue
+            other.append({"gems": gems, "full_dps": group["el"].get("includeInFullDPS") == "true",
+                          **({"weapon_sets": sets} if sets else {})})
+        if set3:
+            self.warn(f"skill groups used only in weapon set 3 are not kept: {', '.join(set3)}")
+        if skipped_disabled:
+            self.warn(f"disabled skill groups are not kept: {', '.join(skipped_disabled)}")
+        if lost_supports:
+            self.warn(f"supports on item- or tree-granted skills are not kept: {', '.join(lost_supports)}")
+        if orphans:
+            self.warn(f"{orphans} skill groups with only support gems are not kept")
+        if len(other) > MAX_OTHER_GROUPS:
+            names = ", ".join(g["gems"][0] if isinstance(g["gems"][0], str) else g["gems"][0]["name"] for g in other[MAX_OTHER_GROUPS:])
+            self.warn(f"skill groups over the limit of {MAX_OTHER_GROUPS} are not kept: {names}")
+            other = other[:MAX_OTHER_GROUPS]
+        return main_skill, other
+
+    @staticmethod
+    def _gem_ref(gem: dict, support: bool) -> str | dict:
+        default_level = 1 if support else 20
+        if gem["level"] == default_level and gem["quality"] == 0:
+            return gem["name"]
+        return {"name": gem["name"], "level": gem["level"], "quality": gem["quality"]}
+
+    # -- config ------------------------------------------------------------------
+
+    def _config(self) -> dict[str, Any]:
+        config_el = self.root.find("Config")
+        if config_el is None:
+            return {}
+        config_set = _pick(config_el, "ConfigSet", config_el.get("activeConfigSet"))
+        holder = config_set if config_set is not None else config_el
+        out: dict[str, Any] = {}
+        enemy, bad = [], []
+        for inp in holder.findall("Input"):
+            key = inp.get("name") or ""
+            if "boolean" in inp.attrib:
+                value: Any = inp.get("boolean") == "true"
+            elif "number" in inp.attrib:
+                try:
+                    number = float(inp.get("number") or "")
+                except ValueError:
+                    bad.append(key)
+                    continue
+                if not math.isfinite(number):
+                    bad.append(key)
+                    continue
+                value = int(number) if number.is_integer() else number
+            elif "string" in inp.attrib:
+                value = inp.get("string") or ""
+                if len(value) > 100 or _CONTROL.search(value):
+                    bad.append(key)
+                    continue
+            else:
+                continue
+            if not _CONFIG_KEY.match(key):
+                bad.append(key[:40])
+                continue
+            if key in ENEMY_STAT_KEYS:
+                enemy.append(key)
+                continue
+            out[key] = value
+        if enemy:
+            self.warn(f"enemy settings are not kept (the goal fixes the enemy): {', '.join(sorted(enemy))}")
+        if bad:
+            self.warn(f"config entries the build format cannot hold are not kept: {', '.join(bad)}")
+        # Custom modifier text: blocks in current PoB, a single CustomMods element in older builds.
+        blocks = holder.findall("CustomModifierBlock") + holder.findall("CustomMods")
+        if any((b.text or "").strip() and b.get("enabled") != "false" for b in blocks):
+            self.warn("custom modifiers from PoB's configuration are not kept")
+        return out

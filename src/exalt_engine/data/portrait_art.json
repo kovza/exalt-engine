@@ -1,0 +1,371 @@
+{
+ "pobCommit": "01b8050f86f9bb5ec4680b0e27106b343ed95b48",
+ "treeVersion": "1_0",
+ "sheets": {
+  "background-druid.webp": {
+   "sha256": "c5ca72d61154b1502bf09ccdd09fac3098f876098ed5b3a59a2f783c3f803557",
+   "bytes": 567414
+  },
+  "background-duelist.webp": {
+   "sha256": "d044704a5758eb295bcc5e1bcadcd4cbc4536ec71d591633adba0c29505a81d7",
+   "bytes": 577006
+  },
+  "background-huntress.webp": {
+   "sha256": "411b230bf639b4f3d4639a81b89f1f8ca79571508ccc8a7e57f6820639649314",
+   "bytes": 564864
+  },
+  "background-mercenary.webp": {
+   "sha256": "b7bf229ba6a2c30cb522c2967799f48ed6bc6d834fca26b3acfcf8c893dce113",
+   "bytes": 361630
+  },
+  "background-monk.webp": {
+   "sha256": "634d7d3b07ab3067c9b8096336f23ac88c9c4dc05e566515706583c41b88c48c",
+   "bytes": 447658
+  },
+  "background-ranger.webp": {
+   "sha256": "53978d611dd6b2b312e78460c13f04b2e89d7e2a93959595d5626495a24eb53b",
+   "bytes": 397150
+  },
+  "background-shadow.webp": {
+   "sha256": "506663bfdb5f789d845ce5bf308a5112adca717131abd9c54cff6753209c83a3",
+   "bytes": 396092
+  },
+  "background-sorceress.webp": {
+   "sha256": "fe1e80be86fcea8d44ec3e9b84901cd8ae8731c1abe0d40286499ecf9e2e37d4",
+   "bytes": 466184
+  },
+  "background-warrior.webp": {
+   "sha256": "6022abc8613650de6b576fec5e1315fbf2b1c1e587f561076bdfc5ad5663cce5",
+   "bytes": 324394
+  },
+  "background-witch.webp": {
+   "sha256": "65f72d5c6a3baf94281c3874770b70a7c55013f63be4169e31ccf3c4881d5a86",
+   "bytes": 533532
+  }
+ },
+ "portraits": [
+  {
+   "class": "Druid",
+   "h": 1500,
+   "sheet": "background-druid.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Oracle",
+   "class": "Druid",
+   "h": 1500,
+   "sheet": "background-druid.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Shaman",
+   "class": "Druid",
+   "h": 1500,
+   "sheet": "background-druid.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "class": "Duelist",
+   "h": 1500,
+   "sheet": "background-duelist.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Knight",
+   "class": "Duelist",
+   "h": 1500,
+   "sheet": "background-duelist.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Master at Arms",
+   "class": "Duelist",
+   "h": 1500,
+   "sheet": "background-duelist.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "class": "Huntress",
+   "h": 1500,
+   "sheet": "background-huntress.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Amazon",
+   "class": "Huntress",
+   "h": 1500,
+   "sheet": "background-huntress.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Ritualist",
+   "class": "Huntress",
+   "h": 1500,
+   "sheet": "background-huntress.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Spirit Walker",
+   "class": "Huntress",
+   "h": 1500,
+   "sheet": "background-huntress.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "class": "Mercenary",
+   "h": 1500,
+   "sheet": "background-mercenary.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Gemling Legionnaire",
+   "class": "Mercenary",
+   "h": 1500,
+   "sheet": "background-mercenary.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Tactician",
+   "class": "Mercenary",
+   "h": 1500,
+   "sheet": "background-mercenary.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Witchhunter",
+   "class": "Mercenary",
+   "h": 1500,
+   "sheet": "background-mercenary.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "class": "Monk",
+   "h": 1500,
+   "sheet": "background-monk.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Acolyte of Chayula",
+   "class": "Monk",
+   "h": 1500,
+   "sheet": "background-monk.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Invoker",
+   "class": "Monk",
+   "h": 1500,
+   "sheet": "background-monk.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Martial Artist",
+   "class": "Monk",
+   "h": 1500,
+   "sheet": "background-monk.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "class": "Ranger",
+   "h": 1500,
+   "sheet": "background-ranger.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Deadeye",
+   "class": "Ranger",
+   "h": 1500,
+   "sheet": "background-ranger.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Pathfinder",
+   "class": "Ranger",
+   "h": 1500,
+   "sheet": "background-ranger.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "class": "Shadow",
+   "h": 1500,
+   "sheet": "background-shadow.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Assassin",
+   "class": "Shadow",
+   "h": 1500,
+   "sheet": "background-shadow.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Infiltrator",
+   "class": "Shadow",
+   "h": 1500,
+   "sheet": "background-shadow.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "class": "Sorceress",
+   "h": 1500,
+   "sheet": "background-sorceress.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Chronomancer",
+   "class": "Sorceress",
+   "h": 1500,
+   "sheet": "background-sorceress.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Disciple of Varashta",
+   "class": "Sorceress",
+   "h": 1500,
+   "sheet": "background-sorceress.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Stormweaver",
+   "class": "Sorceress",
+   "h": 1500,
+   "sheet": "background-sorceress.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "class": "Warrior",
+   "h": 1500,
+   "sheet": "background-warrior.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Smith of Kitava",
+   "class": "Warrior",
+   "h": 1500,
+   "sheet": "background-warrior.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Titan",
+   "class": "Warrior",
+   "h": 1500,
+   "sheet": "background-warrior.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Warbringer",
+   "class": "Warrior",
+   "h": 1500,
+   "sheet": "background-warrior.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  },
+  {
+   "class": "Witch",
+   "h": 1500,
+   "sheet": "background-witch.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "ascendancy": "Abyssal Lich",
+   "class": "Witch",
+   "h": 1500,
+   "sheet": "background-witch.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 1500
+  },
+  {
+   "ascendancy": "Blood Mage",
+   "class": "Witch",
+   "h": 1500,
+   "sheet": "background-witch.webp",
+   "w": 1500,
+   "x": 3000,
+   "y": 0
+  },
+  {
+   "ascendancy": "Infernalist",
+   "class": "Witch",
+   "h": 1500,
+   "sheet": "background-witch.webp",
+   "w": 1500,
+   "x": 1500,
+   "y": 0
+  },
+  {
+   "ascendancy": "Lich",
+   "class": "Witch",
+   "h": 1500,
+   "sheet": "background-witch.webp",
+   "w": 1500,
+   "x": 0,
+   "y": 1500
+  }
+ ]
+}

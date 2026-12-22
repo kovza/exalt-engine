@@ -1,0 +1,376 @@
+# Build self-contained wheels (Path of Building + LuaJIT bundled) for each platform,
+# smoke-test each one in a clean environment, then publish to PyPI and GitHub Releases.
+#
+# - Push a tag vX.Y.Z: build, test and publish.
+# - Run it by hand (workflow_dispatch): a dry run that builds and tests only, unless
+#   `publish` is ticked and the run is on a vX.Y.Z tag. update-pob.yml releases this way,
+#   because tags pushed with GITHUB_TOKEN don't trigger workflows.
+# - Once PyPI has the version, the `release` branch moves to the tag's commit. The Claude Code
+#   plugin (plugins/exalt-engine) is installed from that branch, so it never starts a version
+#   that isn't on PyPI yet.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to PyPI and GitHub Releases (only on a vX.Y.Z tag ref)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Build tooling, pinned. setup-uv checks the uv it downloads against known checksums;
+  # inside the manylinux images pip installs this exact uv by hash (the manylinux2014
+  # x86_64 and aarch64 wheels, plus the manylinux_2_28 aarch64 one). To bump: take the
+  # version and the sha256 of those wheels from https://pypi.org/project/uv/#files.
+  # The build backend (hatchling) and its dependencies are pinned by hash in
+  # scripts/build-constraints.txt, which every `uv build` below requires.
+  UV_VERSION: "0.14.0"
+  UV_REQUIREMENT: >-
+    uv==0.14.0
+    --hash=sha256:db600d1278ae358b79cad74f956e1e147a9d234303dbf67c2749bb9f0446bb66
+    --hash=sha256:8e0f49f43a6b8dffa1101e53543e751f8ef2b89e2554b820dfd556bc4a4ae3c3
+    --hash=sha256:48006965143d897c13ea391911db5611305bddbfb87cd3703ee5ffe72515a471
+
+jobs:
+  check-version:
+    name: check version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the package version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, sys, tomllib
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          init = re.search(r'^__version__ = "([^"]+)"', open("src/exalt_engine/__init__.py").read(), re.M)
+          errors = []
+          if not init or init.group(1) != version:
+              errors.append(f"src/exalt_engine/__init__.py has {init and init.group(1)!r}, pyproject.toml has {version!r}")
+          # The Claude Code plugin starts this exact version
+          import json
+          plugin = json.load(open("plugins/exalt-engine/.claude-plugin/plugin.json")).get("version")
+          if plugin != version:
+              errors.append(f"plugins/exalt-engine/.claude-plugin/plugin.json has {plugin!r}, pyproject.toml has {version!r}")
+          args = json.load(open("plugins/exalt-engine/.mcp.json"))["mcpServers"]["exalt-engine"]["args"]
+          if args != [f"exalt-engine=={version}", "serve", "--plugin"]:
+              errors.append(f"plugins/exalt-engine/.mcp.json starts {args!r}, expected exalt-engine=={version}")
+          if os.environ["REF_TYPE"] == "tag":
+              if os.environ["REF_NAME"] != f"v{version}":
+                  errors.append(f"tag {os.environ['REF_NAME']} does not match pyproject.toml version {version} (expected v{version})")
+          elif os.environ["PUBLISH"] == "true":
+              errors.append("publish=true needs a vX.Y.Z tag ref; run the workflow on the tag, not a branch")
+          for e in errors:
+              print(f"::error::{e}")
+          if errors:
+              sys.exit(1)
+          print(f"version {version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"version={version}\n")
+          EOF
+
+  build:
+    name: wheel (${{ matrix.plat }})
+    needs: check-version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Images pinned by digest. To bump: docker buildx imagetools inspect
+          # quay.io/pypa/manylinux2014_x86_64 (and _aarch64), then use its "Digest:" line.
+          - runner: ubuntu-latest
+            plat: manylinux_2_17_x86_64
+            image: quay.io/pypa/manylinux2014_x86_64@sha256:87d00d62fe5a878c2ac82a1b6dd025b930ff665db6204298eff11f5d13cd0c35
+          - runner: ubuntu-24.04-arm
+            plat: manylinux_2_17_aarch64
+            image: quay.io/pypa/manylinux2014_aarch64@sha256:3f24d3bca8d61e80cd0fe38806b5f437115066c743d535629ab5c8fa81c4092c
+          - runner: macos-14
+            plat: macosx_11_0_arm64
+          - runner: macos-15-intel
+            plat: macosx_11_0_x86_64
+          - runner: windows-latest
+            plat: win_amd64
+    env:
+      PLAT: ${{ matrix.plat }}
+      VERSION: ${{ needs.check-version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash  # Git Bash on Windows
+    steps:
+      # Windows runners default to core.autocrlf=true; CRLF breaks the bash scripts.
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Builds on macOS/Windows and the smoke test everywhere use this.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: false
+
+      # Linux: build inside the manylinux2014 image (glibc 2.17) so LuaJIT runs on old
+      # distributions. docker run rather than a job container: JavaScript actions need a
+      # newer glibc than manylinux2014 has. The wheel claims manylinux_2_17, which
+      # auditwheel can't verify for a bundled executable, so check LuaJIT's glibc needs here.
+      - name: Build wheel (manylinux)
+        if: runner.os == 'Linux'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -i -v "$PWD:/io" -w /io \
+            -e EXALT_BUNDLE=1 -e EXALT_WHEEL_PLAT="$PLAT" -e UV_REQUIREMENT \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            "$IMAGE" bash -euo pipefail -s <<'EOF'
+          export PATH="/opt/python/cp312-cp312/bin:$PATH"
+          git config --global --add safe.directory "*"
+          printf '%s\n' "$UV_REQUIREMENT" > /tmp/uv-requirements.txt
+          pip install --quiet --root-user-action=ignore --require-hashes --only-binary :all: -r /tmp/uv-requirements.txt
+          scripts/build_luajit.sh
+
+          # glibc floor: every GLIBC_x.y symbol version LuaJIT needs must be <= 2.17.
+          needed="$(objdump -T vendor/luajit/bin/luajit | { grep -o 'GLIBC_[0-9][0-9.]*' || true; } | sed 's/^GLIBC_//' | sort -u -V)"
+          newest="$(tail -n 1 <<< "$needed")"
+          if [ -z "$newest" ]; then
+            echo "::error::found no GLIBC symbol versions in vendor/luajit/bin/luajit"; exit 1
+          fi
+          if [ "$(printf '%s\n' "$newest" 2.17 | sort -V | tail -n 1)" != 2.17 ]; then
+            echo "::error::the bundled LuaJIT needs glibc $newest, but $PLAT promises 2.17 (needs: $(tr '\n' ' ' <<< "$needed"))"
+            exit 1
+          fi
+          echo "LuaJIT needs glibc $newest at most (limit 2.17)."
+
+          scripts/setup_pob.sh
+          uv build --wheel --python /opt/python/cp312-cp312/bin/python3 --out-dir dist \
+            --build-constraints scripts/build-constraints.txt --require-hashes
+          auditwheel show dist/*.whl
+          chown -R "$HOST_UID:$HOST_GID" dist vendor
+          EOF
+
+      - name: Fetch Path of Building and build LuaJIT (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          scripts/build_luajit.sh
+          scripts/setup_pob.sh
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Build LuaJIT (MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build_luajit.ps1
+
+      # The PoB smoke test runs through scripts/pob-lua.sh, which expects a unix LuaJIT;
+      # the wheel smoke test below covers Windows.
+      - name: Fetch Path of Building (Windows)
+        if: runner.os == 'Windows'
+        run: SKIP_SMOKE=1 scripts/setup_pob.sh
+
+      - name: Build wheel
+        if: runner.os != 'Linux'
+        run: |
+          EXALT_BUNDLE=1 EXALT_WHEEL_PLAT="$PLAT" uv build --wheel --out-dir dist \
+            --build-constraints scripts/build-constraints.txt --require-hashes
+
+      # Install the wheel in a fresh venv, outside the checkout, with vendor/ hidden and no
+      # LuaJIT on PATH, so everything must come from the wheel. Its result must match the
+      # source checkout's (the DPS itself changes whenever the PoB pin moves).
+      - name: Smoke-test the wheel
+        run: |
+          set -euo pipefail
+          # Windows: pass native programs C:/style paths, not Git Bash /c/style ones.
+          winpath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+          REPO="$(winpath "$PWD")"
+          WHEEL="$REPO/dist/exalt_engine-$VERSION-py3-none-$PLAT.whl"
+          if [ ! -f "$WHEEL" ]; then
+            echo "::error::expected $WHEEL"; ls -l dist; exit 1
+          fi
+          EXAMPLE="$REPO/examples/candidate-build.json"
+          POB_PIN="$(sed -n 's/^POB_COMMIT=//p' scripts/pins.env | cut -c1-12)"
+          LUAJIT_NAME=luajit; [ "$RUNNER_OS" = Windows ] && LUAJIT_NAME=luajit.exe
+
+          SMOKE="$(winpath "$RUNNER_TEMP")/wheel-smoke"
+          rm -rf "$SMOKE" && mkdir -p "$SMOKE" && cd "$SMOKE"
+          uv venv --python 3.12 venv
+          uv pip install --python venv "$WHEEL"
+          if [ -d venv/Scripts ]; then BIN="$PWD/venv/Scripts"; else BIN="$PWD/venv/bin"; fi
+          dps() { "$BIN/python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["stats"]["combined_dps"])' "$1"; }
+
+          # Reference result: the same package code against the checkout's vendor/.
+          EXALT_POB_DIR="$REPO/vendor/PathOfBuilding-PoE2" EXALT_LUAJIT="$REPO/vendor/luajit/bin/$LUAJIT_NAME" \
+            "$BIN/exalt-engine-cli" score "$EXAMPLE" > reference.json
+          EXPECTED="$(dps reference.json)"
+
+          mv "$REPO/vendor" "$REPO/vendor.hidden"
+          trap 'mv "$REPO/vendor.hidden" "$REPO/vendor"' EXIT
+          unset EXALT_POB_DIR EXALT_LUAJIT
+          if command -v luajit; then echo "::error::a LuaJIT is on PATH; the smoke test must use the bundled one"; exit 1; fi
+
+          "$BIN/exalt-engine" --version | tee version.txt
+          grep -q "Path of Building PoE2 $POB_PIN" version.txt
+          "$BIN/exalt-engine" check
+          "$BIN/exalt-engine-cli" score "$EXAMPLE" | tee score.json
+          ACTUAL="$(dps score.json)"
+          echo "combined_dps: bundled $ACTUAL, source checkout $EXPECTED"
+          if [ "$ACTUAL" != "$EXPECTED" ] || ! grep -q "\"combined_dps\": $EXPECTED" score.json; then
+            echo "::error::bundled engine gave combined_dps $ACTUAL, expected $EXPECTED"; exit 1
+          fi
+          "$BIN/python" -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else "combined_dps is not positive")' "$ACTUAL"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.plat }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # The Claude Desktop extension (scripts/build_mcpb.py): three small files that start
+  # `uv tool run exalt-engine@latest`, the same for every platform. Built before anything is
+  # published, so a broken extension stops the release before PyPI, not after.
+  desktop-extension:
+    name: Claude Desktop extension
+    needs: check-version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build exalt-engine.mcpb
+        run: |
+          python3 scripts/build_mcpb.py
+          python3 - <<'EOF'
+          import json, os, zipfile
+          m = json.loads(zipfile.ZipFile("dist/exalt-engine.mcpb").read("manifest.json"))
+          if m["version"] != os.environ["VERSION"]:
+              raise SystemExit(f"::error::the extension says {m['version']}, the release is {os.environ['VERSION']}")
+          print(f"exalt-engine.mcpb {m['version']}: {m['server']['mcp_config']['args']}")
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-extension
+          path: dist/exalt-engine.mcpb
+          if-no-files-found: error
+
+  publish-pypi:
+    name: publish to PyPI
+    needs: [build, desktop-extension]
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/exalt-engine
+    permissions:
+      id-token: write  # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check all wheels are there
+        run: |
+          ls -l dist
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" -ne 5 ]; then echo "::error::expected 5 wheels, got ${#wheels[@]}"; exit 1; fi
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: GitHub release
+    needs: [publish-pypi, desktop-extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      # Always the same name, so releases/latest/download/exalt-engine.mcpb is the newest one.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-extension
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.whl dist/exalt-engine.mcpb --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/*.whl dist/exalt-engine.mcpb --repo "$GITHUB_REPOSITORY" \
+              --title "Exalt Engine $TAG" --generate-notes --verify-tag
+          fi
+
+  # The Claude Code plugin's marketplace and the plugin directory follow the `release` branch, not
+  # main, so they only see a version once PyPI has it. Fast-forward only: a release of an older
+  # tag (a re-run) leaves the branch where it is. GitHub may refuse GITHUB_TOKEN a move that brings
+  # changed workflow files; the secret RELEASE_BRANCH_TOKEN (contents and workflows: write on this
+  # repository), when set, is used instead. If the move fails, push it by hand (see RELEASING.md).
+  plugin-branch:
+    name: move the release branch
+    needs: [publish-pypi, check-version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Move release to this tag's commit
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_BRANCH_TOKEN || github.token }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" >/dev/null 2>&1; then
+            # ahead: this commit is ahead of release, so it fast-forwards
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/release...$SHA" --jq .status)"
+            if [ "$status" = identical ]; then
+              echo "release is already at ${SHA:0:12} (v$VERSION)" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            elif [ "$status" != ahead ]; then
+              echo "::warning::release is $status of v$VERSION's commit, so it stays where it is"; exit 0
+            fi
+            if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release" -f sha="$SHA" -F force=false >/dev/null; then
+              echo "::error::couldn't move release to v$VERSION; the plugin stays on the old version until it moves. Push it by hand: git push origin v$VERSION^{commit}:refs/heads/release"
+              exit 1
+            fi
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/release -f sha="$SHA" >/dev/null
+          fi
+          echo "release -> ${SHA:0:12} (v$VERSION)" | tee -a "$GITHUB_STEP_SUMMARY"

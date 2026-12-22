@@ -1,0 +1,35 @@
+# Monthly update pull requests: one for the workflow actions, one for the Python packages.
+# Each runs the normal pull request checks (CI, CodeQL, dependency review) before anyone merges it.
+# Security updates for known vulnerabilities come separately, as soon as they are found, once
+# Dependabot security updates are turned on in the repository settings (docs/RELEASING.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # skip versions out for less than a week, so a hijacked release has time to be caught
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    # Update uv.lock (what the tests run on) but leave pyproject.toml's ranges alone: they are
+    # what players' uvx installs resolve against, and widening one is a choice to make by hand.
+    versioning-strategy: lockfile-only
+    groups:
+      python-packages:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps
+    open-pull-requests-limit: 5

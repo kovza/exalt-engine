@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d">
+  <title id="t">How Exalt Engine works</title>
+  <desc id="d">You ask your AI app for a build, and it comes up with 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#dfb366"/>
+    </marker>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6b748a"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+    .title { font-size: 19px; font-weight: 700; fill: #e5e9f0; }
+    .sub { font-size: 13px; font-weight: 600; fill: #dfb366; }
+    .body { font-size: 14.5px; fill: #9ca4b8; }
+    .quote { font-size: 15px; font-style: italic; fill: #e5e9f0; }
+    .gold { fill: #dfb366; }
+    .card { fill: #1a1e29; stroke: #2d3343; stroke-width: 1.5; }
+    .hero { fill: #222736; stroke: #dfb366; stroke-width: 2; }
+    .line { stroke: #6b748a; stroke-width: 2; fill: none; }
+    .back { stroke: #dfb366; stroke-width: 2; fill: none; }
+    .result { font-size: 16px; fill: #e5e9f0; }
+  </style>
+
+  <rect width="960" height="380" rx="16" fill="#0f1117"/>
+
+  <!-- 1. You -->
+  <rect class="card" x="20" y="32" width="200" height="200" rx="12"/>
+  <text class="title" x="40" y="68">You</text>
+  <text class="quote" x="40" y="104">“Make me a strong</text>
+  <text class="quote" x="40" y="124">Spark build”</text>
+
+  <!-- 2. Your AI app -->
+  <rect class="card" x="260" y="32" width="200" height="200" rx="12"/>
+  <text class="title" x="280" y="68">Your AI app</text>
+  <text class="body" x="280" y="104">The one you already</text>
+  <text class="body" x="280" y="124">use. It comes up with</text>
+  <text class="body" x="280" y="144">4 or 5 build ideas.</text>
+
+  <!-- 3. Exalt Engine -->
+  <rect class="hero" x="500" y="32" width="200" height="200" rx="12"/>
+  <text class="title gold" x="520" y="68">Exalt Engine</text>
+  <text class="sub" x="520" y="88">on your computer</text>
+  <text class="body" x="520" y="116">Scores every idea, then</text>
+  <text class="body" x="520" y="136">tests up to 200,000</text>
+  <text class="body" x="520" y="156">passive, gear and gem</text>
+  <text class="body" x="520" y="176">variations a run to</text>
+  <text class="body" x="520" y="196">tune the best two.</text>
+
+  <!-- 4. Path of Building -->
+  <rect class="card" x="740" y="32" width="200" height="200" rx="12"/>
+  <text class="title" x="760" y="68">Path of Building</text>
+  <text class="body" x="760" y="104">The community's build</text>
+  <text class="body" x="760" y="124">calculator, which works</text>
+  <text class="body" x="760" y="144">out every number.</text>
+
+  <!-- arrows between the boxes -->
+  <path class="line" d="M222 132H256" marker-end="url(#m)"/>
+  <path class="line" d="M462 123H496" marker-end="url(#m)"/>
+  <path class="line" d="M496 141H464" marker-end="url(#m)"/>
+  <path class="line" d="M702 123H736" marker-end="url(#m)"/>
+  <path class="line" d="M736 141H704" marker-end="url(#m)"/>
+
+  <!-- the result comes back -->
+  <path class="back" d="M600 234V278H120V238" marker-end="url(#a)"/>
+  <text class="result" x="480" y="316" text-anchor="middle"><tspan class="gold" font-weight="700">The winner comes back to you:</tspan> a build card and its Path of Building code,</text>
+  <text class="result" x="480" y="340" text-anchor="middle">with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</text>
+</svg>

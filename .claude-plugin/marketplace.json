@@ -1,0 +1,15 @@
+{
+  "name": "exalt-engine",
+  "owner": {
+    "name": "Exalt Engine",
+    "url": "https://github.com/kovza/exalt-engine"
+  },
+  "description": "Exalt Engine, a Path of Exile 2 theorycrafter, for Claude Code, Codex and the ChatGPT desktop app.",
+  "plugins": [
+    {
+      "name": "exalt-engine",
+      "source": "./plugins/exalt-engine",
+      "description": "An open-source AI theorycrafter for Path of Exile 2. Your AI tries build ideas; Exalt Engine tunes them, keeping only those that hold up in Path of Building."
+    }
+  ]
+}

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exalt Engine: start a build</title>
+<!--
+  The Start wizard's card (MCP Apps, io.modelcontextprotocol/ui, spec 2026-01-26). The AI app shows it with a
+  start_wizard result: four steps as buttons (what you want; class and ascendancy, or your build; main skill, or
+  keep it; kind of build). Start checks the answers with start_wizard and sends a short message as the user that
+  names the start_wizard call to make; the AI gets the plan from that call. Self-contained: no external scripts,
+  styles, images or requests. Text from results and from the user is set with textContent only. The host
+  plumbing is the build card's (build_card.html).
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --c-bg: var(--color-background-primary, #ffffff);
+  --c-panel: var(--color-background-secondary, #f4f2ee);
+  --c-text: var(--color-text-primary, #1d1b18);
+  --c-muted: var(--color-text-secondary, #5f5a52);
+  --c-border: var(--color-border-primary, #ddd6ca);
+  --c-warn: var(--color-text-warning, #7a5300);
+  --c-danger: var(--color-text-danger, #a12a2a);
+  --c-accent: #8a5f12;
+  --c-accent-fill: #c99a3c;
+  --c-chosen: rgba(201, 154, 60, 0.16);
+  --radius: var(--border-radius-md, 8px);
+  --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+}
+:root[data-theme="dark"] {
+  --c-bg: var(--color-background-primary, #17191e);
+  --c-panel: var(--color-background-secondary, #20232a);
+  --c-text: var(--color-text-primary, #ece8e1);
+  --c-muted: var(--color-text-secondary, #a29c92);
+  --c-border: var(--color-border-primary, #343842);
+  --c-warn: var(--color-text-warning, #f0c869);
+  --c-danger: var(--color-text-danger, #f08a8a);
+  --c-accent: #e0b450;
+  --c-accent-fill: #e0b450;
+  --c-chosen: rgba(224, 180, 80, 0.14);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--c-bg); color: var(--c-text); font: 14px/1.45 var(--font); }
+body { padding: 14px; }
+.hidden { display: none !important; }
+.status { color: var(--c-muted); margin: 0; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+h1 { font-size: 1.05rem; margin: 0; }
+.step-label { color: var(--c-muted); font-size: 0.8rem; }
+h2 { font-size: 0.95rem; margin: 12px 0 8px; }
+.hint { color: var(--c-muted); font-size: 0.8rem; margin: 6px 0 0; }
+.options { display: grid; gap: 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+button {
+  font: inherit; cursor: pointer; border-radius: var(--radius); padding: 6px 12px; text-align: left;
+  border: 1px solid var(--c-border); background: var(--c-panel); color: var(--c-text);
+}
+button:hover:not(:disabled) { border-color: var(--c-accent); }
+button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+button:disabled { opacity: 0.55; cursor: default; }
+button[aria-pressed="true"] { border-color: var(--c-accent-fill); background: var(--c-chosen); }
+button.primary { background: var(--c-accent-fill); border-color: var(--c-accent-fill); color: #20160a; font-weight: 650; }
+.opt-label { display: block; font-weight: 600; }
+.opt-detail { display: block; color: var(--c-muted); font-size: 0.8rem; }
+.opt-needs { display: block; color: var(--c-warn); font-size: 0.78rem; }
+.pick { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
+.pick img, .pick .initials { flex: none; width: 32px; height: 32px; border-radius: 50%; }
+.initials {
+  display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; color: #2a1d05;
+  background: radial-gradient(circle at 35% 30%, #f6d98b, #c99a3c 70%);
+}
+input, textarea {
+  width: 100%; font: inherit; color: var(--c-text); background: var(--c-panel);
+  border: 1px solid var(--c-border); border-radius: var(--radius); padding: 6px 8px;
+}
+textarea { height: 96px; resize: vertical; }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.suggest button { padding: 3px 9px; font-size: 0.85rem; }
+.summary { margin: 0; padding-left: 18px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.action-status { margin: 8px 0 0; color: var(--c-muted); min-height: 1.2em; overflow-wrap: anywhere; }
+.action-status.error { color: var(--c-danger); }
+button.link { display: inline; padding: 0; border: 0; background: none; color: var(--c-accent); text-decoration: underline; font-size: inherit; }
+</style>
+</head>
+<body>
+<p id="status" class="status">Loading...</p>
+<main id="card" class="hidden">
+  <div class="head"><h1>Start a build</h1><span id="step-label" class="step-label"></span></div>
+
+  <section id="s-what" class="hidden">
+    <h2 id="q-what" tabindex="-1"></h2>
+    <div id="what-options" class="options" role="group" aria-labelledby="q-what"></div>
+  </section>
+
+  <section id="s-class" class="hidden">
+    <h2 id="q-class" tabindex="-1"></h2>
+    <div id="classes" class="grid" role="group" aria-labelledby="q-class"></div>
+    <div id="asc-box" class="hidden">
+      <h2 id="q-asc">Ascendancy</h2>
+      <div id="ascendancies" class="grid" role="group" aria-labelledby="q-asc"></div>
+    </div>
+    <p id="class-hint" class="hint"></p>
+  </section>
+
+  <section id="s-build" class="hidden">
+    <h2 id="q-build" tabindex="-1"></h2>
+    <textarea id="own" aria-labelledby="q-build" spellcheck="false" maxlength="200000"></textarea>
+    <p id="build-hint" class="hint"></p>
+  </section>
+
+  <section id="s-skill" class="hidden">
+    <h2 id="q-skill" tabindex="-1"></h2>
+    <input id="skill" type="text" autocomplete="off" maxlength="80" aria-labelledby="q-skill" placeholder="Type a skill, e.g. Spark">
+    <div id="skill-list" class="suggest hidden" role="group" aria-label="Matching skills"></div>
+    <div class="actions"><button id="skill-ai" type="button" aria-pressed="false">Let the AI choose</button></div>
+    <p id="skill-hint" class="hint"></p>
+  </section>
+
+  <section id="s-keep" class="hidden">
+    <h2 id="q-keep" tabindex="-1"></h2>
+    <div id="keep-options" class="options" role="group" aria-labelledby="q-keep"></div>
+  </section>
+
+  <section id="s-mode" class="hidden">
+    <h2 id="q-mode" tabindex="-1"></h2>
+    <div id="mode-options" class="options" role="group" aria-labelledby="q-mode"></div>
+  </section>
+
+  <section id="s-start" class="hidden">
+    <h2 id="q-start" tabindex="-1">Your choices</h2>
+    <ul id="summary" class="summary"></ul>
+  </section>
+
+  <div class="actions">
+    <button id="back-btn" type="button">Back</button>
+    <button id="next-btn" type="button" class="primary">Next</button>
+    <button id="start-btn" type="button" class="primary">Start</button>
+  </div>
+  <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
+  <p id="start-page" class="hint hidden">Or <button id="start-page-btn" type="button" class="link">build your prompt here</button>, on the Start a build page.</p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const PROTOCOL_VERSION = '2026-01-26';
+  // Same as _WIZARD_MESSAGE in server.py
+  const MESSAGE = 'Start my build with the Exalt Engine wizard: ';
+  const $ = (id) => document.getElementById(id);
+  const host = window.parent;
+  const pending = new Map();
+  let nextId = 1;
+  let initialized = false;
+  let state = null;
+  const broken = new Set(); // pictures that didn't load
+
+  // ---------------------------------------------------------------- messaging (JSON-RPC 2.0 over postMessage)
+
+  function post(message) {
+    host.postMessage(message, '*');
+  }
+
+  function request(method, params, timeoutMs) {
+    const id = nextId++;
+    post({ jsonrpc: '2.0', id, method, params });
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      if (timeoutMs) {
+        setTimeout(() => {
+          if (pending.delete(id)) reject(new Error('the app did not answer'));
+        }, timeoutMs);
+      }
+    });
+  }
+
+  function notify(method, params) {
+    post({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== host) return;
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+    if (msg.id !== undefined && msg.id !== null && !msg.method) {
+      const waiter = pending.get(msg.id);
+      if (!waiter) return;
+      pending.delete(msg.id);
+      if (msg.error) waiter.reject(new Error(String((msg.error && msg.error.message) || 'request failed')));
+      else waiter.resolve(msg.result);
+      return;
+    }
+    if (typeof msg.method !== 'string') return;
+    if (msg.id !== undefined && msg.id !== null) {
+      if (msg.method === 'ui/resource-teardown' || msg.method === 'ping') post({ jsonrpc: '2.0', id: msg.id, result: {} });
+      else post({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    const params = msg.params || {};
+    if (msg.method === 'ui/notifications/tool-result') showResult(params);
+    else if (msg.method === 'ui/notifications/tool-cancelled') showStatus('The tool call was cancelled.');
+    else if (msg.method === 'ui/notifications/host-context-changed') applyContext(params);
+  });
+
+  function applyContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    if (ctx.theme === 'dark' || ctx.theme === 'light') {
+      document.documentElement.dataset.theme = ctx.theme;
+      document.documentElement.style.colorScheme = ctx.theme;
+    }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      for (const [name, value] of Object.entries(vars)) {
+        if (/^--[a-z0-9-]+$/.test(name) && typeof value === 'string' && value.length < 300) {
+          document.documentElement.style.setProperty(name, value);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  function text(v, max = 300) {
+    return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+  }
+  function el(tag, className, content) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+  function initials(name) {
+    const words = text(name, 60).split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|the)$/i.test(w));
+    if (!words.length) return '?';
+    return words.length === 1 ? words[0].slice(0, 2) : (words[0][0] + words[1][0]).toUpperCase();
+  }
+  // portraits start_card_data sends: small WebP data: URLs made on this computer (Path of Exile art,
+  // (c) Grinding Gear Games); anything else isn't shown
+  function safePortrait(uri) {
+    return typeof uri === 'string' && uri.length <= 20000 && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(uri)
+      ? uri : null;
+  }
+  // the Start a build page on this computer's viewer (it has the skill icons), and nothing else
+  function localStartPage(url) {
+    return typeof url === 'string' && /^http:\/\/(127\.0\.0\.1|localhost):[0-9]{1,5}\/start\.html$/.test(url) ? url : null;
+  }
+  function payload(result) {
+    const blocks = Array.isArray(result && result.content) ? result.content : [];
+    for (const b of blocks) {
+      if (b && b.type === 'text' && typeof b.text === 'string' && b.text.trim().startsWith('{')) {
+        try {
+          return JSON.parse(b.text);
+        } catch {
+          /* try the next block */
+        }
+      }
+    }
+    const sc = result && result.structuredContent;
+    return sc && typeof sc === 'object' ? sc : null;
+  }
+  function errorText(result) {
+    const blocks = Array.isArray(result && result.content) ? result.content : [];
+    const t = blocks.find((b) => b && b.type === 'text');
+    return t ? text(t.text, 300) : 'the tool failed';
+  }
+  async function callTool(name, args, timeoutMs) {
+    const result = await request('tools/call', { name, arguments: args }, timeoutMs);
+    if (!result || result.isError) throw new Error(errorText(result));
+    const data = payload(result);
+    if (!data) throw new Error('the result was empty');
+    return data;
+  }
+  function say(message, isError) {
+    const node = $('action-status');
+    node.textContent = message;
+    node.classList.toggle('error', !!isError);
+  }
+  function showStatus(message) {
+    $('status').textContent = message;
+    $('status').classList.remove('hidden');
+    $('card').classList.add('hidden');
+  }
+
+  // ---------------------------------------------------------------- reading the steps
+
+  function readOptions(list) {
+    return (Array.isArray(list) ? list : []).filter((o) => o && (typeof o.value === 'string' || typeof o.value === 'boolean'))
+      .map((o) => ({ value: o.value, label: text(o.label, 60) || String(o.value), detail: text(o.detail, 200),
+        needs: text(o.needs, 200) }));
+  }
+  function readSteps(data) {
+    const steps = {};
+    for (const s of Array.isArray(data.steps) ? data.steps : []) {
+      if (s && typeof s.id === 'string') steps[s.id] = s;
+    }
+    const classes = (Array.isArray(steps.class && steps.class.classes) ? steps.class.classes : [])
+      .filter((c) => c && text(c.name, 40))
+      .map((c) => ({ name: text(c.name, 40),
+        ascendancies: (Array.isArray(c.ascendancies) ? c.ascendancies : []).map((a) => text(a, 40)).filter(Boolean) }));
+    const what = readOptions(steps.what && steps.what.options);
+    if (!what.length || !classes.length) return null;
+    const q = (id, fallback) => text(steps[id] && steps[id].question, 120) || fallback;
+    const hint = (id) => text(steps[id] && steps[id].note, 300);
+    return {
+      what, classes,
+      keep: readOptions(steps.keep_skill && steps.keep_skill.options),
+      modes: readOptions(steps.mode && steps.mode.options),
+      questions: { what: q('what', 'What would you like?'), class: q('class', 'Which class?'),
+        build: q('build', "What's your build?"), skill: q('skill', 'Which main skill?'),
+        keep: q('keep_skill', 'Keep your main skill?'), mode: q('mode', 'What kind of build?') },
+      hints: { class: hint('class'), build: hint('build'), skill: hint('skill') },
+    };
+  }
+
+  function showResult(result) {
+    if (result && result.isError) return showStatus(`No card: ${errorText(result)}`);
+    const data = payload(result);
+    if (data && data.wizard === 'plan') {
+      // the AI asked for the plan (after the user chose): the card just says what is starting
+      const chosen = text(data.chosen, 300);
+      return showStatus(chosen ? `Starting: ${chosen}.` : 'Starting your build.');
+    }
+    const steps = data && data.wizard === 'steps' ? readSteps(data) : null;
+    if (!steps) return showStatus('This result has no steps to show.');
+    state = { steps, step: 1, what: null, cls: null, asc: '', skill: '', aiSkill: false, own: '', keep: true,
+      mode: (steps.modes[0] && steps.modes[0].value) || 'open', portraits: {}, ascPortraits: {}, skills: [],
+      starting: false, sent: false };
+    $('status').classList.add('hidden');
+    $('card').classList.remove('hidden');
+    $('own').value = '';
+    $('skill').value = '';
+    say('');
+    render();
+    loadData(state);
+  }
+
+  async function loadData(s) {
+    try {
+      const d = await callTool('start_card_data', {});
+      if (state !== s) return;
+      s.portraits = d.portraits && typeof d.portraits === 'object' ? d.portraits : {};
+      s.skills = (Array.isArray(d.skills) ? d.skills : []).map((n) => text(n, 80)).filter(Boolean).slice(0, 2000);
+      s.startUrl = localStartPage(d.start_url);
+      render();
+    } catch {
+      /* no pictures or suggestions: initials and free text still work */
+    }
+  }
+
+  async function loadAscendancies(s, cls) {
+    if (s.ascPortraits[cls]) return;
+    s.ascPortraits[cls] = {};
+    try {
+      const d = await callTool('start_card_data', { class_name: cls });
+      if (state !== s) return;
+      s.ascPortraits[cls] = d.portraits && typeof d.portraits === 'object' ? d.portraits : {};
+      render();
+    } catch {
+      /* initials */
+    }
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  function option(key, o, chosen, onPick) {
+    const b = el('button', '');
+    b.type = 'button';
+    b.dataset.key = `${key}:${String(o.value)}`;
+    b.setAttribute('aria-pressed', String(chosen));
+    b.append(el('span', 'opt-label', o.label));
+    if (o.detail) b.append(el('span', 'opt-detail', o.detail));
+    if (o.needs) b.append(el('span', 'opt-needs', o.needs));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+
+  function pick(key, name, picture, chosen, onPick, label) {
+    const b = el('button', 'pick');
+    b.type = 'button';
+    b.dataset.key = `${key}:${name}`;
+    b.setAttribute('aria-pressed', String(chosen));
+    const uri = safePortrait(picture);
+    const badge = () => el('span', 'initials', initials(name));
+    if (uri && !broken.has(uri)) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.width = 32;
+      img.height = 32;
+      img.addEventListener('error', () => {
+        broken.add(uri); // not tried again when the card is drawn again
+        img.replaceWith(badge());
+      });
+      img.src = uri;
+      b.append(img);
+    } else {
+      b.append(badge());
+    }
+    b.append(el('span', '', label || name));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+
+  /** Which page a step number is for the chosen path. */
+  function page() {
+    const s = state;
+    if (s.step === 1) return 'what';
+    if (s.step === 4) return 'start';
+    if (s.what === 'improve') return s.step === 2 ? 'build' : 'keep';
+    return s.step === 2 ? 'class' : 'skill';
+  }
+
+  function render() {
+    const s = state;
+    if (!s) return;
+    const at = page();
+    const locked = s.sent || s.starting;
+    // the buttons are made again below: keep the keyboard focus on the same one
+    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    for (const id of ['what', 'class', 'build', 'skill', 'keep', 'mode', 'start']) {
+      $(`s-${id}`).classList.toggle('hidden', !(id === at || (id === 'mode' && at === 'start' && s.what === 'new')));
+    }
+    $('step-label').textContent = `Step ${s.step} of 4`;
+    const q = s.steps.questions;
+    $('q-what').textContent = q.what;
+    $('q-class').textContent = q.class;
+    $('q-build').textContent = q.build;
+    $('q-skill').textContent = q.skill;
+    $('q-keep').textContent = q.keep;
+    $('q-mode').textContent = q.mode;
+    $('class-hint').textContent = s.steps.hints.class;
+    $('build-hint').textContent = s.steps.hints.build;
+    $('skill-hint').textContent = s.steps.hints.skill;
+
+    $('what-options').replaceChildren(...s.steps.what.map((o) => option('what', o, s.what === o.value, () => {
+      s.what = o.value;
+      render();
+    })));
+    $('classes').replaceChildren(...s.steps.classes.map((c) => pick('class', c.name, s.portraits[c.name], s.cls === c.name, () => {
+      if (s.cls !== c.name) s.asc = '';
+      s.cls = c.name;
+      loadAscendancies(s, c.name);
+      render();
+    })));
+    const cls = s.steps.classes.find((c) => c.name === s.cls);
+    $('asc-box').classList.toggle('hidden', !cls);
+    if (cls) {
+      const pics = s.ascPortraits[cls.name] || {};
+      $('ascendancies').replaceChildren(
+        pick('asc', '?', null, !s.asc, () => { s.asc = ''; render(); }, 'Let the AI choose'),
+        ...cls.ascendancies.map((a) => pick('asc', a, pics[a], s.asc === a, () => { s.asc = a; render(); })));
+    }
+    $('keep-options').replaceChildren(...s.steps.keep.map((o) => option('keep', o, s.keep === o.value, () => {
+      s.keep = o.value;
+      render();
+    })));
+    $('mode-options').replaceChildren(...s.steps.modes.map((o) => option('mode', o, s.mode === o.value, () => {
+      s.mode = o.value;
+      render();
+    })));
+    $('skill-ai').setAttribute('aria-pressed', String(s.aiSkill));
+    renderSuggestions();
+    $('summary').replaceChildren(...summary().map((line) => el('li', '', line)));
+
+    $('back-btn').classList.toggle('hidden', s.step === 1);
+    $('next-btn').classList.toggle('hidden', at === 'start');
+    $('start-btn').classList.toggle('hidden', at !== 'start');
+    $('next-btn').disabled = locked || !canGoOn();
+    $('start-btn').disabled = locked;
+    $('back-btn').disabled = locked;
+    for (const b of $('card').querySelectorAll('section button')) b.disabled = locked;
+    $('own').disabled = locked;
+    $('start-page').classList.toggle('hidden', !s.startUrl);
+    $('skill').disabled = locked;
+    if (focused) {
+      const again = [...$('card').querySelectorAll('button[data-key]')].find((b) => b.dataset.key === focused);
+      if (again && !again.disabled && again.offsetParent !== null) again.focus();
+    }
+  }
+
+  /** After Next or Back: the new step's question takes the focus, so keyboard and screen reader users follow. */
+  function focusStep() {
+    const heading = $(`q-${page()}`);
+    if (heading) heading.focus();
+  }
+
+  function canGoOn() {
+    const s = state;
+    switch (page()) {
+      case 'what': return !!s.what;
+      case 'class': return !!s.cls;
+      case 'build': return !!$('own').value.trim();
+      default: return true;
+    }
+  }
+
+  function renderSuggestions() {
+    const s = state;
+    const typed = $('skill').value.trim().toLowerCase();
+    const list = $('skill-list');
+    const names = typed ? s.skills : [];
+    const starts = names.filter((n) => n.toLowerCase().startsWith(typed));
+    const contains = names.filter((n) => !n.toLowerCase().startsWith(typed) && n.toLowerCase().includes(typed));
+    // none once it names a skill exactly (picked, or typed out); typing on shows the longer names again
+    const exact = names.some((n) => n.toLowerCase() === typed);
+    const shown = exact ? [] : [...starts, ...contains].slice(0, 8);
+    list.replaceChildren(...shown.map((n) => {
+      const b = el('button', '', n);
+      b.type = 'button';
+      b.dataset.key = `skill:${n}`;
+      b.addEventListener('click', () => {
+        $('skill').value = n;
+        s.skill = n;
+        s.aiSkill = false;
+        render();
+        $('skill').focus(); // the suggestions are gone now: back to the box
+      });
+      return b;
+    }));
+    list.classList.toggle('hidden', !shown.length);
+  }
+
+  // a Path of Building code is one long run of base64 letters (or PoB's XML); the server checks it properly
+  function looksLikeCode(own) {
+    // (lines joined first: a code may be wrapped)
+    return /^<(\?xml|PathOfBuilding)/.test(own) || /[A-Za-z0-9+/_=-]{100,}/.test(own.replace(/\s*\n\s*/g, ''));
+  }
+
+  function labelOf(options, value) {
+    const o = options.find((x) => x.value === value);
+    return o ? o.label : String(value);
+  }
+
+  function summary() {
+    const s = state;
+    if (s.what === 'surprise') return [labelOf(s.steps.what, 'surprise')];
+    if (s.what === 'improve') {
+      const own = $('own').value.trim();
+      return [labelOf(s.steps.what, 'improve'),
+        looksLikeCode(own) ? 'Your build: the pasted Path of Building code' : `Your build: ${text(own, 120)}`,
+        labelOf(s.steps.keep, s.keep)];
+    }
+    return [`${s.cls || ''}${s.asc ? ` (${s.asc})` : ' (ascendancy left to the AI)'}`,
+      s.skill ? `Main skill: ${s.skill}` : 'Main skill left to the AI',
+      labelOf(s.steps.modes, s.mode)];
+  }
+
+  // ---------------------------------------------------------------- moving through the steps
+
+  function next() {
+    const s = state;
+    if (!s || s.sent || !canGoOn()) return;
+    if (s.step === 1 && s.what === 'surprise') s.step = 4;
+    else s.step = Math.min(4, s.step + 1);
+    say('');
+    render();
+    focusStep();
+  }
+
+  function back() {
+    const s = state;
+    if (!s || s.sent || s.step === 1) return;
+    s.step = s.step === 4 && s.what === 'surprise' ? 1 : s.step - 1;
+    say('');
+    render();
+    focusStep();
+  }
+
+  function answers() {
+    const s = state;
+    if (s.what === 'surprise') return { what: 'surprise' };
+    if (s.what === 'improve') return { what: 'improve', build: $('own').value, keep_skill: s.keep };
+    return { what: 'new', class_name: s.cls, ...(s.asc ? { ascendancy: s.asc } : {}),
+      ...(s.skill ? { skill: s.skill } : {}), mode: s.mode };
+  }
+
+  async function start() {
+    const s = state;
+    if (!s || s.sent || s.starting) return;
+    s.starting = true;
+    render();
+    say('Starting...');
+    let sent = null; // false once the message has gone to the app
+    try {
+      // the player's own choices, checked and kept by the server (a tool only this card can call); the AI
+      // gets the plan from start_wizard with its plan_id
+      const plan = await callTool('start_card_choose', answers(), 30000);
+      const call = plan && plan.wizard === 'plan' && plan.call && typeof plan.call.plan_id === 'string'
+        && /^w[0-9a-f]{12}$/.test(plan.call.plan_id) ? { plan_id: plan.call.plan_id } : null;
+      if (!call) throw new Error('the server gave no plan');
+      sent = false;
+      const result = await request('ui/message', { role: 'user', content: [{ type: 'text', text: messageFor(plan, call) }] }, 30000);
+      if (result && result.isError) throw new Error('the app did not accept the message');
+      if (state !== s) return;
+      s.sent = true;
+      say('Sent: the AI is starting your build.');
+    } catch (e) {
+      // the message may have reached the chat even if the app didn't answer in time
+      const late = sent === false && /did not answer/.test(e.message)
+        ? ' If your message is in the chat, the AI is already starting: press Start again only if it isn\'t.' : '';
+      if (state === s) say(`Could not start: ${e.message}${late ? `.${late}` : ''}`, true);
+    } finally {
+      s.starting = false;
+      if (state === s) render();
+    }
+  }
+
+  /** The message sent as the user: what they chose, and the call that gets the AI its plan. */
+  function messageFor(plan, call) {
+    const chosen = text(plan.chosen, 300) || 'my choices';
+    return `${MESSAGE}${chosen}.\n(Call start_wizard with ${JSON.stringify(call)} and follow its plan.)`;
+  }
+
+  async function openStartPage() {
+    const url = state && state.startUrl;
+    if (!url) return;
+    try {
+      const result = await request('ui/open-link', { url }, 30000);
+      if (result && result.isError) throw new Error('the app did not open it');
+      say('');
+    } catch (e) {
+      say(`Could not open the Start a build page: ${e.message}`, true);
+    }
+  }
+
+  $('start-page-btn').addEventListener('click', openStartPage);
+  $('next-btn').addEventListener('click', next);
+  $('back-btn').addEventListener('click', back);
+  $('start-btn').addEventListener('click', start);
+  $('own').addEventListener('input', () => { if (state) render(); });
+  $('skill').addEventListener('input', () => {
+    if (!state) return;
+    state.skill = text($('skill').value, 80);
+    if (state.skill) state.aiSkill = false;
+    render();
+  });
+  $('skill-ai').addEventListener('click', () => {
+    if (!state) return;
+    $('skill').value = '';
+    state.skill = '';
+    state.aiSkill = true;
+    render();
+  });
+
+  // ---------------------------------------------------------------- size reporting and start-up
+
+  let lastSize = '';
+  function reportSize() {
+    if (!initialized) return;
+    const width = Math.ceil(window.innerWidth);
+    const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    const key = `${width}x${height}`;
+    if (key === lastSize) return;
+    lastSize = key;
+    notify('ui/notifications/size-changed', { width, height });
+  }
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => requestAnimationFrame(reportSize));
+    ro.observe(document.documentElement);
+    ro.observe(document.body);
+  }
+
+  request('ui/initialize', {
+    appInfo: { name: 'exalt-engine-start-card', version: '1' },
+    appCapabilities: { availableDisplayModes: ['inline'] },
+    protocolVersion: PROTOCOL_VERSION,
+  }).then((result) => {
+    applyContext(result && result.hostContext);
+    initialized = true;
+    notify('ui/notifications/initialized', {});
+    reportSize();
+  }).catch(() => showStatus('This card needs an AI app that supports MCP Apps.'));
+})();
+</script>
+</body>
+</html>

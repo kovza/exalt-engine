@@ -1,0 +1,88 @@
+/* Public site only (GitHub Pages): the About and How to set up pages. Loaded after viewer.css, which
+   has the header, fonts and colours they share with the viewer. */
+
+/* same left edge as the header; text no wider than reads comfortably */
+.site-page > .panel {
+  max-width: 820px;
+}
+
+.prose h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.6rem;
+}
+
+.prose h3 {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.4rem;
+  color: var(--muted);
+}
+
+/* the How to set up page's one heading per AI app: easy to find while scrolling */
+.prose h3.app-heading {
+  font-size: 1.05rem;
+  color: var(--on-surface);
+  margin-top: 1.2rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote {
+  margin: 0.6rem 0 0;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3rem;
+}
+
+.prose li + li {
+  margin-top: 0.35rem;
+}
+
+.prose code {
+  font: 0.9em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  white-space: nowrap; /* never split a command at its hyphens */
+}
+
+.prose pre {
+  margin: 0.4rem 0 0;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.prose pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  white-space: pre;
+  user-select: all;
+}
+
+.prose blockquote {
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--panel-2);
+  border-radius: 0 8px 8px 0;
+}
+
+.site-page a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.prose .note {
+  padding: 8px 12px;
+  border: 1px solid rgba(231, 195, 90, 0.45);
+  border-radius: 8px;
+  background: rgba(231, 195, 90, 0.08);
+}

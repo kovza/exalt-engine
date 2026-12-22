@@ -1,0 +1,31 @@
+name: Feature request
+description: Something Exalt Engine could do, or do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Features we mean to build carry the
+        [`planned` label](https://github.com/kovza/exalt-engine/issues?q=is%3Aissue+label%3Aplanned),
+        so yours may already be there.
+  - type: textarea
+    id: want
+    attributes:
+      label: What you'd like
+      description: What Exalt Engine should do, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: How it would help your builds
+      description: What you're trying to do now, and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Examples, a build that shows it, or another tool that does it well.
+    validations:
+      required: false

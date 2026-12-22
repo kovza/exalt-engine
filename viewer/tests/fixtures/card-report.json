@@ -1,0 +1,250 @@
+{
+  "run_id": "run-20261221t042149z-1f2781",
+  "phase": "tuning",
+  "goal": {
+    "goal": "boss_dps",
+    "label": "Maximum boss damage",
+    "measures": "Path of Building's combined DPS of the main skill against a Pinnacle boss (level 82, 50% elemental resistance). Conditions such as charges, buffs or enemy ailments count only when the build switches them on; ones with no source in the build are flagged. Defenses are always reported, but not optimized.",
+    "unit": "DPS"
+  },
+  "request": {
+    "class": "Sorceress",
+    "ascendancy": "Stormweaver",
+    "skill": "Spark",
+    "notes": "",
+    "skill_role": "boss",
+    "mode": "open"
+  },
+  "calls_used": 5,
+  "rounds_left": 5,
+  "note": "The run isn't finished; this is the best so far.",
+  "result": {
+    "concept_id": "c1",
+    "concept": "Storm Spark",
+    "idea": "an idea",
+    "skills": {
+      "boss": "Spark",
+      "clear": null
+    },
+    "round": 1,
+    "score": 42000.0,
+    "stats": {
+      "combined_dps": 42000.0,
+      "life": 2100.0,
+      "energy_shield": 0,
+      "effective_hp": 9000.0,
+      "fire_res": 75,
+      "cold_res": 40,
+      "lightning_res": 75,
+      "chaos_res": -20
+    },
+    "build": {
+      "name": "Storm Spark",
+      "class": "Sorceress",
+      "ascendancy": "Stormweaver",
+      "main_skill": {
+        "name": "Spark",
+        "supports": [
+          "Lightning Penetration"
+        ]
+      },
+      "other_skills": [
+        {
+          "gems": [
+            "Frost Bomb"
+          ]
+        }
+      ],
+      "why": "42000"
+    },
+    "conditions_flagged": [],
+    "conditions_enabled": [],
+    "warnings": [],
+    "build_id": "be0fa0baf8bcb",
+    "open_from": "the build card's Open in viewer button",
+    "tuned": true,
+    "mode": "open",
+    "meta": {
+      "label": "unknown",
+      "reason": "no meta snapshot"
+    },
+    "vs_meta": null,
+    "vs_meta_note": "no benchmark of meta builds yet (see 'Test set' in docs/META.md)"
+  },
+  "runners_up": [
+    {
+      "concept_id": "c2",
+      "concept": "Spark Totems",
+      "status": "kept",
+      "score": 30000.0,
+      "vs_best": "71%",
+      "stats": {
+        "combined_dps": 30000.0,
+        "life": 2100.0,
+        "energy_shield": 0,
+        "effective_hp": 9000.0,
+        "fire_res": 75,
+        "cold_res": 40,
+        "lightning_res": 75,
+        "chaos_res": -20
+      }
+    }
+  ],
+  "alternatives": [
+    {
+      "concept_id": "c4",
+      "concept": "Arc for bosses",
+      "skills": {
+        "boss": "Arc",
+        "clear": "Spark"
+      },
+      "score": 60000.0,
+      "vs_result": "1.42x",
+      "offered": true,
+      "offer": "Spark for clearing with Arc for bosses: 1.42x the boss damage of the best Spark build",
+      "build_id": "bf87becb50caa",
+      "open_from": "the build card's Open in viewer button"
+    }
+  ],
+  "offer_note": "Show each offered alternative to the user as an option next to the result (the result stays the build that scores the requested skill).",
+  "concepts": [
+    {
+      "concept_id": "c1",
+      "name": "Storm Spark",
+      "status": "kept",
+      "reason": "kept for tuning",
+      "skills": {
+        "boss": "Spark",
+        "clear": null
+      },
+      "first_pass": 41000.0,
+      "best_so_far": 42000.0,
+      "rounds_used": 1,
+      "rounds": [
+        {
+          "round": 0,
+          "score": 41000.0,
+          "verdict": "kept for tuning"
+        },
+        {
+          "round": 1,
+          "score": 42000.0,
+          "verdict": "keep going: gain under 5% (+2.4% vs best so far 41,000). It leads the run, so it gets one more try: change direction (other supports, another way to scale, other ascendancy nodes or passives), not a small tweak of this round"
+        }
+      ],
+      "outcome": "answer",
+      "outcome_text": "leading so far",
+      "picked_because": "highest Boss DPS",
+      "build_id": "be0fa0baf8bcb"
+    },
+    {
+      "concept_id": "c2",
+      "name": "Spark Totems",
+      "status": "kept",
+      "reason": "kept for tuning",
+      "skills": {
+        "boss": "Spark",
+        "clear": null
+      },
+      "first_pass": 30000.0,
+      "best_so_far": 30000.0,
+      "rounds_used": 0,
+      "rounds": [
+        {
+          "round": 0,
+          "score": 30000.0,
+          "verdict": "kept for tuning"
+        }
+      ],
+      "outcome": "kept",
+      "outcome_text": "kept for tuning",
+      "build_id": "b6f6acb3c556d"
+    },
+    {
+      "concept_id": "c3",
+      "name": "Frost Spark",
+      "status": "dropped",
+      "reason": "dropped: first pass 9,000 is under half of the best concept's 41,000 (22%)",
+      "skills": {
+        "boss": "Spark",
+        "clear": null
+      },
+      "first_pass": 9000.0,
+      "best_so_far": 9000.0,
+      "rounds_used": 0,
+      "rounds": [
+        {
+          "round": 0,
+          "score": 9000.0,
+          "verdict": "dropped: first pass 9,000 is under half of the best concept's 41,000 (22%)"
+        }
+      ],
+      "outcome": "too_weak",
+      "outcome_text": "too weak (22% of the best)"
+    },
+    {
+      "concept_id": "c4",
+      "name": "Arc for bosses",
+      "status": "alternative",
+      "reason": "alternative: scored once, offered in the report if it clearly beats the answer",
+      "skills": {
+        "boss": "Arc",
+        "clear": "Spark"
+      },
+      "alternative": true,
+      "first_pass": 60000.0,
+      "best_so_far": 60000.0,
+      "rounds_used": 0,
+      "rounds": [
+        {
+          "round": 0,
+          "score": 60000.0,
+          "verdict": "alternative: scored once, offered in the report if it clearly beats the answer"
+        }
+      ],
+      "outcome": "alternative",
+      "outcome_text": "alternative",
+      "build_id": "bf87becb50caa"
+    }
+  ],
+  "survivable": {
+    "from_concept": "c1",
+    "from_round": 1,
+    "constraints": {
+      "cap_elemental_res": true,
+      "min_life": 3000,
+      "min_es": null
+    },
+    "constraints_met": true,
+    "constraint_report": {
+      "life": {
+        "value": 3000,
+        "target": 3000,
+        "met": true
+      }
+    },
+    "score": 33600.0,
+    "stats": {
+      "combined_dps": 33600.0,
+      "life": 3000.0,
+      "energy_shield": 0,
+      "effective_hp": 9000.0,
+      "fire_res": 75,
+      "cold_res": 75,
+      "lightning_res": 75,
+      "chaos_res": -20
+    },
+    "trade": {
+      "dps_change_pct": -20.0,
+      "life_change": 900,
+      "energy_shield_change": 0,
+      "effective_hp_change": 0,
+      "fire_res": "75% -> 75%",
+      "cold_res": "40% -> 75%",
+      "lightning_res": "75% -> 75%",
+      "chaos_res": "-20% -> -20%",
+      "summary": "-20% DPS, +900 life"
+    },
+    "chaos_res": -20
+  }
+}

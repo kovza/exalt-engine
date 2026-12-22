@@ -1,0 +1,128 @@
+"""Can this build be played as built? Plain-words problems from Path of Building's own numbers.
+
+A build that breaks a rule of the game (too many passive points, a skill without its weapon, a
+skill it can't pay for, unmet attribute or level requirements) gets no damage number: its DPS
+would describe a character nobody can make. The server checks twice:
+
+- before optimizing (`STRUCTURAL` problems): things the optimizer can't change, like the passive
+  tree, the weapon, gem levels. The build is refused with the exact fix, and nothing is scored;
+- after optimizing (every problem): the optimizer avoids unplayable gear where it can, and a
+  build still unplayable after that is recorded as not playable, with no DPS.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+MAX_ASCENDANCY_POINTS = 8
+
+# Problems the optimizer can't fix (it changes rares and supports, never passives, weapons or gem levels).
+STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level"})
+
+# PoB's disable reasons that are about the equipped weapons (CalcActiveSkill.lua); others are shown as they are.
+_WEAPON_REASONS = frozenset({"Main Hand weapon is not usable with this skill", "Off Hand weapon is not usable with this skill",
+                             "No usable weapon equipped", "Weapon Types Need to be Different", "This skill requires a Shield"})
+
+_ATTRIBUTE = {"Str": "strength", "Dex": "dexterity", "Int": "intelligence"}
+_POOL = {"mana": "mana", "life": "life", "es": "energy shield", "rage": "rage"}
+
+# Stats that describe damage: a build that isn't playable reports none of them.
+DAMAGE_STATS = ("combined_dps", "hit_dps", "dot_dps", "average_hit", "uses_per_second", "crit_chance_pct",
+                "crit_multiplier", "hit_chance_pct")
+
+
+def _n(v: Any) -> int | None:
+    return round(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill: str | None = None) -> list[dict[str, str]]:
+    """Every reason the build can't be played as built, each {"kind", "text"}; [] when it can.
+
+    `summary` is the server's summary of a scored build (level, passive point counts, stats) and
+    `readout` the driver's playability readout for it."""
+    out: list[dict[str, str]] = []
+    skill = main_skill or summary.get("main_skill") or "the main skill"
+    level = summary.get("level")
+    used, available = _n(summary.get("passive_points_used")), _n(summary.get("passive_points_available"))
+    if used is not None and available is not None and used > available:
+        out.append({"kind": "passive_points", "text": (
+            f"the passive tree uses {used} points (counting the paths to the chosen nodes), but a level {level} "
+            f"character has {available}: remove {used - available}")})
+    sets, set_max = summary.get("weapon_set_points_used"), _n(summary.get("weapon_set_points_available"))
+    for n, raw_used in enumerate(sets if isinstance(sets, list) else [], start=1):
+        used_in_set = _n(raw_used)
+        if set_max is not None and used_in_set is not None and used_in_set > set_max:
+            out.append({"kind": "weapon_set_points", "text": (
+                f"weapon set {n} uses {used_in_set} weapon-set passive points, but a character has {set_max}: "
+                f"remove {used_in_set - set_max}")})
+    asc = _n(summary.get("ascendancy_points_used"))
+    if asc is not None and asc > MAX_ASCENDANCY_POINTS:
+        out.append({"kind": "ascendancy_points", "text": (
+            f"it uses {asc} ascendancy points (at most {MAX_ASCENDANCY_POINTS}): remove {asc - MAX_ASCENDANCY_POINTS}")})
+    p = readout or {}
+    reason = p.get("mainSkillDisabled")
+    if reason in _WEAPON_REASONS:
+        off = reason.startswith(("Off Hand", "This skill requires a Shield"))
+        held = p.get("offHand" if off else "mainHand")
+        held = "nothing" if not held or held == "None" else f"a {held}"
+        weapons = [w for w in p.get("mainSkillWeapons") or [] if w and w != "None"]
+        if reason == "This skill requires a Shield":
+            need = "needs a shield"
+        elif reason == "Weapon Types Need to be Different":
+            need = "needs two different weapon types"
+        else:
+            need = f"needs {' or '.join(weapons)}" if weapons else "can't be used with these weapons"
+        out.append({"kind": "weapon", "text": (
+            f"{skill} {need}, and the {'off hand' if off else 'main hand'} holds {held} (Path of Building: {reason})")})
+    elif reason:
+        out.append({"kind": "disabled", "text": f"Path of Building disables {skill}: {reason}"})
+    for short in p.get("costShort") or []:
+        cost, have = _n(short.get("cost")), _n(short.get("available"))
+        pool = _POOL.get(short.get("pool"), str(short.get("pool")))
+        if cost is None:
+            continue
+        gap = f": add {cost - have} {pool} or lower the cost" if have is not None and cost > have else ""
+        free = f"only {have} {pool} is free to pay it" if have is not None else f"there isn't enough {pool} to pay it"
+        out.append({"kind": "cost", "text": f"{skill} costs {cost} {pool} per use, but {free}{gap}"})
+    spirit = _n(p.get("spiritUnreserved"))
+    if spirit is not None and spirit < 0:
+        out.append({"kind": "spirit", "text": (
+            f"its persistent skills reserve {-spirit} more spirit than the build has: drop one or add spirit")})
+    mana = _n(p.get("manaUnreserved"))
+    if mana is not None and mana < 0:
+        out.append({"kind": "reservation", "text": f"it reserves {-mana} more mana than the build has"})
+    life = _n(p.get("lifeUnreserved"))
+    if life is not None and life <= 0 and _n((summary.get("stats") or {}).get("life")) not in (None, 1):
+        out.append({"kind": "reservation", "text": "it reserves all of its life"})  # life 1 = Chaos Inoculation
+    for r in p.get("requirements") or []:
+        need, have = _n(r.get("need")), _n(r.get("have"))
+        attr = _ATTRIBUTE.get(r.get("attribute"), str(r.get("attribute")))
+        if need is None or have is None:
+            continue
+        src = f"{r['source']} needs" if r.get("source") else "its gear and gems need"
+        out.append({"kind": "attributes", "text": f"{src} {need} {attr}, but the build has {have}: add {need - have}"})
+    for r in p.get("levelRequirements") or []:
+        if r.get("kind") == "gem":
+            fix = (f"use gem level {r['maxGemLevel']} or raise the character level" if r.get("maxGemLevel")
+                   else "raise the character level")
+            out.append({"kind": "gem_level", "text": (
+                f"{r.get('name')} at gem level {r.get('gemLevel')} needs character level {r.get('level')}, "
+                f"but the build is level {level}: {fix}")})
+        else:
+            where = f" ({r['slot']})" if r.get("slot") else ""
+            out.append({"kind": "item_level", "text": (
+                f"{r.get('name')}{where} needs character level {r.get('level')}, but the build is level {level}")})
+    return out
+
+
+def structural(found: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [p for p in found if p["kind"] in STRUCTURAL]
+
+
+def sentence(found: list[dict[str, str]]) -> str:
+    """One line for a tool error or a verdict."""
+    return "not playable as built: " + "; ".join(p["text"] for p in found)
+
+
+def without_damage(stats: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in stats.items() if k not in DAMAGE_STATS}

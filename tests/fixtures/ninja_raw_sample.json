@@ -1,0 +1,283 @@
+{
+ "note": "MADE-UP SAMPLE for tests: invented rows, accounts and prices, not real poe.ninja data.",
+ "league": "Sample Challenge League",
+ "game_patch": "1.0.2",
+ "taken_at": "2026-12-14T06:00:00Z",
+ "characters": [
+  {
+   "level": 99,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Adonia's Ego"
+   ],
+   "account": "topsparky#0001",
+   "name": "TopSparky",
+   "pob_code": "eNplUdtOwkAQfaZfsdl3LeAlYrYliEhMFEmLvpqhHWDDtlt3t0X8eqdtqhhfdnZuZ86ZEePPTLEKjZU6D_jgvM8Z5olOZb4N-Ovq4eyGj0NPLMHtXjZ3pVR1Zhh6PdE4DGyCeTpVYO0CMgx47LTJDgiEyVmyAwOJQ_OEFapJ6fSzTqloA8oipU_atEnQoLWcqbo24KMRZxnIPNbJHt3c6LIggpw5MFt0bx3l_jvFKomHFnkVzWac6PXEUsERTezAMUtPwKc6W8sc0_tlTB2gSiofDC8ur665XwvyG0X1L95LpSwj5rLCxonR1cND0XlMpicB2hmsFVLImRJb3pPf7rZyjhnLSWxcYEKCCzD7H7FD2vtHCUq6Y-v8BfRD4TdInSUG3dfWjB8dZjZsTMcsAkNotyyaRDNvpYtm4JHN4Qu9GIpiJw2yiK4p_LotbE2DttAOCc1vrSf8f-f_Bupyum4="
+  },
+  {
+   "level": 97,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Adonia's Ego",
+    "Astramentis"
+   ],
+   "account": "sparkfan#1234",
+   "name": "SparkyBoi",
+   "pob_code": "eNpdU01v2zAMPbe_QlAPu3R17Hw0GZwUSdZ1BdouqLNdB1qmEyGy5Ely2vz7UXaTtQMMWRTJp0fyKb15rRTbo3XS6CmPr3qcoRamkHoz5T_X3z6P-c3sPF2B3_4oF41UwZPMzs_S1mDgBOpiqcC5J6hwyjNvbPWCQJiciS1YEB7tA-5RzRtvHk1BQSUoh-R-l2asQIvOcaZC7JRPrjmrQOrMiB36O2uamghy5sFu0P86Uu79prO9xJcOef18e8uJ3lm6UnBAm3nwzNEy5UtT5VJj8XWVUQaohsLjpD8YjngUCoraisIu20mlHCPmco-tkaEPl8_So8Vk8e6Aega5QjrytsGO9_xfdhd5hxXTVGxWo6CCa7C7U7EJ9f1PA0r6Q2d8BIxmadQiHf_E4Lh1gfF9VRvrGb6G3wpsgHlrMvXYz4UwjfbfwW2pseV4VPTG8Xg8ENfFaDiBpESAnhgOoejFQ-jn5aCM8y51eRxhl5yIZJQPRvloXJYiLJNJPhj2RVz0e4O4H74kwWuqQLaUHqTeTfnW-9p9iaLa5PmV1BHkokN_QNiEOWRQ1QoZXaYU6g2yztEFPSOoaspXS84ah3eo0YLH4t5jtcZXf-oR9aEtnWVb8zIv9qAFro1R7tQLqGtS68ks0HmpwbdCmitFQ-oaicWiKUvXjosuDqCPWOWdnByfLZqiOFwM-kncasul0Yc8Gk2bExitLeJRSe3gW9HQjnnpFb4J4bAwkrQQag6I1r89jnsiS-9Ak7apivgyuey3YgioAf3JeHSzE8Qn9wEELcsPzAVvCfoiiD2NupTzQPG_N_0XLgRX6Q=="
+  },
+  {
+   "level": 95,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Adonia's Ego"
+   ]
+  },
+  {
+   "level": 94,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": []
+  },
+  {
+   "level": 93,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Adonia's Ego"
+   ]
+  },
+  {
+   "level": 92,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": []
+  },
+  {
+   "level": 91,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Adonia's Ego"
+   ]
+  },
+  {
+   "level": 90,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": []
+  },
+  {
+   "level": 90,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": []
+  },
+  {
+   "level": 89,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Mageblood"
+   ]
+  },
+  {
+   "level": 88,
+   "ascendancy": "Stormweaver",
+   "main_skill": "Spark",
+   "uniques": [
+    "Mageblood"
+   ]
+  },
+  {
+   "level": 98,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Death's Harp"
+   ]
+  },
+  {
+   "level": 96,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Death's Harp"
+   ],
+   "pob_code": "eNplUU1TwjAQPcOvyOSuBVRGZtoyCMgFkaHo1VnapWRIE0zSIv_eTTsVHS_ZvLcfeW8Tjr8KySo0VmgV8f5tjzNUqc6EyiP-tn2-eeTjuBuuwR1e90-lkD4ziLudsAYMbIoqm0qwdgUFRnyGkOEFOUsPYCB1aJZYoZyUTr_ojAr2IK1PX1s2oHI0nElfGPHRkLMChEp0ekS3MLo8kTLOHJgc3XurtfdBXCXw3IzdbuZzTro64VrCBU3iwDFLR8SnutgJhdlsnVAHyJLK-4O7-4chD7yToLbib8lRSGkZyRYV1iBB5x-PwxYxkf0iaFmwk0iUMyU2uifX7qZygQVT5DQ5YRrxpcgPTtEW2cQYff6xPaDVf5Yghbs04O_oIA6DemYbSUt7tV77Sju0xDSxGwb__uwbkjuhhA=="
+  },
+  {
+   "level": 94,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Death's Harp"
+   ]
+  },
+  {
+   "level": 93,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Widowhail"
+   ]
+  },
+  {
+   "level": 92,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Widowhail"
+   ]
+  },
+  {
+   "level": 91,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Widowhail"
+   ]
+  },
+  {
+   "level": 90,
+   "ascendancy": "Deadeye",
+   "main_skill": "Lightning Arrow",
+   "uniques": [
+    "Widowhail"
+   ]
+  },
+  {
+   "level": 95,
+   "ascendancy": "deadeye",
+   "main_skill": "lightning  arrow",
+   "uniques": [
+    "death's harp"
+   ]
+  },
+  {
+   "level": 96,
+   "ascendancy": "Invoker",
+   "main_skill": "Ice Strike",
+   "uniques": [
+    "Atziri's Acuity"
+   ]
+  },
+  {
+   "level": 94,
+   "ascendancy": "Invoker",
+   "main_skill": "Ice Strike",
+   "uniques": []
+  },
+  {
+   "level": 92,
+   "ascendancy": "Invoker",
+   "main_skill": "Ice Strike",
+   "uniques": []
+  },
+  {
+   "level": 91,
+   "ascendancy": "Invoker",
+   "main_skill": "Ice Strike",
+   "uniques": []
+  },
+  {
+   "level": 90,
+   "ascendancy": "Invoker",
+   "main_skill": "Ice Strike",
+   "uniques": []
+  },
+  {
+   "level": 93,
+   "ascendancy": "Chronomancer",
+   "main_skill": "Comet",
+   "uniques": [
+    "Choir of the Storm"
+   ]
+  },
+  {
+   "level": 91,
+   "ascendancy": "Chronomancer",
+   "main_skill": "Comet",
+   "uniques": [
+    "Choir of the Storm"
+   ]
+  },
+  {
+   "level": 90,
+   "ascendancy": "Chronomancer",
+   "main_skill": "Comet",
+   "uniques": [
+    "Choir of the Storm"
+   ]
+  },
+  {
+   "level": 92,
+   "ascendancy": "Titan",
+   "main_skill": "Boneshatter",
+   "uniques": [
+    "Thunderfist",
+    "Thunderfist"
+   ]
+  },
+  {
+   "level": 91,
+   "ascendancy": "Amazon",
+   "main_skill": "Rake",
+   "uniques": []
+  },
+  {
+   "level": 90,
+   "ascendancy": "",
+   "main_skill": "Spark",
+   "uniques": []
+  },
+  {
+   "level": 94,
+   "ascendancy": "Infernalist",
+   "main_skill": "Ember Fusillade",
+   "uniques": [
+    "Corona of the Red Sun"
+   ],
+   "pob_code": "not a pob code"
+  }
+ ],
+ "unique_prices": [
+  {
+   "name": "Adonia's Ego",
+   "low": 3,
+   "high": 6,
+   "listings": 41,
+   "currency": "exalted"
+  },
+  {
+   "name": "Death's Harp",
+   "low": 40,
+   "high": 70,
+   "listings": 63,
+   "currency": "exalted"
+  },
+  {
+   "name": "Astramentis",
+   "low": 180,
+   "high": 320,
+   "listings": 8,
+   "currency": "exalted"
+  },
+  {
+   "name": "Thunderfist",
+   "low": 0.2,
+   "high": 0.6,
+   "listings": 71,
+   "currency": "exalted"
+  },
+  {
+   "name": "Atziri's Acuity",
+   "low": 1,
+   "high": 2,
+   "listings": 30,
+   "currency": "divine"
+  }
+ ]
+}

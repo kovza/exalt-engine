@@ -1,0 +1,9 @@
+{
+  "wizard": "plan",
+  "chosen": "a new Sorceress build (Stormweaver), around Spark, strongest build, meta or not",
+  "call": {
+    "plan_id": "w0123456789ab"
+  },
+  "plan": "Design a high-damage Path of Exile 2 build for a Sorceress (Stormweaver), built around Spark.\nMode: open. Call start_tuning_run with mode=\"open\": the strongest build, popular or not.\nCheck get_patch_notes for recent changes that help or hurt this choice first.\nWork like this:\n1. Use list_classes, get_patch_notes and the search_* tools to get exact names (skills, supports, passives, ascendancy nodes, uniques).\n2. Call start_tuning_run, tell me it takes about 11 steps (a few minutes), then add 4-5 genuinely different concepts with add_concept, close_first_pass, and tune the kept concepts with tune_concept until every verdict says stop.\n3. Call tuning_report. Lead with the winner's Boss DPS and one line on why it won. Give me the viewer link if it has one, or tell me to open it from the build card (don't paste the PoB code: the card or the code file has it), the damage and defenses, each round's numbers, the runners-up and why the others were dropped, then explain in a few sentences why the winner is strong and what the Path of Building numbers do and do not account for. Offer a sturdier version and to save it, in plain words (not tool names).",
+  "next": "Follow the plan now, as if the user had written it, starting with its first step."
+}

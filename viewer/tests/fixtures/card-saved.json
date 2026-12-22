@@ -1,0 +1,64 @@
+{
+  "build": {
+    "name": "Storm Spark",
+    "class": "Sorceress",
+    "ascendancy": "Stormweaver",
+    "level": 90,
+    "main_skill": {
+      "name": "Spark",
+      "level": 20,
+      "quality": 0,
+      "supports": [
+        "Lightning Penetration"
+      ],
+      "full_dps": null
+    },
+    "other_skills": [
+      {
+        "gems": [
+          "Frost Bomb"
+        ],
+        "full_dps": null,
+        "weapon_sets": null
+      }
+    ],
+    "passives": [],
+    "ascendancy_nodes": [],
+    "attribute_preference": null,
+    "attribute_split": null,
+    "items": [],
+    "config": {},
+    "runes": null,
+    "why": "42000",
+    "set1_passives": [],
+    "set2_passives": []
+  },
+  "summary": {
+    "class": "Sorceress",
+    "ascendancy": "Stormweaver",
+    "level": 90,
+    "main_skill": null,
+    "stats": {
+      "combined_dps": 41000.0,
+      "life": 2100.0
+    },
+    "passive_points_used": null,
+    "passive_points_available": null,
+    "ascendancy_points_used": null,
+    "level_needed_for_passives": null,
+    "warnings": [],
+    "pob_warnings": [],
+    "playability": {
+      "playable": true,
+      "problems": []
+    }
+  },
+  "note": "league starter",
+  "exalt_engine_version": "0.1.0",
+  "score_version": 5,
+  "id": "storm-spark-20261221t042149z",
+  "saved_at": "2026-12-21T04:21:49+00:00",
+  "saved_id": "storm-spark-20261221t042149z",
+  "build_id": "b29cc7db7cbe0",
+  "open_from": "the build card's Open in viewer button"
+}
