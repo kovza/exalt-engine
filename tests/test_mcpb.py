@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -12,11 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import build_mcpb as bm  # noqa: E402
 import make_desktop_extension as mde  # noqa: E402
-
-try:
-    import tomllib
-except ImportError:  # Python 3.10
-    tomllib = None
 
 
 def _read(path):
@@ -61,7 +57,6 @@ def test_versions_match_the_package(built):
     assert m["compatibility"]["runtimes"]["python"] == requires
 
 
-@pytest.mark.skipif(tomllib is None, reason="tomllib needs Python 3.11")
 def test_the_bundled_pyproject_has_no_dependencies(built):
     project = tomllib.loads(built["pyproject.toml"].decode())["project"]
     assert project["dependencies"] == []

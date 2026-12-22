@@ -7,13 +7,14 @@ readme = "README.md"
 # (MIT; its runtime/lua/base64.lua is LGPL-2.0) and LuaJIT (MIT). See NOTICE.md.
 license = "MIT AND LGPL-2.0-only"
 license-files = ["LICENSE", "NOTICE.md"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",
     "pydantic>=2",
     "httpx>=0.27",
-    # class and ascendancy portraits: cuts and shrinks Path of Building's art on the user's computer
-    "pillow>=10.1",
+    # class and ascendancy portraits: cuts and shrinks Path of Building's art on the user's computer.
+    # 13.0.0 fixes the known vulnerabilities in older Pillow, and needs Python 3.11.
+    "pillow>=13",
     # cryptography 49.0.0-51.0.1 ship Intel-Mac wheels with OpenSSL left unlinked
     # (ImportError: symbol not found '_BIO_ADDR_free'). The MCP SDK imports it.
     # Drop this cap once a fixed release is out.
