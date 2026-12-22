@@ -39,6 +39,8 @@ def test_manifest_fields():
     assert name == "exalt-engine"
     assert re.fullmatch(r"[a-z0-9-]{1,64}", name) and not name.startswith(("claude-", "anthropic-"))
     assert m["version"] == __version__
+    # the name apps show; without it, Claude Desktop made "Exalt engine" from the name
+    assert m["displayName"] == "Exalt Engine"
     assert 120 <= len(m["description"]) <= 160 and "Path of Exile 2" in m["description"]
     assert m["license"] == "MIT" and m["icon"] == "./logo.png"
     for key in ("homepage", "repository", "documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl"):
@@ -87,7 +89,7 @@ def test_codex_manifest_is_the_same_plugin_with_our_logo():
                                  "websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL", "logo",
                                  "composerIcon"])
     assert ui["developerName"] == claude["author"]["name"]
-    assert ui["displayName"] == "Exalt Engine" and len(ui["shortDescription"]) <= 30
+    assert ui["displayName"] == claude["displayName"] and len(ui["shortDescription"]) <= 30
     assert ui["longDescription"] == claude["description"] and ui["category"] in OPENAI_CATEGORIES
     assert ui["websiteURL"] == claude["homepage"] and ui["supportURL"] == claude["supportUrl"]
     assert ui["privacyPolicyURL"] == claude["privacyPolicyUrl"]
@@ -117,6 +119,8 @@ def test_marketplace_lists_the_plugin():
     source = mk["plugins"][0]["source"]
     assert source == "./plugins/exalt-engine" and (ROOT / source).resolve() == PLUGIN.resolve()
     assert mk["plugins"][0]["description"] == load(MANIFEST)["description"]
+    # a marketplace entry's displayName wins over the plugin's own, so the two say the same
+    assert mk["plugins"][0]["displayName"] == load(MANIFEST)["displayName"]
 
 
 def test_readme():

@@ -28,21 +28,24 @@ The plugin goes in its own folder, so installing it copies only these files, not
 ```
 .claude-plugin/marketplace.json        our own marketplace (lists the one plugin)
 plugins/exalt-engine/
-  .claude-plugin/plugin.json           name, version, description, links, icon
+  .claude-plugin/plugin.json           name, display name, version, description, links, icon
   .codex-plugin/plugin.json            the same, plus the logo and listing Codex and ChatGPT show
   .mcp.json                            how to start Exalt Engine
   README.md                            "install uv first", the install line, what it is (40+ words)
   logo.png                             the 512×512 logo (see LISTINGS.md)
 ```
 
-- **`plugin.json`:** `name` `exalt-engine` (the only required field), `version` (the same as the
+- **`plugin.json`:** `name` `exalt-engine` (the only required field), `displayName` `Exalt Engine`
+  (the name apps show; the marketplace entry sets it too, because the entry's value is the one shown
+  when both are set; without it Claude Desktop showed "Exalt engine"), `version` (the same as the
   package's), `description` (the summary in [LISTINGS.md](LISTINGS.md)), `author`, `homepage`,
   `repository`, `license` `MIT` (or a `LICENSE` file in the folder; one of the two is required),
   `keywords`, `icon` `./logo.png`, and for the directory `documentationUrl`, `supportUrl`,
   `privacyPolicyUrl`, `termsOfServiceUrl` (all `https://`; the last two are the site's
   `privacy.html` and `terms.html`), and `network.hosts`: the hosts the server reaches (PyPI and
   files.pythonhosted.org, raw.githubusercontent.com, www.pathofexile.com). `logo.png` is a copy of
-  `website/img/logo-512.png`; a test keeps them the same.
+  `website/img/logo-512.png`; a test keeps them the same. Only Anthropic's directory reads `icon`:
+  installed from our own marketplace, Claude Desktop shows a plain icon.
 - **`.codex-plugin/plugin.json`:** Codex and the ChatGPT desktop app read this file first and ignore
   `.claude-plugin/plugin.json` when it's there. Claude Code doesn't read it, and its strict check
   rejects unknown fields, so the listing (`interface`) can't go in the Claude manifest. The file
@@ -56,7 +59,8 @@ plugins/exalt-engine/
 
   Its version moves with the others (the weekly update bumps it, and `release.yml` checks it).
 - **`marketplace.json`** at the repository's root: `name` (for example `exalt-engine`), `owner`, and
-  `plugins` with one entry: `{"name": "exalt-engine", "source": "./plugins/exalt-engine"}`. Names such as
+  `plugins` with one entry: `{"name": "exalt-engine", "displayName": "Exalt Engine", "source":
+  "./plugins/exalt-engine", "description": ...}` (the same description). Names such as
   `claude-plugins-official` are reserved; ours isn't.
 - **Name checks:** `exalt-engine` is lowercase with a dash, under 64 characters, doesn't start with
   `claude-` or `anthropic-`, and isn't a reserved word (`claude`, `mcp`, `plugin`...). A name that looks
