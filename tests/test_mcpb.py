@@ -150,3 +150,5 @@ def test_player_pages_link_the_release_file():
         assert bm.DOWNLOAD_URL in text, page
         text = " ".join(text.replace("&gt;", ">").replace("→", ">").split())
         assert "Settings > Desktop app > Extensions" in text and "Settings > Extensions" not in text, page
+    # the extension's own description, shown in Claude Desktop, says the same
+    assert "Settings > Desktop app > Extensions" in bm.LONG_DESCRIPTION and "Settings > Extensions" not in bm.LONG_DESCRIPTION
