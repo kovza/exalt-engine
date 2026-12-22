@@ -28,6 +28,7 @@
   --c-accent-fill: #c99a3c;
   --c-bar: #a87a26;
   --c-strip: rgba(138, 95, 18, 0.06);
+  --c-win-tint: rgba(201, 154, 60, 0.22);
   --c-inset: #e7e2d8;
   --radius: var(--border-radius-md, 8px);
   --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
@@ -47,6 +48,7 @@
   --c-accent: #e0b450;
   --c-accent-fill: #e0b450;
   --c-strip: rgba(224, 180, 80, 0.06);
+  --c-win-tint: rgba(224, 180, 80, 0.18);
   --c-inset: #121419;
 }
 * { box-sizing: border-box; }
@@ -108,9 +110,8 @@ h2 { font-size: 0.9rem; margin: 14px 0 6px; color: var(--c-muted); font-weight: 
 .bar-fill { height: 100%; background: var(--c-bar); }
 .bar-out .bar-fill { background: var(--c-muted); opacity: 0.5; }
 .bar-out .bar-name, .bar-out .bar-value { color: var(--c-muted); }
-.bar-answer .bar-name { font-weight: 700; color: var(--c-text); }
-.bar-answer .bar-fill { background: var(--c-accent-fill); }
-.bar-answer .bar-status { color: var(--c-accent); }
+.bar-answer .bar-name { color: var(--c-text); }
+.bar-winner .bar-fill { background: var(--c-accent-fill); }
 .bar-error .bar-track { visibility: hidden; }
 /* Concepts tried: its own panel, numbered rows; a row with a build of its own opens it (the whole row) */
 .concepts-panel { margin: 14px 0 0; padding: 4px 10px 10px; background: var(--c-panel); border: 1px solid var(--c-border);
@@ -121,13 +122,30 @@ h2 { font-size: 0.9rem; margin: 14px 0 6px; color: var(--c-muted); font-weight: 
 .bars .bar { counter-increment: concept; }
 .bars .bar-name::before { content: counter(concept) ". "; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .bar-openable { cursor: pointer; }
-.bar-openable:hover { background: var(--c-strip); }
-.bar-current { border-color: var(--c-accent); background: var(--c-strip); }
+/* Three looks that never meet: the winner a gold tint, a bold name and a gold Winner badge (and the bright bar);
+   the build shown a gold outline, "Selected" and a check mark; a row that opens a grey outline on hover or keyboard
+   focus, and a chevron. Bars are short, so names have room. (These say .bars: .bars .bar sets the border; :has()
+   has a rule of its own, so an app that can't read it still gets the hover.) */
+.bars .bar { grid-template-columns: minmax(0, 1fr) minmax(56px, 22%) 6.5em 1em; }
+.bars .bar::after { grid-column: 4; grid-row: 1; content: ""; text-align: center; font-weight: 700; }
+.bars .bar-openable::after { content: "\203A" / ""; color: var(--c-muted); }
+.bars .bar-current::after { content: "\2713" / ""; color: var(--c-accent); }
+.bar-badge { display: inline-block; margin: 1px 2px 1px 0; padding: 0 7px; border-radius: 999px; font-size: 0.72rem;
+  font-weight: 700; line-height: 1.55; background: var(--c-accent-fill); color: #1d1b18; }
+.bars .bar-winner { background: var(--c-win-tint); }
+.bar-winner .bar-name { font-weight: 700; color: var(--c-text); }
+/* (the winner's small text in the full text colour: readable on the tint) */
+.bar-winner .bar-status { font-weight: 400; color: var(--c-text); }
+.bar-winner .bar-value, .bars .bar-winner .bar-name::before { color: var(--c-text); }
+.bar-selected { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--c-accent); }
+.bar-winner .bar-selected { color: var(--c-text); }
+.bars .bar-current { border-color: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
+.bars .bar-openable:hover { border-color: var(--c-muted); }
+.bars .bar-openable:has(button.bar-open:focus-visible) { border-color: var(--c-muted); }
 button.bar-open { font: inherit; padding: 0; border: 0; background: none; color: inherit; text-align: left;
   border-radius: 0; }
-button.bar-open::after { content: " \203A"; color: var(--c-accent); font-weight: 700; }
-.bar-back button.bar-open::after { content: " \2039  back"; font-weight: 650; }
-.bar-openable:hover button.bar-open, button.bar-open:focus-visible { color: var(--c-accent); }
+button.bar-open:focus-visible { color: var(--c-accent); }
 /* back from a runner-up's view: a link at the top */
 button.back-link { display: inline-block; margin: 0 0 10px; padding: 2px 0; border: 0; background: none; color: var(--c-accent);
   font-weight: 650; }
@@ -932,18 +950,24 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     box.classList.toggle('hidden', !(state.current === 'glass' || onConceptView) || concepts.length < 2);
     if (concepts.length >= 2) {
       const top = Math.max(...concepts.map((c) => c.best_so_far), 1);
+      const marked = concepts.some((c) => c && c.outcome === 'answer');
       $('concepts').replaceChildren(...concepts.map((c) => {
-        const answer = c.concept_id === views.answerId; // the answer is never greyed, whatever its status
+        const answer = c.concept_id === views.answerId; // the report's own concept (the answer, unless asked)
+        // the run's answer, whichever build the card shows (a result without outcomes: the report's own)
+        const winner = marked ? c.outcome === 'answer' : answer;
         const failed = !(c.best_so_far > 0);
-        // an unverified number may be the longest bar: greyed, so it doesn't read as the winner
-        const out = !answer && (failed || ['dropped', 'collapsed'].includes(c.status) || c.outcome === 'unverified');
+        // an unverified number may be the longest bar: greyed, so it doesn't read as the winner. The answer and
+        // the report's own concept are never greyed, whatever their status
+        const out = !answer && !winner && (failed || ['dropped', 'collapsed'].includes(c.status)
+          || c.outcome === 'unverified');
         const shown = c.concept_id === shownId;
         // a concept with a working build of its own (not dropped) opens on its own; the answer's row goes back to
         // it from a concept; the build shown is highlighted and doesn't open again
         const opens = !answer && !views.notAnswer && validId(c.build_id) && !failed;
         const openable = !shown && (opens || (answer && onConceptView));
         const row = el('li', `bar${out ? ' bar-out' : ''}${answer ? ' bar-answer' : ''}${failed ? ' bar-error' : ''}`
-          + `${openable ? ' bar-openable' : ''}${shown ? ' bar-current' : ''}${openable && answer ? ' bar-back' : ''}`);
+          + `${openable ? ' bar-openable' : ''}${shown ? ' bar-current' : ''}${openable && answer ? ' bar-back' : ''}`
+          + `${winner ? ' bar-winner' : ''}`);
         if (shown) row.setAttribute('aria-current', 'true');
         const label = `${text(c.name, 80)}${c.baseline ? ' (original)' : ''}`;
         const name = el(openable ? 'button' : 'span', openable ? 'bar-name bar-open' : 'bar-name', label);
@@ -958,12 +982,28 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
             if (!e.target.closest('button, .bar-tags')) name.click();
           });
         }
-        const why = answer && c.picked_because ? `: ${text(c.picked_because, 80)}` : '';
-        const status = (text(c.outcome_text, 60)
-          || (answer ? 'the answer' : failed ? 'setup error' : out ? text(c.status, 20) : '')) + why;
+        // ("(shown)": the row says Selected)
+        const said = text(c.outcome_text, 60).replace(/\s*\(shown\)$/, '');
+        // the winner's badge says "the answer" (or "leading so far"): its line keeps the rest, and why it won
+        // unless that's only "highest Boss DPS", which the panel's title already says
+        const picked = text(c.picked_because, 80);
+        const status = winner
+          ? [said.replace(/^(the answer|leading so far)[,:]?\s*/i, ''), /^highest boss dps$/i.test(picked) ? '' : picked]
+            .filter(Boolean).join(': ')
+          : said || (failed ? 'setup error' : out ? text(c.status, 20) : '');
         const retried = num(c.earlier_failed_attempts) ? ` (after ${c.earlier_failed_attempts} failed setup`
           + `${c.earlier_failed_attempts > 1 ? 's' : ''})` : '';
-        if (status || retried) name.append(el('span', 'bar-status', `${status}${retried}`));
+        if (status || retried || winner || shown) {
+          const line = el('span', 'bar-status', `${status}${retried}`);
+          if (shown) line.append(...(status || retried || winner ? [' \u00b7 '] : []), el('span', 'bar-selected', 'Selected'));
+          // the badge starts the status line (on the name's line a long name would cut it off); Leading while
+          // the run is still going
+          if (winner) {
+            line.prepend(el('span', 'bar-badge', /^leading/i.test(said) ? 'Leading' : 'Winner'),
+              ...(status || retried ? [el('span', 'sr-only', ':'), ' '] : []));
+          }
+          name.append(line);
+        }
         const track = el('span', 'bar-track');
         if (!failed) {
           const fill = el('span', 'bar-fill');
