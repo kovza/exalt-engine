@@ -14,7 +14,7 @@
     .title { font-size: 19px; font-weight: 700; fill: #e5e9f0; }
     .sub { font-size: 13px; font-weight: 600; fill: #dfb366; }
     .body { font-size: 14.5px; fill: #9ca4b8; }
-    .quote { font-size: 15px; fill: #e5e9f0; }
+    .quote { font-size: 15px; font-style: italic; fill: #e5e9f0; }
     .gold { fill: #dfb366; }
     .card { fill: #1a1e29; stroke: #2d3343; stroke-width: 1.5; }
     .hero { fill: #222736; stroke: #dfb366; stroke-width: 2; }
@@ -32,9 +32,8 @@
   <circle cx="54" cy="57" r="5" fill="#c3c9d6"/>
   <path d="M45 71a9 8 0 0 1 18 0z" fill="#c3c9d6"/>
   <text class="title" x="80" y="69">You</text>
-  <path d="M40 104a10 10 0 0 1 10-10h150a10 10 0 0 1 10 10v44a10 10 0 0 1-10 10H62l-12 12v-12a10 10 0 0 1-10-10z" fill="#262c3b" stroke="#3a4256" stroke-width="1.5"/>
-  <text class="quote" x="54" y="122">Make me a strong</text>
-  <text class="quote" x="54" y="143">Spark build</text>
+  <text class="quote" x="40" y="106">“Make me a strong</text>
+  <text class="quote" x="40" y="126">Spark build”</text>
 
   <!-- 2. Your AI app -->
   <rect class="card" x="260" y="32" width="200" height="200" rx="12"/>
