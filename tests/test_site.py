@@ -172,7 +172,7 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
     # The ChatGPT desktop app and Codex (Jay, 22 December 2026): the ChatGPT app's own marketplace button first
     # (no terminal), then its Add MCP server form, then the codex command's marketplace. The README stops
     # there; the setup page adds codex mcp add and the settings file by hand. Both routes in the app passed
-    # on a Mac that day; uv comes first, since every way runs uvx
+    # on a Mac and on Windows that day; uv comes first, since every way runs uvx
     marketplace, form, cli = "Add a marketplace", "Add MCP server", "codex plugin marketplace add kovza/exalt-engine --ref release"
     for text in (readme, html):
         codex = text[text.index("The ChatGPT desktop app and Codex"):]
@@ -182,7 +182,7 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
         assert "STDIO" in codex and "uvx" in codex and "Arguments" in codex and "exalt-engine@latest" in codex
         assert "uvx exalt-engine@latest --version" in codex  # the form has no time limit: download first
         assert "60 seconds to start" in codex and "it takes no plugins" in codex and "10 seconds" not in codex
-        assert "not tested yet on Windows" in codex
+        assert "Tested in the ChatGPT app on Mac and Windows." in codex and "not tested" not in codex
         ways = codex.count("Or:")
         if text is readme:
             assert ways == 2 and "codex mcp add" not in codex and "setup.html#chatgpt-title" in codex

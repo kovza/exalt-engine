@@ -52,7 +52,7 @@ fully, open it again, and try one of the [prompts below](#example-prompts).
 
 [Install uv](#installing-uv) first, then pick one of these ways. ChatGPT and Codex share their
 settings, so one install covers both. Exalt Engine works in threads that run on your computer.
-Tested in the ChatGPT app on a Mac; not tested yet on Windows.
+Tested in the ChatGPT app on Mac and Windows.
 
 - **Main way:** the plugin, in the ChatGPT desktop app. Go to **Settings** > **Plugins** > **Add** >
   **Add a marketplace**. Enter `kovza/exalt-engine` as the source and `release` as the Git ref, leave
