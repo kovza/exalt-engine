@@ -93,8 +93,9 @@ passive with no option asked for has Path of Building's first one (choice_passiv
 matters. The optimizer doesn't try options itself.
 If the user wants help getting started, or asks for a build with nothing to go on (no class, skill, idea or build of
 their own: "make me a build", "I'm new"), call start_wizard with no answers: it asks what they want in four short
-steps (on a card in apps that show one, where only their choices count, else you ask its questions). When they've
-said what they want, don't use it: start the run. Never fill in an answer the user didn't give.
+steps (on a card in apps that show one, where only their choices count, else you ask its questions; if the user says
+the card isn't showing, ask its questions in the chat and pass no_card=true; to show the card again, call it again).
+When they've said what they want, don't use it: start the run. Never fill in an answer the user didn't give.
 Builds come back as a build_id, never as a PoB code: don't paste codes (thousands of characters, slow to write).
 Where a result has a viewer_url (a short link to the viewer on the user's computer) and a code_file, give the user
 the link as a markdown link (copied exactly) and mention the file. Call get_pob_code only when the user asks for the
@@ -3333,6 +3334,15 @@ _WIZARD_KEEP = {True: ("Keep my main skill", "Change what helps it, not the skil
                 False: ("Change anything", "The main skill may change too.")}
 _WIZARD_NO_DATA = "Needs poe.ninja data; without it, this runs as the strongest build, and the AI says so."
 _WIZARD_MESSAGE = "Start my build with the Exalt Engine wizard: "  # (the card's message starts so)
+_WIZARD_QUESTIONS = ("these questions one message at a time, in plain words, each with its options: start with the "
+                     "first, then ask only the steps its answer needs (a step marked 'for' is only for that answer; "
+                     "Surprise me goes straight to the last step). With the first question, say once that they can "
+                     "also answer everything in one line (for example \"New build, Monk, you pick the ascendancy and "
+                     "skill, strongest\"). When a reply answers several questions, don't ask those again: ask only "
+                     "what's still missing.")
+_WIZARD_NO_FILL = "Never fill in an answer the user didn't give."
+_WIZARD_ASK = ("Ask " + _WIZARD_QUESTIONS + " Then call start_wizard with the answers and follow the plan it returns. "
+               + _WIZARD_NO_FILL)
 
 
 def _wizard_steps(avail: metagame.Availability) -> list[dict[str, Any]]:
@@ -3520,7 +3530,7 @@ def _keep_wizard_plan(out: dict[str, Any]) -> dict[str, Any]:
 async def start_wizard(
     ctx: Context,
     plan_id: Annotated[str | None, Field(max_length=20, description="The plan the user chose on the card, as their message names it.")] = None,
-    what: Annotated[Literal["new", "improve", "surprise"] | None, Field(description="Only in apps without the card, with the user's own answers. Leave empty to get the steps. new: a new build; improve: the user's own build; surprise: the AI picks everything.")] = None,
+    what: Annotated[Literal["new", "improve", "surprise"] | None, Field(description="Only with the user's own answers: in apps without the card, or with no_card=true when the card isn't showing. Leave empty to get the steps. new: a new build; improve: the user's own build; surprise: the AI picks everything.")] = None,
     class_name: Annotated[str | None, Field(max_length=40, description="new: the class.")] = None,
     ascendancy: Annotated[str | None, Field(max_length=40, description="new: the ascendancy, or empty to let the AI choose.")] = None,
     skill: Annotated[str | None, Field(max_length=80, description="new: the main skill, or empty to let the AI choose.")] = None,
@@ -3529,13 +3539,13 @@ async def start_wizard(
     build_id: Annotated[str | None, Field(max_length=20, description="improve: the build's id, as an earlier start_wizard call gave it.")] = None,
     keep_skill: Annotated[bool, Field(description="improve: true (default) keeps the main skill; false lets it change.")] = True,
     notes: Annotated[str | None, Field(max_length=_WIZARD_NOTES, description="improve with build_id: what the user said about their build besides its code.")] = None,
-    no_card: Annotated[bool, Field(description="true only when the user says the card isn't showing, with the answers they gave in the chat.")] = False,
+    no_card: Annotated[bool, Field(description="true only when the user says the card isn't showing, or answers the steps in the chat themselves; with the answers they gave in the chat.")] = False,
 ) -> dict:
     """A guided start for a player who isn't sure what to ask for: four short steps (what they want; class and
     ascendancy, or their own build; main skill, or keep it; kind of build). Call it without answers to get the
     steps: apps that show cards show them as buttons, and the user's message then names a plan_id to call it with.
-    Without a card, ask the steps' questions and call it with the user's answers. Never fill in an answer the
-    user didn't give."""
+    Without a card, or when the user says it isn't showing (then with no_card=true), ask the steps' questions and
+    call it with the user's answers. Never fill in an answer the user didn't give."""
     avail = _meta_availability()
     if plan_id is not None:
         kept = _WIZARD_PLANS.get(plan_id) if _PLAN_ID_RE.fullmatch(plan_id) else None
@@ -3545,21 +3555,25 @@ async def start_wizard(
         return dict(kept[1])  # a copy: the update notice is added to results, not to the kept plan
     if what is None:
         if _card_shown(ctx):
+            # The app said it shows cards, but ChatGPT and Claude Desktop sometimes don't draw this one: the line
+            # to the user names the ways out, and this reply carries the questions for them.
             how = ("The user is choosing on the card shown with this result. Say one short line that they can pick "
-                   "there, then stop and wait: their message will start with \"" + _WIZARD_MESSAGE + "\" and name a "
-                   "plan_id to call start_wizard with. Don't ask these questions in the chat, and don't answer them "
-                   "yourself.")
+                   "there, that if no card shows they can say so and you'll ask here, and that \"show the card\" "
+                   "brings it back. Then stop and wait: their message will start with \"" + _WIZARD_MESSAGE + "\" and "
+                   "name a plan_id to call start_wizard with. While the card shows, don't ask these questions in the "
+                   "chat, and don't answer them yourself. If they ask for the card again, call start_wizard with no "
+                   "answers again for a fresh one. If the user says there's no card, or answers the steps in the chat "
+                   "instead, then and only then carry on in the chat: ask " + _WIZARD_QUESTIONS + " Then call "
+                   "start_wizard with their answers and no_card=true, and follow the plan it returns. "
+                   + _WIZARD_NO_FILL)
         else:
-            how = ("Ask these questions one at a time, in plain words, listing the options (a step marked 'for' is "
-                   "only for that answer to the first question; Surprise me skips to the last step). The user may "
-                   "answer several at once. Then call start_wizard with the answers and follow the plan it returns. "
-                   "Never fill in an answer the user didn't give.")
+            how = _WIZARD_ASK
         return {"wizard": "steps", "steps": _wizard_steps(avail), "how": how}
     if _card_shown(ctx) and not no_card:
         raise ToolError("the user picks on the card: call start_wizard with no answers and wait for their message "
                         "(it names a plan_id). If they already told you what they want, skip the wizard and start "
-                        "the run from what they said. If they say the card isn't showing, ask them the steps in the "
-                        "chat and pass their answers with no_card=true.")
+                        "the run from what they said. If they say the card isn't showing, or answered the steps in the "
+                        "chat, ask them any steps still open in the chat and pass their answers with no_card=true.")
     return await _wizard_plan(avail, what, class_name, ascendancy, skill, mode, build, build_id, keep_skill, notes)
 
 
