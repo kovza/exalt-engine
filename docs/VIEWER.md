@@ -11,7 +11,7 @@ browser; there is no backend.
   counts, and one notes panel: the engine's notes on the build under "Important notes", then the
   notes saved in the code (without the engine's "Generated with" line and an empty "Why" heading).
   A code with only its own notes shows them under "Notes". The page ends with one "About and
-  disclaimer" box, closed by the site's address, exaltengine.com (plain text until the site is live).
+  disclaimer" box, closed by a link to the site, exaltengine.com.
 - **Compare:** tick two saved builds, or use "Compare with…" and paste a second code, to see the
   headline stats side by side with the differences, supports, keystones and notables only one build
   has, and gear slot by slot. `…/#compare=<codeA>,<codeB>` opens a comparison directly.

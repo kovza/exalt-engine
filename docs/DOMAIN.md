@@ -1,11 +1,12 @@
 # exaltengine.com
 
 The public site (the viewer plus About, How to set up, Privacy and Terms) is published by
-`.github/workflows/pages.yml` and will be served at **exaltengine.com**, with **www.exaltengine.com**
-redirecting to it. Nothing here is live yet: GitHub Pages stays off until launch day.
+`.github/workflows/pages.yml` and served at **exaltengine.com**, with **www.exaltengine.com**
+redirecting to it. It went live on 22 December 2026, with HTTPS enforced; the steps below are how it
+was set up.
 
 The plugin's `homepage`, `privacyPolicyUrl` and `termsOfServiceUrl` already point at
-`https://exaltengine.com`, and every page's footer names it (as plain text until the site is live).
+`https://exaltengine.com`, and every page's footer ends with a link to it.
 
 ## No CNAME file
 
@@ -56,7 +57,8 @@ say) first: GitHub says extra `A`, `AAAA`, `ALIAS` or `ANAME` records on `@`, or
    (immediate, or up to 24 hours), then **Continue verifying** > **Verify**. Keep the `TXT` record
    afterwards. This can be done any day before launch: it publishes nothing.
 2. **Make the repository public**, then turn Pages on: the repository's **Settings** > **Pages** >
-   **Source**: **GitHub Actions**. Run the "Deploy viewer to GitHub Pages" workflow (or push to `main`)
+   **Source**: **GitHub Actions**. If **Actions** lists the "Deploy viewer to GitHub Pages" workflow as
+   disabled, open it and click **Enable workflow** first. Run it (or push to `main`)
    and check the site at `https://kovza.github.io/exalt-engine/`.
 3. **Add the custom domain:** **Settings** > **Pages** > **Custom domain**: `exaltengine.com`, **Save**.
    GitHub says to add it there before entering the DNS records.
@@ -68,7 +70,7 @@ say) first: GitHub says extra `A`, `AAAA`, `ALIAS` or `ANAME` records on `@`, or
    `https://exaltengine.com/terms.html` load; `https://www.exaltengine.com/` and
    `http://exaltengine.com/` both end up at `https://exaltengine.com/`.
 7. **Turn the footer's address into a link** (`viewer/index.html`, `viewer/start.html` and the four
-   `website/` pages, and the test in `tests/test_site.py` that keeps it plain text for now).
+   `website/` pages; `tests/test_site.py` and `viewer/tests/pages.test.js` check it): done.
 
 With `exaltengine.com` as the custom domain and both sets of records in place, GitHub redirects
 `www.exaltengine.com` to `exaltengine.com` by itself.

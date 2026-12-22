@@ -2169,7 +2169,7 @@ body.view-builds #compare {
   margin-top: var(--g-sm);
 }
 
-/* the site's address: plain text until the domain is live */
+/* the site's address, a link to the public site */
 .disclaimer .site-address {
   margin-top: var(--g-sm);
   color: var(--on-surface-variant);
