@@ -52,10 +52,10 @@ def test_the_steps_are_on_a_card_or_asked_in_the_chat():
     with_card = call({}, apps=True)
     plain = call({})
     assert with_card["steps"] == plain["steps"]
-    assert "on the card" in with_card["how"] and "Don't ask these questions in the chat" in with_card["how"]
+    assert "on the card" in with_card["how"] and "don't ask these questions in the chat" in with_card["how"]
     assert server._WIZARD_MESSAGE in with_card["how"] and "plan_id" in with_card["how"]
     assert "don't answer them yourself" in with_card["how"]
-    assert "one at a time" in plain["how"] and "call start_wizard with the answers" in plain["how"]
+    assert "one message at a time" in plain["how"] and "call start_wizard with the answers" in plain["how"]
     assert "Never fill in an answer the user didn't give" in plain["how"]
     steps = {s["id"]: s for s in plain["steps"]}
     assert [s["step"] for s in plain["steps"]] == [1, 2, 2, 3, 3, 4, 4]
@@ -117,6 +117,53 @@ def _choose(args):
         return chosen, json.loads(again.content[0].text)
 
     return _client(go, apps=True)
+
+
+def test_when_the_card_doesnt_show_the_ai_can_ask_in_the_chat():
+    # Apps that say they show cards sometimes don't draw this one (ChatGPT and Claude Desktop, at times): the first
+    # reply, the one the AI acts on, tells the user how to say so or get the card again, and carries the chat
+    # questions and the no_card route.
+    how = call({}, apps=True)["how"]
+    first_line, rest = how.split("Then stop and wait", 1)
+    assert "if no card shows they can say so and you'll ask here" in first_line
+    assert "\"show the card\" brings it back" in first_line
+    assert "While the card shows, don't ask these questions in the chat" in rest
+    assert "If they ask for the card again, call start_wizard with no answers again for a fresh one" in rest
+    assert call({}, apps=True) == call({}, apps=True)  # each call is a fresh card with the same steps
+    fallback = rest.split("If the user says there's no card, or answers the steps in the chat instead, ", 1)[1]
+    # the questions come under that condition only, so apps that draw the card still wait
+    assert fallback == ("then and only then carry on in the chat: ask " + server._WIZARD_QUESTIONS + " Then call "
+                        "start_wizard with their answers and no_card=true, and follow the plan it returns. "
+                        "Never fill in an answer the user didn't give.")
+    assert call({})["how"] == "Ask " + server._WIZARD_QUESTIONS + (  # the same questions as without the card
+        " Then call start_wizard with the answers and follow the plan it returns. Never fill in an answer the user "
+        "didn't give.")
+    # the tool's own words agree: what may come with no_card=true, which covers answers typed in the chat
+    params = {t.name: t for t in _client(lambda c: c.list_tools()).tools}["start_wizard"].input_schema["properties"]
+    assert "or with no_card=true when the card isn't showing" in params["what"]["description"]
+    assert "or answers the steps in the chat themselves" in params["no_card"]["description"]
+    error = call({"what": "surprise"}, apps=True, error=True)
+    assert "If they say the card isn't showing, or answered the steps in the chat" in error and "no_card=true" in error
+    # and that route gives the plan, with the user's answers only
+    plan = call({"what": "new", "class_name": "Monk", "no_card": True}, apps=True)
+    assert plan == call({"what": "new", "class_name": "Monk"})
+
+
+def test_in_the_chat_the_steps_come_one_at_a_time_or_all_at_once():
+    # Asked in the chat, the steps guide the player one by one, asking only what their answers still need; a player
+    # who knows what they want can answer everything in one line.
+    q = server._WIZARD_QUESTIONS
+    assert q.startswith("these questions one message at a time")
+    assert "start with the first, then ask only the steps its answer needs" in q
+    assert "Surprise me goes straight to the last step" in q
+    assert "say once that they can also answer everything in one line" in q
+    assert "When a reply answers several questions, don't ask those again: ask only what's still missing" in q
+    for how in (call({})["how"], call({}, apps=True)["how"]):
+        assert q in how and "Never fill in an answer the user didn't give" in how
+    # the example's answers are ones the steps offer
+    steps = {s["id"]: s for s in call({})["steps"]}
+    assert "Monk" in {c["name"] for c in steps["class"]["classes"]}
+    assert any(o["label"].lower().startswith("strongest") for o in steps["mode"]["options"])
 
 
 def test_with_the_card_the_ai_cant_answer_the_steps_itself():
@@ -320,6 +367,8 @@ def test_the_card_loads_nothing_from_outside():
 def test_the_ai_is_told_when_to_open_it_and_players_have_a_prompt():
     assert "call start_wizard with no answers" in server.INSTRUCTIONS and "Never fill in an answer the user didn't give" in \
         server.INSTRUCTIONS and "said what they want, don't use it: start the run" in server.INSTRUCTIONS
+    assert ("if the user says the card isn't showing, ask its questions in the chat and pass no_card=true; to show "
+            "the card again, call it again" in " ".join(server.INSTRUCTIONS.split()))
     prompts = {p.name: p for p in _client(lambda c: c.list_prompts()).prompts}
     assert prompts["start_here"].title == "Start here (guided)" and not prompts["start_here"].arguments
     assert "call start_wizard" in server.start_here()
