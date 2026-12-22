@@ -61,7 +61,7 @@ jobs:
         python: ["3.12"]
         include:
           - os: ubuntu-latest
-            python: "3.10"  # oldest supported
+            python: "3.11"  # oldest supported
     defaults:
       run:
         shell: bash  # Git Bash on Windows

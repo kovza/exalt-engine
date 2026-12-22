@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import textwrap
+import tomllib
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,11 +20,6 @@ MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
 MCP = PLUGIN / ".mcp.json"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
-
-try:
-    import tomllib
-except ImportError:  # Python 3.10
-    tomllib = None
 
 
 def load(path):
@@ -51,7 +47,6 @@ def test_manifest_fields():
     assert (ROOT / "website").is_dir()
 
 
-@pytest.mark.skipif(tomllib is None, reason="needs tomllib (Python 3.11+)")
 def test_versions_match_the_package():
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     assert load(MANIFEST)["version"] == version

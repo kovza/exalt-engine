@@ -70,7 +70,7 @@ scripts/test-all.sh             # every test, then the viewer's tests in a headl
 
 There is no formatter to run: match the code around your change.
 
-- **Python** 3.10 or newer, with type hints.
+- **Python** 3.11 or newer, with type hints.
 - **The viewer** is plain JavaScript modules, HTML and CSS, with no build step and no outside
   libraries. Pages run under a strict Content Security Policy: no inline scripts, and no style
   attributes in the HTML.
