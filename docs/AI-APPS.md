@@ -27,7 +27,7 @@ refresh its MCP list, then ask:
 | App | `setup` | Our plugin |
 |---|---|---|
 | Claude Code | yes | `/plugin install exalt-engine --marketplace kovza/exalt-engine#release` |
-| Claude Desktop | checks for the [extension](#claude-desktop) | in the Code tab and in Cowork on your computer; not in Chat |
+| Claude Desktop | checks for the [extension](#claude-desktop) | a last resort: Claude Desktop's own Add marketplace (`kovza/exalt-engine`, main branch only); it runs in Chat, the Code tab and Cowork on your computer |
 | Codex CLI and the ChatGPT desktop app | no: [the plugin, or by hand](#codex-and-the-chatgpt-desktop-app) | the main way, tested: in the ChatGPT desktop app, Settings > Plugins > Add > Add a marketplace (`kovza/exalt-engine`, Git ref `release`); in a terminal, `codex plugin marketplace add kovza/exalt-engine --ref release` |
 | Codex IDE extension | no: the same file as the CLI | no plugins in the IDE extension |
 | ChatGPT on the web or phone | [not possible](#chatgpt-on-the-web-not-possible) | not possible |
@@ -355,12 +355,13 @@ and otherwise downloads its own (so its code says; not yet tried on a computer w
 extension starts `uv tool run exalt-engine@latest`, the same as the other apps, so you never
 reinstall it for a new version.
 
-The [Exalt Engine plugin](#claude-code) also works in Claude Desktop, but not in Chat: in the **Code**
-tab, and in Cowork sessions that run on your computer. For Chat, use the extension (or the
-settings file, below). Claude Desktop's own **Explore** > **Plugins** > **Add** > **Add marketplace**
-takes `kovza/exalt-engine` but not `#release`, so it follows the main branch: right after an update it
-can fail to start for up to a day. The setup page gives it only as a last resort, for when the
-extension file won't install.
+The [Exalt Engine plugin](#claude-code) also works in Claude Desktop: in Chat, in the **Code** tab,
+and in Cowork sessions that run on your computer. (Anthropic's platform table says Chat ignores local
+servers that come in plugins, but Chat ran it in our test on 22 December 2026.) Claude Desktop's own
+**Explore** > **Plugins** > **Add** > **Add marketplace** adds it: it takes `kovza/exalt-engine` but not
+`#release`, so it follows the main branch, and right after an update it can fail to start for up to a
+day. The extension stays the main way; the setup page gives the marketplace only as a last resort,
+for when the extension file won't install.
 
 `uvx exalt-engine setup` doesn't install the extension: it says whether it's installed and gives you
 the link if not.
@@ -413,7 +414,8 @@ tried on a computer without uv); the settings file tried in the same Claude Desk
 21 December 2026, with a local copy of Exalt Engine: an ordinary chat listed its tools and ran one
 (not yet tried on Windows);
 where plugins run:
-[platform support](https://claude.com/docs/plugins/platform-support), checked 21 December 2026.*
+[platform support](https://claude.com/docs/plugins/platform-support), checked 21 December 2026, and the
+plugin added through Claude Desktop's own Add marketplace ran in Chat in our test, 22 December 2026.*
 
 ## For later: listings in app stores
 
