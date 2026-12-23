@@ -7,6 +7,7 @@
 --   {"id": 3, "op": "score_xml", "xml": "<PathOfBuilding2>...</PathOfBuilding2>"}
 --   {"id": 4, "op": "optimize", "build": {...}, "options": {...see optimizer.lua...}}
 --   {"id": 5, "op": "optimize_xml", "xml": "...", "options": {...}, "config": {...}, "reset_config": [...]}
+--   {"id": 6, "op": "tree_nodes"}  (every passive node id in the latest tree)
 -- score_xml also takes the optional "config" and "reset_config" (see loadXml).
 -- Responses: {"id": .., "ok": true, "result": {...}} or {"id": .., "ok": false, "error": "..."}
 -- Long operations may first send progress lines: {"id": .., "progress": {"done": n, "total": m, "message": ".."}}
@@ -1525,6 +1526,28 @@ local ops = {}
 
 function ops.ping()
 	return { pong = true, treeVersion = build.spec and build.spec.treeVersion }
+end
+
+-- Every passive node id the latest tree has (the one builds are put together on, not the tree of the last
+-- code scored): a code from a newer Path of Building can have nodes this one doesn't know, which the
+-- importer then leaves out.
+function ops.tree_nodes()
+	local tree = main.tree[latestTreeVersion]
+	if not tree then
+		tree = main:LoadTree(latestTreeVersion)
+		-- loading a tree sets the jewel radii for its version: put the loaded build's back
+		if build.spec and build.spec.treeVersion then
+			data.setJewelRadiiGlobally(build.spec.treeVersion)
+		end
+	end
+	local ids = {}
+	for id in pairs(tree.nodes) do
+		if type(id) == "number" then
+			ids[#ids + 1] = id
+		end
+	end
+	table.sort(ids)
+	return { treeVersion = latestTreeVersion, ids = ids }
 end
 
 function ops.classes()

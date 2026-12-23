@@ -1021,6 +1021,17 @@ async def score_pob_code(
     return summary
 
 
+def _known_nodes() -> frozenset[int] | None:
+    """The passive node ids the engine's Path of Building has, for the importer to leave out the ones it doesn't
+    (a code from a newer Path of Building). The importer calls it, in its thread, only once a code has passives.
+    None when Path of Building can't say: every node is kept, as before."""
+    try:
+        return _engine.tree_node_ids() or None
+    except Exception:  # noqa: BLE001 - the check is a help; the import goes on without it
+        logging.getLogger(__name__).warning("couldn't list the passive tree's nodes", exc_info=True)
+        return None
+
+
 @mcp.tool(title="Import a Path of Building code", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 @_tells_update
 async def import_pob_code(
@@ -1031,7 +1042,7 @@ async def import_pob_code(
     from . import pob_import
 
     try:
-        result = await anyio.to_thread.run_sync(pob_import.import_pob_code, code)
+        result = await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes)
     except pob_import.PobImportError as exc:
         raise ToolError(f"could not import this PoB code: {exc}") from exc
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
@@ -2077,7 +2088,7 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
     from . import pob_import
 
     try:
-        imported = await anyio.to_thread.run_sync(pob_import.import_pob_code, code.strip())
+        imported = await anyio.to_thread.run_sync(pob_import.import_pob_code, code.strip(), _known_nodes)
         parsed = CandidateBuild.model_validate(imported.build)
     except (pob_import.PobImportError, ValueError) as exc:
         raise ToolError(f"the user's Path of Building code couldn't be read: {exc}. Ask them to copy it again "
@@ -2112,7 +2123,7 @@ async def _run_build(bid: str) -> _OwnBuild:
         from . import pob_import
 
         try:
-            imported = await anyio.to_thread.run_sync(pob_import.import_pob_code, code)
+            imported = await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes)
             parsed = CandidateBuild.model_validate(imported.build)
         except (pob_import.PobImportError, ValueError) as exc:
             raise ToolError(f"build {bid} couldn't be read: {exc}") from exc
@@ -2211,7 +2222,7 @@ async def _import_starter(code: str) -> Any:
     from . import pob_import
 
     try:
-        return await anyio.to_thread.run_sync(pob_import.import_pob_code, code)
+        return await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes)
     except pob_import.PobImportError:
         logging.getLogger(__name__).warning("the meta snapshot's starter build could not be imported")
         return None
