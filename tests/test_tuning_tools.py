@@ -4,6 +4,7 @@ The fake reads the score a build should get from its `why` field, so each test c
 """
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ BASE = {
 }
 CALLS = []
 REAL_BENCHMARK = server._benchmark  # the autouse fixture replaces it
+REAL_KNOWN_NODES = server._known_nodes  # this one too: imports keep every node unless a test asks for the real list
 
 
 def build(name, score, **kw):
@@ -93,6 +95,7 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_meta_availability",
                         lambda: metagame.Availability(None, "no meta snapshot", "missing"))
     monkeypatch.setattr(server, "_benchmark", lambda: None)
+    monkeypatch.setattr(server, "_known_nodes", lambda: None)
     CALLS.clear()
 
 
@@ -870,6 +873,41 @@ def test_import_pob_code_gives_a_build_the_run_accepts():
     assert concept["verdict"].startswith("scored")
 
 
+def test_import_pob_code_leaves_out_nodes_the_engines_path_of_building_lacks(monkeypatch):
+    from exalt_engine import pobcode
+
+    xml = pobcode.decode(EXAMPLE_CODE)
+    newer = re.sub(r'(<Spec [^>]*nodes=")', r"\g<1>99901,", xml, count=1)
+    if not (server._engine.pob_dir / "src").is_dir():
+        pytest.skip("Path of Building isn't set up")
+    monkeypatch.setattr(server, "_known_nodes", REAL_KNOWN_NODES)
+    out = call("import_pob_code", {"code": pobcode.encode(newer)})
+    assert 99901 not in out["build"]["passives"]
+    assert any(w.startswith("1 passive node isn't in Exalt Engine's Path of Building") for w in out["warnings"])
+
+
+def test_import_pob_code_keeps_every_node_when_the_engine_cant_list_them(monkeypatch):
+    from exalt_engine import pobcode
+
+    def broken():
+        raise server.PobError("no tree")
+
+    monkeypatch.setattr(server._engine, "tree_node_ids", broken)
+    monkeypatch.setattr(server, "_known_nodes", REAL_KNOWN_NODES)
+    xml = pobcode.decode(EXAMPLE_CODE)
+    newer = re.sub(r'(<Spec [^>]*nodes=")', r"\g<1>99901,", xml, count=1)
+    out = call("import_pob_code", {"code": pobcode.encode(newer)})
+    assert 99901 in out["build"]["passives"]
+
+
+def test_a_link_is_refused_without_asking_path_of_building_for_its_nodes(monkeypatch):
+    asked = []
+    monkeypatch.setattr(server._engine, "tree_node_ids", lambda: asked.append(1) or frozenset({1}))
+    monkeypatch.setattr(server, "_known_nodes", REAL_KNOWN_NODES)
+    call("import_pob_code", {"code": "https://pobb.in/abc"}, error=True)
+    assert not asked
+
+
 def test_import_pob_code_refuses_a_link():
     text = call("import_pob_code", {"code": "https://pobb.in/abc"}, error=True)
     assert "could not import" in text and "paste the PoB code itself" in text
@@ -1590,6 +1628,22 @@ def _own_run(**kw):
     return out, out["starter"]["build"]
 
 
+def test_improve_leaves_out_nodes_the_engines_path_of_building_lacks(monkeypatch):
+    from exalt_engine import pobcode
+
+    if not (server._engine.pob_dir / "src").is_dir():
+        pytest.skip("Path of Building isn't set up")
+    monkeypatch.setattr(server, "_known_nodes", REAL_KNOWN_NODES)
+    newer = re.sub(r'(<Spec [^>]*nodes=")', r"\g<1>99901,99902,", pobcode.decode(SAMPLE_CODE), count=1)
+    out = call("start_tuning_run", {"mode": "improve", "pob_code": pobcode.encode(newer)})
+    own = out["starter"]["build"]
+    assert not {99901, 99902} & set(own["passives"])
+    assert any(w.startswith("2 passive nodes aren't in") for w in out["starter"]["import_warnings"])
+    verdict = call("add_concept", {"run_id": out["run_id"], "name": "Mine", "idea": "the user's build",
+                                   "build": {**own, "why": "1000"}, "original": True})["verdict"]
+    assert verdict.startswith("scored")
+
+
 def test_improve_starts_from_the_users_code_and_shows_it_beside_the_best():
     # no meta data needed: the user's build is the starting point (this test has none)
     out, own = _own_run()
@@ -1809,7 +1863,7 @@ def test_weapon_set_data_comes_only_from_the_users_imported_build():
 def test_the_users_two_set_build_shows_full_dps_beside_boss_dps(monkeypatch):
     from exalt_engine import pob_import
 
-    monkeypatch.setattr(pob_import, "import_pob_code", lambda code: SimpleNamespace(build=dict(TWO_SETS), warnings=[]))
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: SimpleNamespace(build=dict(TWO_SETS), warnings=[]))
     seen = []
 
     async def with_full_dps(b, ctx, label, **kw):
@@ -1968,7 +2022,7 @@ def test_tune_this_one_needs_a_build_on_this_computer():
 def test_tune_this_one_keeps_the_users_weapon_sets(monkeypatch):
     from exalt_engine import pob_import
 
-    monkeypatch.setattr(pob_import, "import_pob_code", lambda code: SimpleNamespace(build=dict(TWO_SETS), warnings=[]))
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: SimpleNamespace(build=dict(TWO_SETS), warnings=[]))
     out = call("start_tuning_run", {"mode": "improve", "pob_code": "code"})
     run_id, own = out["run_id"], out["starter"]["build"]
     call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": own, "original": True})

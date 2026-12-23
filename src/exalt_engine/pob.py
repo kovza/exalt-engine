@@ -120,6 +120,7 @@ class PobEngine:
         self._stderr_tail: collections.deque[str] = collections.deque(maxlen=60)
         self._lock = threading.Lock()
         self._next_id = 1
+        self._tree_nodes: frozenset[int] | None = None
 
     # -- process management -------------------------------------------------
 
@@ -282,6 +283,22 @@ class PobEngine:
 
     def score(self, driver_build: dict) -> dict:
         return self.request("score", build=driver_build)
+
+    def tree_node_ids(self) -> frozenset[int]:
+        """Every passive node id in the latest passive tree, the one builds are put together on. Asked once: the
+        tree doesn't change while this runs. If Path of Building answers with an error, that is kept too (an
+        empty set, which means "no list"), so each import doesn't ask again; a crash or a timeout is tried again
+        next time."""
+        if self._tree_nodes is None:
+            try:
+                result = self.request("tree_nodes")
+            except PobCrash:
+                raise
+            except PobError:
+                self._tree_nodes = frozenset()
+                raise
+            self._tree_nodes = frozenset(int(i) for i in result.get("ids") or [])
+        return self._tree_nodes
 
     def score_xml(self, xml: str, config: dict | None = None, reset_config: list[str] | None = None) -> dict:
         """Score a PoB XML build. `config` is set over the build's own Configuration tab after the

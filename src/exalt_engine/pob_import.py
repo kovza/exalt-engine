@@ -14,8 +14,9 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,9 @@ MAX_XML_BYTES = pobcode.MAX_XML_BYTES
 IMPORTED_WHY = "Imported from a Path of Building code"
 
 # Limits of the build format (build_format.py).
+# Passive nodes the engine's Path of Building doesn't know that an import leaves out; more means the code is
+# from a tree too new to score at all (Path of Building 0.27.0's tree adds 29 free quest-reward nodes).
+MAX_UNKNOWN_NODES = 30
 MAX_SUPPORTS = 8
 MAX_OTHER_GROUPS = 8
 MAX_GROUP_GEMS = 9
@@ -93,28 +97,35 @@ class ImportResult:
 # ---------------------------------------------------------------------------
 
 
-def import_pob_code(code: str) -> ImportResult:
-    """Import a PoB share code (the base64 text PoB's "Generate" button makes)."""
+KnownNodes = Collection[int] | Callable[[], Collection[int] | None] | None
+
+
+def import_pob_code(code: str, known_nodes: KnownNodes = None) -> ImportResult:
+    """Import a PoB share code (the base64 text PoB's "Generate" button makes).
+
+    known_nodes: every passive node id the engine's Path of Building has (PobEngine.tree_node_ids), or a
+    function that gives them, called only once the code turns out to have passives. Nodes not in it (a code
+    from a newer Path of Building) are left out with a warning; None, or an empty list, keeps every node."""
     if not isinstance(code, str):
         raise PobImportError("a PoB code must be text")
     if len(code) > MAX_CODE_CHARS:
         raise PobImportError("PoB code is too large")
     stripped = code.strip()
     if stripped.startswith("<"):
-        return import_pob_xml(stripped)
+        return import_pob_xml(stripped, known_nodes)
     if re.match(r"^https?://", stripped, re.I):
         raise PobImportError("that is a link; paste the PoB code itself (PoB: Import/Export Build > Generate)")
     try:
         xml = pobcode.decode(stripped)
     except pobcode.PobCodeError as exc:
         raise PobImportError(f"not a Path of Building code: {exc}") from exc
-    return import_pob_xml(xml)
+    return import_pob_xml(xml, known_nodes)
 
 
-def import_pob_xml(xml: str) -> ImportResult:
-    """Import PoB's build XML (<PathOfBuilding2>...)."""
+def import_pob_xml(xml: str, known_nodes: KnownNodes = None) -> ImportResult:
+    """Import PoB's build XML (<PathOfBuilding2>...). known_nodes: see import_pob_code."""
     root = _parse_xml(xml)
-    return _Importer(root).run()
+    return _Importer(root, known_nodes).run()
 
 
 def _parse_xml(xml: str) -> ET.Element:
@@ -482,18 +493,33 @@ def _pick(parent: ET.Element | None, tag: str, active: str | None) -> ET.Element
     return children[0] if children else None
 
 
+def _older_tree(version: str | None, current: str | None) -> bool:
+    """Whether tree version `version` ("0_3") comes before `current` ("1_0")."""
+    nums = [tuple(int(x) for x in v.split("_")) if v and re.fullmatch(r"\d+(_\d+)*", v) else None
+            for v in (version, current)]
+    return bool(nums[0] and nums[1] and nums[0] < nums[1])
+
+
 class _Importer:
-    def __init__(self, root: ET.Element) -> None:
+    def __init__(self, root: ET.Element, known_nodes: KnownNodes = None) -> None:
         self.root = root
+        self._known_nodes = known_nodes
         self.warnings: list[str] = []
         self.dropped_items: list[str] = []
         self.runes: dict[str, list[str]] = {}  # the build's own runes and soul cores, by slot
         self._main_elsewhere = False  # the main skill is used only in the build's other weapon set
 
-    def warn(self, message: str) -> None:
+    @cached_property
+    def known_nodes(self) -> frozenset[int] | None:
+        """The engine's node ids, asked for the first time they're needed. An empty set would drop every node:
+        no list means no check."""
+        given = self._known_nodes() if callable(self._known_nodes) else self._known_nodes
+        return frozenset(given) if given else None
+
+    def warn(self, message: str, first: bool = False) -> None:
         message = " ".join(message.split())
         if message not in self.warnings:
-            self.warnings.append(message)
+            self.warnings.insert(0 if first else len(self.warnings), message)
 
     # -- top level -----------------------------------------------------------
 
@@ -600,8 +626,19 @@ class _Importer:
         current = _meta().get("treeVersion")
         if tree_version and current and tree_version != current:
             self.warn(f"tree version {tree_version} differs from the engine's {current}; node ids may have moved")
-        nodes = _ids(spec.get("nodes"))
-        if not nodes and spec.find("URL") is not None:
+        older_tree = _older_tree(tree_version, current)
+        not_in_tree: list[int] = []
+
+        def known_only(ids: list[int]) -> list[int]:
+            # nodes this Path of Building doesn't have can't be allocated: leave them out, once each
+            if not ids or self.known_nodes is None:
+                return ids
+            not_in_tree.extend(n for n in ids if n not in self.known_nodes and n not in not_in_tree)
+            return [n for n in ids if n in self.known_nodes]
+
+        all_nodes = _ids(spec.get("nodes"))
+        nodes = known_only(all_nodes)
+        if not all_nodes and spec.find("URL") is not None:
             self.warn("the passive tree is only stored as a URL (old PoB format) and is not imported")
         if spec.get("masteryEffects"):
             self.warn("mastery choices are not kept")
@@ -619,13 +656,30 @@ class _Importer:
             m = re.match(r"^WeaponSet(\d)$", child.tag)
             if not m:
                 continue
-            ids = _ids(child.get("nodes"))
+            ids = known_only(_ids(child.get("nodes")))
             if int(m.group(1)) == weapon_set:
                 own_set += [n for n in ids if n not in own_set]
             else:
                 other_set.update(ids)
                 if two_sets and int(m.group(1)) == partner:
                     second += [n for n in ids if n not in second]
+        if len(not_in_tree) > MAX_UNKNOWN_NODES:
+            raise PobImportError(
+                f"{len(not_in_tree)} of this build's passive nodes aren't in Exalt Engine's Path of Building: "
+                + ("its passive tree is too old to read" if older_tree else
+                   "the code was made with a newer Path of Building, and Exalt Engine needs an update to read it"))
+        if not_in_tree:
+            many = len(not_in_tree) > 1
+            # first in the list: it is about the whole build, and Improve shows only the first warnings
+            # an older tree than the engine's lost these nodes since; otherwise the code is from a newer PoB
+            # (the tree version can't tell: Path of Building 0.26.0 and 0.27.0 both call theirs 1_0)
+            why = ("they were taken out of the passive tree since this build's tree version" if older_tree else
+                   "the code comes from a newer Path of Building, whose quest-reward nodes can give spirit, life or "
+                   "resistances")
+            self.warn(f"{len(not_in_tree)} passive {'nodes' if many else 'node'} {'aren' if many else 'isn'}'t in "
+                      f"Exalt Engine's Path of Building, so {'they are' if many else 'it is'} not kept: {why}. The "
+                      f"build scores without {'them' if many else 'it'}, so its starting numbers may be a little low",
+                      first=True)
         if own_set and two_sets:
             self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept for this set's skills")
         elif own_set:

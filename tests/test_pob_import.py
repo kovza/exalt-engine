@@ -748,3 +748,131 @@ def test_round_trip_choice_options_and_an_attribute_split():
         {"choice": "Formative Years", "option": "Blackguard Training"}]
     assert rescored["attributeNodes"] == original["attributeNodes"] == {"dexterity": 12, "strength": 2}
     assert imported.attribute_preference == "dexterity" and imported.attribute_split == {"strength": 2}
+
+
+# -- nodes this Path of Building doesn't have (a code from a newer Path of Building) ------------------------
+
+FEATURE_NODES = {54447, 40721, 2857, 7998, 4059, 8569, 10382, 56349, 61403, 111, 222}
+NEWER_XML = FEATURES_XML.replace('8569,10382,56349,61403,111,222">', '8569,10382,56349,61403,111,222,99901,99902,99903">').replace(
+    '<WeaponSet2 nodes="111,222"/>', '<WeaponSet1 nodes="99903,7998"/><WeaponSet2 nodes="111,222,99901"/>')
+
+
+def _all_passives(result):
+    build = result.candidate()
+    return {p for p in [*build.passives, *build.ascendancy_nodes] if isinstance(p, int)}
+
+
+def test_nodes_the_engines_path_of_building_lacks_are_left_out_with_one_warning():
+    result = import_pob_xml(NEWER_XML, FEATURE_NODES)
+    assert not _all_passives(result) & {99901, 99902, 99903}
+    assert {7998, 54447} <= _all_passives(result)  # the known ones, the active weapon set's too, are kept
+    notes = [w for w in result.warnings if "aren't in Exalt Engine's Path of Building" in w]
+    assert len(notes) == 1 and notes[0].startswith("3 passive nodes aren't ") and "newer Path of Building" in notes[0]
+    assert result.warnings[0] == notes[0]  # first, so a list cut short still shows it
+    # the same through a code
+    assert _all_passives(import_pob_code(pobcode.encode(NEWER_XML), FEATURE_NODES)) == _all_passives(result)
+
+
+@pytest.mark.parametrize("known", [None, set(), frozenset()])
+def test_without_a_node_list_every_node_is_kept(known):
+    result = import_pob_xml(NEWER_XML, known)
+    assert {99902, 99903} <= _all_passives(result)
+    assert not any("aren't in Exalt Engine's Path of Building" in w for w in result.warnings)
+
+
+def test_a_build_with_only_known_nodes_gets_no_warning():
+    assert not any("aren't in Exalt Engine's Path of Building" in w
+                   for w in import_pob_xml(FEATURES_XML, FEATURE_NODES).warnings)
+
+
+def test_one_unknown_node_gets_a_singular_warning():
+    one = FEATURES_XML.replace("61403,111,222\">", "61403,111,222,99902\">")
+    notes = [w for w in import_pob_xml(one, FEATURE_NODES).warnings if "Exalt Engine's Path of Building" in w]
+    assert len(notes) == 1 and notes[0].startswith("1 passive node isn't ") and "it is not kept" in notes[0]
+
+
+@needs_pob
+def test_the_engine_lists_its_trees_nodes_once():
+    ids = engine.tree_node_ids()
+    assert len(ids) > 3000 and 54447 in ids and 99901 not in ids
+    assert engine.tree_node_ids() is ids  # asked once
+
+
+@needs_pob
+def test_the_node_list_is_the_latest_trees_even_after_scoring_an_older_tree():
+    latest = engine.tree_node_ids()
+    engine._tree_nodes = None
+    try:
+        engine.score_xml(FEATURES_XML.replace('treeVersion="1_0"', 'treeVersion="0_1"'))
+        assert engine.tree_node_ids() == latest
+    finally:
+        engine._tree_nodes = latest
+
+
+def test_a_failed_node_list_is_not_asked_for_again(monkeypatch):
+    from exalt_engine.pob import PobError
+
+    fresh, calls = PobEngine(), []
+
+    def broken(op, **kw):
+        calls.append(op)
+        raise PobError("no tree")
+
+    monkeypatch.setattr(fresh, "request", broken)
+    with pytest.raises(PobError):
+        fresh.tree_node_ids()
+    assert fresh.tree_node_ids() == frozenset() and calls == ["tree_nodes"]  # an empty set: no list, no wait
+
+
+def test_a_crash_while_listing_nodes_is_asked_again(monkeypatch):
+    from exalt_engine.pob import PobCrash
+
+    fresh, calls = PobEngine(), []
+
+    def crashing(op, **kw):
+        calls.append(op)
+        raise PobCrash("PoB timed out")
+
+    monkeypatch.setattr(fresh, "request", crashing)
+    for _ in range(2):
+        with pytest.raises(PobCrash):
+            fresh.tree_node_ids()
+    assert calls == ["tree_nodes", "tree_nodes"]
+
+
+def test_the_node_list_is_asked_for_only_when_the_code_has_passives():
+    asked = []
+
+    def nodes():
+        asked.append(1)
+        return FEATURE_NODES
+
+    no_passives = re.sub(r'(<Spec [^>]*)nodes="[^"]*"', r'\1nodes=""', NEWER_XML)
+    no_passives = re.sub(r"<WeaponSet\d[^>]*/>", "", no_passives)
+    import_pob_xml(no_passives, nodes)
+    assert not asked
+    result = import_pob_xml(NEWER_XML, nodes)
+    assert asked == [1] and not _all_passives(result) & {99901, 99902, 99903}
+
+
+def test_nodes_an_older_tree_had_get_their_own_reason():
+    old = NEWER_XML.replace('treeVersion="1_0"', 'treeVersion="0_3"')
+    note = next(w for w in import_pob_xml(old, FEATURE_NODES).warnings if "Exalt Engine's Path of Building" in w)
+    assert "taken out of the passive tree" in note and "newer Path of Building" not in note
+
+
+def test_up_to_the_cap_unknown_nodes_are_left_out_and_more_is_refused():
+    from exalt_engine.pob_import import MAX_UNKNOWN_NODES
+
+    def with_unknown(n):
+        extra = ",".join(str(99000 + i) for i in range(n))
+        return FEATURES_XML.replace('61403,111,222">', f'61403,111,222,{extra}">')
+
+    note = import_pob_xml(with_unknown(MAX_UNKNOWN_NODES), FEATURE_NODES).warnings[0]
+    assert note.startswith(f"{MAX_UNKNOWN_NODES} passive nodes aren't ")
+    assert "spirit, life or resistances" in note and "may be a little low" in note
+    with pytest.raises(PobImportError, match="newer Path of Building, and Exalt Engine needs an update"):
+        import_pob_xml(with_unknown(MAX_UNKNOWN_NODES + 1), FEATURE_NODES)
+    with pytest.raises(PobImportError, match="too old to read"):
+        import_pob_xml(with_unknown(MAX_UNKNOWN_NODES + 1).replace('treeVersion="1_0"', 'treeVersion="0_3"'),
+                       FEATURE_NODES)
