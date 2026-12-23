@@ -1806,7 +1806,7 @@ tr.is-diff .cmp-status {
   pointer-events: none;
 }
 
-/* the public site's About and How to set up: quieter than the tabs */
+/* the public site's About and GitHub links: quieter than the tabs */
 .app-tabs a:not(.app-tab) {
   background: transparent;
   border-color: transparent;
@@ -1817,6 +1817,55 @@ tr.is-diff .cmp-status {
 .app-tabs a:not(.app-tab)[aria-current="page"] {
   background: transparent;
   border-color: var(--primary);
+}
+
+/* the public site's links after the tabs: in the same row, or a row of their own on narrow screens */
+.app-public {
+  display: contents;
+}
+
+/* Get started (the How to set up page) and GitHub */
+.app-tabs a.app-cta {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  padding: var(--g-sm) var(--g-md);
+  white-space: nowrap;
+}
+
+.app-tabs a.app-cta:hover {
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+  color: var(--on-primary);
+}
+
+.app-tabs a.app-cta[aria-current="page"] {
+  background: var(--surface-high);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.app-tabs a.app-github {
+  padding: var(--g-sm);
+}
+
+.github-mark {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: bottom;
+}
+
+.github-link .github-mark {
+  width: 14px;
+  height: 14px;
 }
 
 .app-tab-count {
@@ -1915,6 +1964,12 @@ tr.is-diff .cmp-status {
 .page-title .tagline {
   margin: 0;
   max-width: 65ch;
+}
+
+/* the public site's line under New Build's title */
+.start-setup {
+  margin: 0;
+  color: var(--muted);
 }
 
 /* ---------- Start a build: steps on the left, the prompt on the right ---------- */
@@ -2164,7 +2219,7 @@ body.view-builds #compare {
   color: var(--on-surface-variant);
 }
 
-/* the public site's Privacy and Terms links (added by scripts/build_site.py on the viewer's pages) */
+/* the public site's GitHub, Privacy and Terms links (added by scripts/build_site.py on the viewer's pages) */
 .disclaimer .site-links {
   margin-top: var(--g-sm);
 }
@@ -2202,6 +2257,20 @@ body.view-builds #compare {
 
   .start-aside {
     position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-public {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: var(--g-sm);
+  }
+
+  .app-tabs a.app-cta {
+    flex: 1;
+    justify-content: center;
   }
 }
 

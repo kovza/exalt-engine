@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_PAGES = ("about.html", "setup.html")  # in the header
 LEGAL_PAGES = ("privacy.html", "terms.html")  # in the footer
 SITE_ONLY = (*PUBLIC_PAGES, *LEGAL_PAGES)
+REPO = "https://github.com/kovza/exalt-engine"
 DISCLAIMER = "Exalt Engine is unofficial and not affiliated with Grinding Gear Games."
 
 
@@ -80,11 +81,11 @@ def test_site_has_the_viewer_and_the_public_pages_but_no_tests(site):
 def test_viewer_pages_link_to_the_public_pages_only_on_the_site(site):
     for page in ("index.html", "start.html"):
         built = _parse(site / page)
-        assert {"about.html", "setup.html"} <= set(built.nav), page
+        assert {"about.html", "setup.html", REPO} <= set(built.nav), page
         local = _parse(ROOT / "viewer" / page)
-        assert not {"about.html", "setup.html"} & set(local.nav), page
+        assert not {"about.html", "setup.html", REPO} & set(local.nav), page
         # the built page is the viewer's page plus the header and footer links, nothing else
-        assert set(built.refs) - set(local.refs) == set(SITE_ONLY)
+        assert set(built.refs) - set(local.refs) == {*SITE_ONLY, REPO}
 
 
 def test_the_local_viewer_and_wheels_have_no_public_pages():
@@ -123,11 +124,12 @@ def test_the_local_viewer_server_does_not_serve_the_public_pages(tmp_path):
 def test_public_pages_say_unofficial_and_carry_no_outside_art_or_scripts(site, page):
     parsed = _parse(site / page)
     assert DISCLAIMER in parsed.text
-    assert parsed.imgs == ["img/logo-96.jpg"] and not parsed.scripts  # our logo only: no GGG art, no code
+    logos = ["img/logo-96.jpg", "img/logo-400.jpg"] if page == "about.html" else ["img/logo-96.jpg"]
+    assert parsed.imgs == logos and not parsed.scripts  # our logo only: no GGG art, no code
     html = (site / page).read_text(encoding="utf-8")
     assert re.search(r'http-equiv="Content-Security-Policy" content="[^"]*script-src \'none\'', html)
     assert not re.search(r"url\(", (site / "css" / "site.css").read_text(encoding="utf-8"))
-    assert set(parsed.nav) == {"index.html", "start.html", "index.html?view=builds", "about.html", "setup.html"}
+    assert set(parsed.nav) == {"index.html", "start.html", "index.html?view=builds", "about.html", "setup.html", REPO}
     if page in PUBLIC_PAGES:
         assert html.count('aria-current="page"') == 1 and f'href="{page}" aria-current="page"' in html
     else:  # Privacy and Terms aren't in the header: no tab is the current one
@@ -390,14 +392,33 @@ def test_the_share_image_names_the_same_address():
     assert f"export const SITE_ADDRESS = '{SITE_ADDRESS}';" in js
 
 
-FOOTER_LINKS = '<p class="site-links"><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>'
-
-
 @pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
-def test_every_site_footer_links_privacy_and_terms_just_before_the_address(site, page):
+def test_every_site_page_has_the_same_public_links(build_site, site, page):
+    # build_site.py adds them to the viewer's pages; website/'s pages have them written out
     html = (site / page).read_text(encoding="utf-8")
-    assert re.search(re.escape(FOOTER_LINKS) + r'\s*<p class="site-address">', html)
-    assert html.count('class="site-links"') == 1
+    header = html[html.index('<nav class="app-tabs"') : html.index("</nav>") + len("</nav>")]
+    assert header.replace(' aria-current="page"', "").endswith(build_site.NAV_LINKS.lstrip())
+    assert header.count(">Get started</a>") == 1 and "How to set up" not in header
+    # GitHub, Privacy and Terms, just before the site's address
+    assert html.count(build_site.FOOTER_LINKS) == 1 and html.count('class="site-links"') == 1
+    assert f'href="{REPO}"' in build_site.NAV_LINKS and f'href="{REPO}"' in build_site.FOOTER_LINKS
+
+
+def test_new_build_says_where_to_start_only_on_the_site(site):
+    line = '<p class="start-setup">Not set up yet? <a href="setup.html">Get started</a></p>'
+    assert (site / "start.html").read_text(encoding="utf-8").count(line) == 1
+    assert "Not set up yet?" not in (ROOT / "viewer" / "start.html").read_text(encoding="utf-8")
+
+
+def test_about_page_leads_with_what_it_is_and_credits_path_of_building(site):
+    html = (site / "about.html").read_text(encoding="utf-8")
+    main = html[html.index("<main") : html.index("</main>")]
+    assert re.findall(r"<h1[^>]*>([^<]+)</h1>", main) == ["An open-source AI theorycrafter for Path of Exile 2"]
+    order = ["A project by", ">kovza</a>", "How it works", "Good to know", "Credits", "PathOfBuildingCommunity",
+             "MIT License", "Unofficial fan project", "not affiliated with or endorsed by Grinding Gear Games"]
+    at = 0
+    for text in order:
+        at = main.index(text, at) + len(text)
 
 
 # Every host the engine's code names, and the privacy page's label for it. None: not a request the engine
