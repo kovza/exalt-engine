@@ -60,5 +60,4 @@ browser; there is no backend.
   Pages → "GitHub Actions" in the repository settings). `scripts/build_site.py _site` builds it:
   `viewer/` without its tests, plus the pages in `website/` (About, How to set up, Privacy, Terms),
   header links to About and How to set up, and footer links to Privacy and Terms. Only the public site
-  has those pages; the local viewer and release wheels don't. It will be served at exaltengine.com: the
-  DNS records and launch-day steps are in [DOMAIN.md](DOMAIN.md).
+  has those pages; the local viewer and release wheels don't. It is served at exaltengine.com.

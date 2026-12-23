@@ -157,14 +157,14 @@ def _readme_sections(readme):
 
 
 def test_setup_page_lists_the_same_apps_as_the_readme(site):
-    # one heading per app, in the same order on both. The README (Jay's layout, 22 December 2026) gives each
+    # one heading per app, in the same order on both. The README (22 December 2026 layout) gives each
     # app a recommended Method 1, the others folded under it; the page gives a main way and "Or" under it.
     # The setup command is its own section that says to skip it, so nobody runs it after their app's own way
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     html = (site / "setup.html").read_text(encoding="utf-8")
     apps = _app_headings(readme, "## Install\n", "### Installing uv\n")
     assert apps[:3] == ["Claude Desktop", "ChatGPT Desktop & Codex", "Claude Code"] and len(apps) == 5
-    # the page uses the README's app headings (Jay, 22 December 2026); its own words are "&amp;" escaped
+    # the page uses the README's app headings (22 December 2026); its own words are "&amp;" escaped
     assert [h.replace("&amp;", "&") for h in _app_headings(html, 'id="apps-title"', 'id="uv-title"')] == apps
     sections = _readme_sections(readme)
     for app in apps[:4]:
@@ -193,7 +193,7 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
     assert page.count("Not supported") == 1
     assert chatgpt.startswith("ChatGPT Desktop & Codex **Not supported:** ChatGPT on the web or on phones")
     assert all("Not supported" not in sections[a] for a in apps if a != "ChatGPT Desktop & Codex")
-    # The ChatGPT desktop app and Codex (Jay, 22 December 2026): the ChatGPT app's own marketplace button first
+    # The ChatGPT desktop app and Codex (22 December 2026): the ChatGPT app's own marketplace button first
     # (no terminal), then its Add MCP server form, then the codex command's marketplace. The README stops
     # there; the setup page adds codex mcp add and the settings file by hand. Both routes in the app passed
     # on a Mac and on Windows that day; uv comes first, since every way runs uvx
@@ -217,7 +217,7 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
 
 
 def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
-    # Jay's flow on Windows (22 December 2026): Settings > Desktop app > Extensions, then drop the file
+    # The flow tested on Windows (22 December 2026): Settings > Desktop app > Extensions, then drop the file
     # or Advanced settings > Install Extension. The README tries a double-click first and falls back to that;
     # the page says a double-click may not open Claude Desktop on Windows
     readme = _readme_sections((ROOT / "README.md").read_text(encoding="utf-8"))["Claude Desktop"]
@@ -236,7 +236,7 @@ def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
     for name, desktop in (("README", readme), ("page", page)):  # a double-click first, the Extensions page if not
         assert desktop.index("double-click") < desktop.index("Desktop app"), name
     # Claude Desktop's own marketplace takes no #release, so it follows main: the page alone has it, last,
-    # with a plain warning (Jay, 22 December 2026)
+    # with a plain warning (22 December 2026)
     assert "Add marketplace" not in readme and "Explore" not in readme
     last = page.rindex("Or:")
     assert page.index("Explore", last) < page.index("Add marketplace", last) < page.index("Sync", last)
@@ -245,7 +245,7 @@ def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
 
 
 def test_readme_updates_say_the_extension_and_plugins_update_their_own_way():
-    # Jay's table (22 December 2026): the extension isn't a plugin, so the line above it names both
+    # The README's table (22 December 2026): the extension isn't a plugin, so the line above it names both
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     updates = " ".join(readme[readme.index("### Updates\n"):readme.index("## Example prompts\n")].split())
     assert "Plugins and the Claude Desktop extension are the exception" in updates
@@ -267,7 +267,7 @@ def test_setup_page_matches_the_readme_commands(site):
     html = (site / "setup.html").read_text(encoding="utf-8")
     commands = re.findall(r"<code>([^<]+)</code>", html)
     assert "uvx exalt-engine setup" in commands
-    # the page alone has Codex's last two ways (Jay: the README shows three); the README links to them
+    # the page alone has Codex's last two ways (the README shows three); the README links to them
     page_only = {"codex mcp add exalt-engine -- uvx exalt-engine@latest", "[mcp_servers.exalt-engine]",
                  'command = "uvx"', 'args = ["exalt-engine@latest"]', "startup_timeout_sec = 60",
                  "~/.codex/config.toml", "%USERPROFILE%\\.codex\\config.toml"}
@@ -450,16 +450,14 @@ def test_privacy_and_terms_say_what_was_agreed(site):
 
 
 def test_the_custom_domain_needs_no_cname_file():
-    # docs/DOMAIN.md: with our own deploy-pages workflow, GitHub ignores a CNAME file and the domain is set
-    # in Settings > Pages; if the site ever deploys from a branch instead, it needs one (and that page changes)
+    # With our own deploy-pages workflow, GitHub ignores a CNAME file and the domain is set in Settings > Pages;
+    # if the site ever deploys from a branch instead, it needs one
     workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "actions/deploy-pages@" in workflow and "actions/upload-pages-artifact@" in workflow
     for folder in ("viewer", "website"):
         assert not list((ROOT / folder).rglob("CNAME")), folder
-    domain = (ROOT / "docs" / "DOMAIN.md").read_text(encoding="utf-8")
-    for ip in ("185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"):
-        assert f"| `A` | `@` | `{ip}` |" in domain
-    assert "| `CNAME` | `www` | `kovza.github.io` |" in domain
+    assert "It is served at exaltengine.com." in (ROOT / "docs" / "VIEWER.md").read_text(encoding="utf-8")
+    assert "https://exaltengine.com/setup.html" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_prompts_are_copy_boxes_and_the_start_wizard_has_its_sentence():
@@ -507,10 +505,10 @@ def test_readme_top_says_what_it_never_touches_and_keeps_the_disclaimer_small():
 
 def test_readme_names_the_mcp_registry_server_for_pypi():
     # The MCP Registry checks the PyPI page for this line before it lists io.github.kovza/exalt-engine
-    # (docs/LISTINGS.md); hidden on GitHub and PyPI as an HTML comment
+    # (PyPI shows README.md, as pyproject.toml says); hidden on GitHub and PyPI as an HTML comment
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert readme.count("<!-- mcp-name: io.github.kovza/exalt-engine -->") == 1
-    assert "io.github.kovza/exalt-engine" in (ROOT / "docs" / "LISTINGS.md").read_text(encoding="utf-8")
+    assert 'readme = "README.md"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_readme_uses_full_addresses_that_pypi_can_show():

@@ -63,8 +63,8 @@ then inside Claude Code:
 ```
 
 (`#release` picks the `release` branch.) It starts one exact version, so it updates when the plugin
-updates (run `/plugin` to update it), not on each restart. How the plugin is made and released:
-[PLUGIN-PLAN.md](PLUGIN-PLAN.md).
+updates (run `/plugin` to update it), not on each restart. How the plugin is released:
+[RELEASING.md](RELEASING.md#the-claude-code-plugin).
 
 **Or add it as a server:** `setup` does this for you. By hand, in a terminal:
 
@@ -419,9 +419,6 @@ plugin added through Claude Desktop's own Add marketplace ran in Chat in our tes
 
 ## For later: listings in app stores
 
-The texts to paste into each listing are in [LISTINGS.md](LISTINGS.md), and the plan for the Claude
-Code plugin is in [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
-
 Only the Claude Code plugin (which Codex and the ChatGPT desktop app read too) and the Claude Desktop
 extension are built; the rest is what each listing needs, from each app's docs as checked on 20 and
 21 December 2026. All of them need Exalt Engine on PyPI and most need a public GitHub repository:
@@ -433,7 +430,7 @@ both are in place since 0.1.0.
   `.codex-plugin/plugin.json` for Codex and ChatGPT, a `.mcp.json` that starts
   `uvx exalt-engine==X.Y.Z serve --plugin`, a README and the logo) and our own marketplace,
   `.claude-plugin/marketplace.json`. The directory doesn't take `@latest`, hence the exact version;
-  see [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
+  see [RELEASING.md](RELEASING.md#the-claude-code-plugin).
 - **How players add it:** `/plugin install exalt-engine --marketplace kovza/exalt-engine#release`
   (the `release` branch moves only once PyPI has the version). Codex, the ChatGPT desktop app, VS Code,
   Devin and Grok Build's terminal app read the same marketplace (see
