@@ -13,8 +13,9 @@ on 21 December 2026 with a local copy of the marketplace.
 - **What it is:** a small folder with four files that tells Claude Code to start Exalt Engine. The
   engine itself stays on PyPI; the plugin holds no engine code.
 - **Who it reaches:** Claude Code (the terminal, the IDE extensions and the desktop app's Code tab),
-  and Cowork when it runs on your own computer. **Not Claude Desktop's chat:** the chat ignores local
-  servers that come in plugins.
+  Cowork when it runs on your own computer, and Claude Desktop's chat: added through Claude Desktop's
+  own Add marketplace, it ran in Chat in our test on 22 December 2026, though Anthropic's platform
+  table says Chat ignores local servers that come in plugins.
 - **What it changes:** the directory blocks `@latest`, so the plugin starts one exact version, and
   players get a new version when the plugin updates, not each time they restart. The plugin is
   installed from the `release` branch, which moves only once PyPI has the version.
@@ -144,12 +145,15 @@ Claude Code's `/mcp` list. The docs read don't say what message the player sees.
 
 ## 4. Claude Desktop, and the `.mcpb`
 
-- **The plugin doesn't cover Claude Desktop's chat.** Anthropic's platform table says local MCP
-  servers in plugins are *ignored* in Chat (claude.ai, the desktop app and the mobile apps). They load
-  in Cowork only when the session runs on your computer, and they load in Claude Code, including the
-  desktop app's Code tab.
-- **So Claude Desktop players still need the `.mcpb` desktop extension**, installed by hand (open the
-  file with Claude Desktop). The directory no longer lists `.mcpb` files, so it would be a download
+- **The plugin does run in Claude Desktop's chat.** Anthropic's platform table says local MCP servers
+  in plugins are *ignored* in Chat (claude.ai, the desktop app and the mobile apps), but the plugin
+  added through Claude Desktop's own **Explore** > **Plugins** > **Add** > **Add marketplace** ran in
+  Chat in our test on 22 December 2026. They also load in Cowork when the session runs on your
+  computer, and in Claude Code, including the desktop app's Code tab. That Add marketplace takes
+  `kovza/exalt-engine` but not `#release`, so it follows the main branch: the setup page gives it only
+  as a last resort.
+- **So the `.mcpb` desktop extension stays Claude Desktop players' main way**, installed by hand (open
+  the file with Claude Desktop, or from Settings > Desktop app > Extensions). The directory no longer lists `.mcpb` files, so it would be a download
   from GitHub Releases, linked from the README and the setup page.
 - **The `.mcpb` is built** by `scripts/build_mcpb.py`, in the release workflow
   ([RELEASING.md](RELEASING.md#the-claude-desktop-extension)). It's MCPB's `uv` type and starts
