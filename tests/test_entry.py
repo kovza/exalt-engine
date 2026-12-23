@@ -1,6 +1,7 @@
 """The exalt-engine command and how the engine finds Path of Building and LuaJIT."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,9 @@ from exalt_engine import entry, pob
 def test_version_text_names_pob_commit():
     text = entry.version_text()
     assert text.startswith("exalt-engine ")
-    assert "Path of Building PoE2 01b8050f86f9" in text
+    pins = (Path(__file__).parent.parent / "scripts" / "pins.env").read_text(encoding="utf-8")
+    commit = re.search(r"^POB_COMMIT=([0-9a-f]{40})$", pins, re.M).group(1)
+    assert f"Path of Building PoE2 {commit[:12]}" in text
 
 
 def test_unknown_command_exits_2(capsys):

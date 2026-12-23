@@ -8,6 +8,7 @@
 local writeOpen = io.open
 local boot = require("pob_boot")
 local choices = require("choices")
+local questRewards = require("quest_rewards")
 local outDir = assert(boot.args[1], "usage: export_data.lua <outDir> [pobCommit] [pobVersion]")
 local pobCommit = boot.args[2] or "unknown"
 local pobVersion = boot.args[3] -- PoB's own version number (manifest.xml), e.g. "0.26.0"
@@ -347,11 +348,24 @@ writeJson("uniques.json", uniques)
 writeJson("bases.json", bases)
 local counts = { skills = #skills, supports = #supports, passives = #passives, uniques = #uniques,
 	bases = #bases, classes = #classes, ascendancies = ascendancyCount }
+-- The quest rewards' passives (free, beside the tree): the importer leaves them to the driver, which gives
+-- every build the usual ones (quest_rewards.lua). None on a Path of Building older than 0.27.0.
+local questNodes = {}
+for id, node in pairs(build.spec.tree.nodes) do
+	if questRewards.isReward(node) then
+		questNodes[#questNodes + 1] = { id = id, name = node.dn or node.name,
+			usual = questRewards.usual(node) ~= nil }
+	end
+end
+table.sort(questNodes, function(a, b)
+	return a.id < b.id
+end)
 writeJson("meta.json", {
 	pobCommit = pobCommit,
 	pobVersion = pobVersion,
 	treeVersion = build.spec.treeVersion,
 	generated = os.date("!%Y-%m-%d"),
 	counts = counts,
+	questNodes = #questNodes > 0 and questNodes or nil,
 })
 boot.emit({ ok = true, counts = counts, path = outDir })

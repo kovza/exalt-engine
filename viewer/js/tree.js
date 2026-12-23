@@ -47,6 +47,7 @@ export function allocatedSummary(treeData, allocated, variants = new Map()) {
       continue;
     }
     if (n.t === 'ClassStart' || n.t === 'AscendClassStart') continue;
+    if (n.q) continue; // a campaign quest reward: free, not a passive point
     if (n.a) ascPoints++;
     else points++;
     const option = chosenOption(n, variants && typeof variants.get === 'function' ? variants.get(id) : null);

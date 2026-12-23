@@ -36,8 +36,10 @@ IMPORTED_WHY = "Imported from a Path of Building code"
 
 # Limits of the build format (build_format.py).
 # Passive nodes the engine's Path of Building doesn't know that an import leaves out; more means the code is
-# from a tree too new to score at all (Path of Building 0.27.0's tree adds 29 free quest-reward nodes).
+# from a tree too new to score at all (Path of Building 0.27.0's tree adds free quest-reward nodes).
 MAX_UNKNOWN_NODES = 30
+# The custom modifiers' title lua/quest_rewards.lua gives the rewards it adds to a loaded code (M.BLOCK there).
+QUEST_REWARDS_BLOCK = "Campaign quest rewards (Exalt Engine)"
 MAX_SUPPORTS = 8
 MAX_OTHER_GROUPS = 8
 MAX_GROUP_GEMS = 9
@@ -680,6 +682,20 @@ class _Importer:
                       f"Exalt Engine's Path of Building, so {'they are' if many else 'it is'} not kept: {why}. The "
                       f"build scores without {'them' if many else 'it'}, so its starting numbers may be a little low",
                       first=True)
+        # campaign quest rewards aren't part of the build format: every build is scored with the usual ones
+        # (lua/quest_rewards.lua), so an imported build and a new one are compared alike
+        quest = {q["id"]: q for q in _meta().get("questNodes") or []}
+        own_quest = [quest[n] for n in dict.fromkeys([*nodes, *own_set, *sorted(other_set)]) if n in quest]
+        nodes = [n for n in nodes if n not in quest]
+        own_set = [n for n in own_set if n not in quest]
+        second = [n for n in second if n not in quest]
+        other_set -= quest.keys()
+        if own_quest:
+            extra = [q["name"] for q in own_quest if not q["usual"]]
+            if extra or len(own_quest) < sum(q["usual"] for q in quest.values()):
+                self.warn("this build is scored with the usual campaign quest rewards (Spirit, life, mana and "
+                          "resistances), not its own choice of them"
+                          + (f"; not kept: {', '.join(extra)}" if extra else ""))
         if own_set and two_sets:
             self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept for this set's skills")
         elif own_set:
@@ -1176,6 +1192,8 @@ class _Importer:
             self.warn(f"config entries the build format cannot hold are not kept: {', '.join(bad)}")
         # Custom modifier text: blocks in current PoB, a single CustomMods element in older builds.
         blocks = holder.findall("CustomModifierBlock") + holder.findall("CustomMods")
-        if any((b.text or "").strip() and b.get("enabled") != "false" for b in blocks):
+        # (the quest rewards the engine gave an older code are no loss: every build is given them)
+        if any((b.text or "").strip() and b.get("enabled") != "false" and b.get("title") != QUEST_REWARDS_BLOCK
+               for b in blocks):
             self.warn("custom modifiers from PoB's configuration are not kept")
         return out

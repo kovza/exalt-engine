@@ -50,14 +50,16 @@ M.RATES = {
 	WorldcutterPlayer = "own attack time",
 }
 
--- Skills whose stages Path of Building doesn't count (it scores one stage), by granted effect id, checked
--- by hand against PoB's skill data and the game text (December 2026). Worldcutter: "Maximum 3 Stages",
--- "150% more Damage per additional Stage". Boss DPS stays PoB's one-stage number (how long the stages
--- take isn't in its data, so full stages every use isn't certain); the full-stage figure is shown beside
--- it as "up to", an estimate. PoB leaves the stage line out of its numbers, so it stays listed as such
--- (the number is likely understated).
+-- Skills with stages that Path of Building scores at one stage, by granted effect id, checked by hand
+-- against PoB's skill data and the game text (December 2026). Worldcutter: "Maximum 3 Stages", "150% more
+-- Damage per additional Stage". Boss DPS stays PoB's one-stage number (how long the stages take isn't in
+-- its data, so full stages every use isn't certain); the full-stage figure is shown beside it as "up to",
+-- an estimate. PoB 0.26.0 can't count the stages at all and lists the line as left out; 0.27.0 counts the
+-- number set in the build, one by default, as its `multiplier` (a code can come with more set). Either way
+-- the line (`stat`) is listed as left out while stages are missing from the number: it's likely understated.
 M.STAGES = {
-	WorldcutterPlayer = { perStage = 150, stages = 3 },
+	WorldcutterPlayer = { perStage = 150, stages = 3, multiplier = "Multiplier:WorldcutterStageAfterFirst",
+		stat = "world_cutter_damage_+%_final_per_additional_stage" },
 }
 
 -- Per-use skills checked and found to have no use rate PoB can give, with why (finishes "... because ").
@@ -94,6 +96,7 @@ M.NO_RATE = {
 	FireTrapPlayer = TRAP,
 	FreezingTrapPlayer = TRAP,
 	NullTrapPlayer = TRAP,
+	BlazingGlarePlayer = "it answers an enemy's Hit, so how often it goes off depends on the boss",
 	DuplicityPlayer = "it answers an enemy's Hit, so how often it goes off depends on the boss",
 	RedirectionPlayer = "it answers an enemy's Hit, so how often it goes off depends on the boss",
 	SnapPlayer = "it Consumes ailments on the enemy, which Path of Building doesn't track over time",
@@ -241,9 +244,16 @@ function M.install(calcs)
 			if ok and info and stages and info.converted then
 				-- the "up to" figure at full stages: every part scales with the more damage but ignite's chance,
 				-- so it's close, not exact
-				local multiplier = 1 + stages.perStage * (stages.stages - 1) / 100
-				info.stages = { count = stages.stages, perStage = stages.perStage, multiplier = multiplier,
-					upTo = info.converted * multiplier }
+				local more = function(n)
+					return 1 + stages.perStage * (n - 1) / 100
+				end
+				local mods = activeSkill.skillModList
+				local counted = 1 + (mods and mods:Sum("BASE", activeSkill.skillCfg, stages.multiplier) or 0)
+				if counted < stages.stages then
+					local multiplier = more(stages.stages) / more(counted)
+					info.stages = { count = stages.stages, counted = counted, perStage = stages.perStage,
+						multiplier = multiplier, upTo = info.converted * multiplier }
+				end
 			end
 			if ok and info then
 				output.ExaltPerUse = info
