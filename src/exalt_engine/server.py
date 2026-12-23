@@ -486,6 +486,9 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
         summary["weapon_set_points_available"] = set_max
     found = playability.problems(summary, result.get("playability"))
     summary["playability"] = {"playable": not found, "problems": found}
+    if playability.uses_league_point(summary):
+        summary["warnings"].append(playability.LEAGUE_POINT_NOTE)
+        summary["pob_warnings"] = [w for w in summary["pob_warnings"] if w != playability.POB_TOO_MANY_POINTS]
     if result.get("pathedTargets"):
         summary["pathed_targets"] = [
             {"name": t.get("name"), "type": t.get("type"), "points": t.get("cost")} for t in result["pathedTargets"]
@@ -2639,7 +2642,7 @@ async def tuning_report(
             result["untuned_note"] = untuned
         if not (c.baseline or c.alternative) and not untuned.startswith(("Not tuned yet", "Still tuning")):
             result["tuned"] = a.round > 0  # baselines and alternatives are never tuned, by design
-        assumptions = _assumptions(result["conditions_enabled"], a.main_not_modelled, a.resource_note)
+        assumptions = _assumptions(result["conditions_enabled"], a.main_not_modelled, a.resource_note, a.warnings)
         if assumptions:
             result["assumptions"] = assumptions
         if a.not_modelled:
@@ -2813,10 +2816,11 @@ def _tags(a: Any) -> list[dict[str, str]]:
 
 
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
-                 ) -> list[str]:
-    """What the Boss DPS number assumes: configuration conditions switched on, and the main skill's own
-    lines Path of Building doesn't count (e.g. a channel's timing: the number is without it)."""
-    out = []
+                 warnings: list[str] | None = None) -> list[str]:
+    """What the Boss DPS number assumes: the league's bonus passive point (when the build's `warnings` say it
+    uses it), configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    count (e.g. a channel's timing: the number is without it)."""
+    out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -2832,14 +2836,14 @@ def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, res
 def _viewer_notes(*, unverified: str | None, main: dict[str, Any] | None, resource_note: str | None,
                   damage_split: dict[str, Any] | None, enabled: list[dict[str, Any]] | None = None,
                   problems: list[str] | None = None, cannot_sustain: str | None = None,
-                  **extra: Any) -> dict[str, Any]:
+                  warnings: list[str] | None = None, **extra: Any) -> dict[str, Any]:
     """What the local viewer shows beside a build opened by id: what the card says about it (its tags,
     warnings and verify notes, what Boss DPS is made of, what the number assumes). A build that can't be
     played as built gets its problems instead of damage notes. Empty values are left out."""
     a = SimpleNamespace(unverified=unverified, main_not_modelled=main, resource_note=resource_note,
                         damage_split=damage_split, cannot_sustain=cannot_sustain)
     notes = {"tags": _tags(a), "damage_split": damage_split, **extra,
-             "assumptions": _assumptions(enabled or [], main, resource_note)}
+             "assumptions": _assumptions(enabled or [], main, resource_note, warnings)}
     if unverified and not notes.get("unverified"):
         notes["unverified"] = f"Unverified: {unverified}. Its real damage could be much lower."
     if problems:
@@ -2853,7 +2857,7 @@ def _attempt_notes(a: Any, unverified: str | None = None, **extra: Any) -> dict[
                           damage_split=a.damage_split, enabled=_enabled(a.conditions),
                           not_modelled=a.not_modelled, choice_passives=getattr(a, "choice_passives", None),
                           choices=getattr(a, "choices", None),
-                          cannot_sustain=getattr(a, "cannot_sustain", None),
+                          cannot_sustain=getattr(a, "cannot_sustain", None), warnings=getattr(a, "warnings", None),
                           sustain_fix=(getattr(a, "sustain_fix", None) or {}).get("summary"),
                           runes_note=RUNES_NOTE if (getattr(a, "build", None) or {}).get("runes") else None,
                           as_imported=(_as_imported_text(a.as_imported, a.score)
@@ -2870,7 +2874,8 @@ def _summary_notes(summary: dict[str, Any], **extra: Any) -> dict[str, Any]:
                          resource_note=summary.get("resource_note"), damage_split=summary.get("damage_split"),
                          not_modelled=summary.get("not_modelled"), choice_passives=summary.get("choice_passives"),
                          choices=summary.get("choices"), cannot_sustain=summary.get("cannot_sustain"),
-                         full_dps=summary.get("full_dps"), problems=problems, **extra)
+                         full_dps=summary.get("full_dps"), problems=problems, warnings=summary.get("warnings"),
+                         **extra)
 
 
 def _enabled(conditions: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -3079,7 +3084,8 @@ async def make_survivable(
     if (new.get("chaos_res") or 0) < 0 and (new.get("life") or 0) > 1:  # life 1 = Chaos Inoculation
         out["chaos_note"] = f"chaos resistance is {new.get('chaos_res')}%, which hurts against chaos damage"
     assumptions = _assumptions([x for x in a.conditions if x.get("value") not in (None, False, 0, "")],
-                               o["summary"].get("main_skill_not_modelled"), o["summary"].get("resource_note"))
+                               o["summary"].get("main_skill_not_modelled"), o["summary"].get("resource_note"),
+                               o["summary"].get("warnings"))
     if assumptions:
         out["assumptions"] = assumptions
     if o["summary"].get("unverified"):

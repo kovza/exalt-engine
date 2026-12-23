@@ -23,7 +23,8 @@ def test_each_problem_says_what_to_fix():
                               {"kind": "item", "name": "Big Axe", "slot": "Weapon 1", "level": 95}],
     })
     text = {p["kind"]: p["text"] for p in found}
-    assert text["passive_points"].endswith("a level 90 character has 114: remove 33")
+    assert text["passive_points"].endswith(
+        "a level 90 character has 114: remove 33 (32 with the league's bonus point)")
     assert text["ascendancy_points"] == "it uses 10 ascendancy points (at most 8): remove 2"
     assert text["weapon"].startswith("Worldcutter needs Two Hand Sword or One Hand Sword, and the main hand holds a Spear")
     assert text["cost"] == "Worldcutter costs 495 mana per use, but only 449 mana is free to pay it: add 46 mana or lower the cost"
@@ -34,6 +35,15 @@ def test_each_problem_says_what_to_fix():
     assert {p["kind"] for p in playability.structural(found)} == {"passive_points", "ascendancy_points", "weapon",
                                                                    "gem_level"}
     assert playability.sentence(found[:1]).startswith("not playable as built: the passive tree uses 147 points")
+
+
+def test_one_point_over_is_the_leagues_bonus_point():
+    # Real level 98 and 99 characters have one point more than levels and quests give (GGG: pathofexile2.com/news/12548)
+    kinds = lambda used: [p["kind"] for p in playability.problems(_summary(passive_points_used=used), {})]  # noqa: E731
+    assert [kinds(n) for n in (113, 114, 115)] == [[], [], []] and kinds(116) == ["passive_points"]
+    uses = [playability.uses_league_point(_summary(passive_points_used=n)) for n in (113, 114, 115, 116)]
+    assert uses == [False, False, True, False]
+    assert not playability.uses_league_point({"passive_points_used": 115})  # no count to compare with
 
 
 def test_a_weapon_set_over_its_points_says_what_to_remove():

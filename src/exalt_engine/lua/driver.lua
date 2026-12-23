@@ -876,7 +876,8 @@ local function num(v)
 	return nil
 end
 
--- Passive points a character of this level has after all quest rewards (PoB's own act table).
+-- Passive points a character of this level has after all quest rewards (PoB's own act table), without the
+-- league's bonus point (playability.py: LEAGUE_POINT).
 local function pointsAvailable(level)
 	local acts = build.acts
 	local quest = acts and build.maxActs and acts[build.maxActs] and acts[build.maxActs].questPoints or 0
@@ -1610,7 +1611,10 @@ local function assemble(b)
 	build.buildFlag = true
 	frame()
 	local result = collectStats()
-	if result.levelNeededForPassives and result.levelNeededForPassives > result.level then
+	-- one point over, all quests done: the league's bonus point, which the server's own note explains
+	local leaguePoint = result.passivePointsUsed == result.passivePointsAvailable + 1
+		and result.levelNeededForPassives == result.level + 1
+	if result.levelNeededForPassives and result.levelNeededForPassives > result.level and not leaguePoint then
 		table.insert(warnings, string.format("these passives need about level %d, but the build is level %d",
 			result.levelNeededForPassives, result.level))
 	end
