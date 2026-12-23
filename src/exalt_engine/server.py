@@ -32,7 +32,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Completion, CompletionArgument, CompletionContext, PromptReference, ToolAnnotations
 from pydantic import Field
 
-from . import __version__, build_links, icons, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
+from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
 from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, CandidateBuild
 from .goal import SCORE_VERSION, get_goal
 from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
@@ -1362,18 +1362,19 @@ def _flagged_conditions(conditions: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _progress_relay(ctx: Context | None, label: str):
-    """A callback for the PoB worker thread that forwards progress to the client, at most ~2 per second."""
+    """A callback for the PoB worker thread that shows the app a loading line (loading.py): the real stage in
+    plain words, now and then with a light line, at most one every few seconds. Only in progress
+    notifications (none unless the app asked for them), never in the result; a counter, no total, so no
+    percentage."""
     if ctx is None:
         return None
-    last = [0.0]
+    pacer = loading.Pacer(label)
 
     def relay(done: float, total: float, message: str) -> None:
-        now = time.monotonic()
-        if now - last[0] < 0.5 and done < total:
-            return
-        last[0] = now
         try:
-            anyio.from_thread.run(ctx.report_progress, float(done), float(total or 0) or None, f"{label}: {message}")
+            due = pacer.feed(message)
+            if due:
+                anyio.from_thread.run(ctx.report_progress, float(due[0]), None, due[1])
         except Exception:  # noqa: BLE001 - progress is best effort
             pass
 
