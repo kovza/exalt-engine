@@ -236,6 +236,63 @@ def test_select_release_cli(tmp_path, capsys):
         check.main(["select-release", str(tmp_path / "releases.json"), "--soak-days", "three"])
 
 
+BRANCH = "update-pob/" + "b" * 12
+
+
+def pr(number, state, branch=BRANCH, tag="v0.27.0", fork=False):
+    return {"number": number, "state": state, "title": f"Update Path of Building PoE2 to {tag}",
+            "url": f"https://example.test/pull/{number}", "headRefName": branch, "isCrossRepository": fork}
+
+
+def decide(prs, scheduled=True):
+    return check.pr_decision(prs, BRANCH, "v0.27.0", scheduled)
+
+
+def test_a_release_whose_pr_was_closed_unmerged_is_skipped_on_scheduled_runs_only():
+    decision, note = decide([pr(12, "CLOSED")])
+    assert decision == "closed" and "v0.27.0 skipped: PR #12 was closed unmerged" in note
+    decision, note = decide([pr(12, "CLOSED")], scheduled=False)
+    assert decision == "update" and "PR #12" in note and "skipped" not in note
+
+
+def test_no_pr_yet_means_the_update_goes_ahead():
+    # also what a run that failed before opening its PR leaves behind: the next one tries again
+    assert decide([]) == ("update", "")
+    other = [pr(3, "CLOSED", "update-pob/" + "a" * 12, "v0.26.0"),  # another release's PR
+             pr(4, "CLOSED", BRANCH, fork=True),                    # a fork using our branch name
+             pr(5, "CLOSED", "my-branch")]                          # our title on an ordinary branch
+    assert decide(other) == ("update", "")
+
+
+def test_an_open_pr_stops_scheduled_and_manual_runs():
+    # #12 was closed, and a run started by hand then opened #14
+    for scheduled in (True, False):
+        decision, note = decide([pr(14, "OPEN"), pr(12, "CLOSED")], scheduled)
+        assert decision == "open" and "pull/14" in note
+
+
+def test_the_newest_pr_for_the_release_decides():
+    decision, note = decide([pr(12, "CLOSED"), pr(14, "CLOSED")])
+    assert decision == "closed" and "PR #14 " in note
+    assert decide([pr(14, "MERGED"), pr(12, "CLOSED")]) == ("update", "")
+
+
+def test_a_closed_pr_still_counts_when_the_tag_moved_or_the_pr_was_renamed():
+    moved = pr(12, "CLOSED", "update-pob/" + "a" * 12)
+    assert decide([moved])[0] == "closed"
+    assert decide([{**pr(12, "CLOSED"), "title": "Not this one"}])[0] == "closed"
+    # An open PR for the tag's old commit doesn't stop the new commit's PR, which supersedes it.
+    assert decide([{**moved, "state": "OPEN"}]) == ("update", "")
+
+
+@pytest.mark.parametrize("event,decision", [("schedule", "closed"), ("workflow_dispatch", "update")])
+def test_pr_decision_cli(event, decision, tmp_path, capsys):
+    (tmp_path / "prs.json").write_text(json.dumps([pr(12, "CLOSED")]))
+    assert check.main(["pr-decision", str(tmp_path / "prs.json"), "--branch", BRANCH, "--tag", "v0.27.0",
+                       "--event", event]) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == decision
+
+
 @pytest.mark.parametrize("status,decision", [
     ("ahead", "update"),
     ("behind", "up-to-date"),      # the pin is newer than the release: never go backwards
@@ -727,3 +784,16 @@ def test_the_update_runs_daily_and_both_soak_defaults_agree():
     assert cron.split()[2:] == ["*", "*", "*"]  # every day
     assert f"SOAK_DAYS: ${{{{ vars.POB_SOAK_DAYS || '{check.DEFAULT_SOAK_DAYS}' }}}}" in wf
     assert check.DEFAULT_SOAK_DAYS == 2
+
+
+def test_the_update_looks_at_closed_prs_after_the_up_to_date_checks():
+    wf = (WORKFLOWS / "update-pob.yml").read_text(encoding="utf-8")
+    detect = wf.split("\n  detect:\n", 1)[1].split("\n  prepare:\n", 1)[0]
+    call = detect.index("pob_update_check.py pr-decision")
+    # A release that is already in must say "up to date", not "skipped", whatever happened to its PRs.
+    assert detect.rindex("Path of Building is up to date") < call
+    assert "gh pr list --state all" in detect and '--event "$GITHUB_EVENT_NAME"' in detect
+    fields = re.search(r"--json (\S+) > \"\$RUNNER_TEMP/prs\.json\"", detect).group(1)
+    assert set(fields.split(",")) == set(pr(1, "OPEN"))
+    # The skip recognises PRs by the title finalize gives them.
+    assert f'title="{check.pr_title("$NEW_TAG")}"' in wf

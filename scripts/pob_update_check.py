@@ -6,6 +6,7 @@ The commands, by the workflow job that runs them:
     # the current pin, and scan the upstream diff for changes that need a human.
     python scripts/pob_update_check.py select-release releases.json --soak-days 2 --skip-tags v1,v2
     python scripts/pob_update_check.py compare-status ahead
+    python scripts/pob_update_check.py pr-decision prs.json --branch update-pob/SHA12 --tag v1 --event schedule
     python scripts/pob_update_check.py scan-upstream --git-dir pob.git OLD_SHA NEW_SHA --out scan.json
 
     # prepare (runs PoB with a read-only token): score every example build and record the
@@ -214,6 +215,35 @@ def compare_decision(status: str) -> str:
     if status not in decisions:
         raise ValueError(f"unknown compare status {status!r}")
     return decisions[status]
+
+
+def pr_title(tag: str) -> str:
+    """The title update-pob.yml gives the PR for a PoB release."""
+    return f"Update Path of Building PoE2 to {tag}"
+
+
+def pr_decision(prs: list[dict], branch: str, tag: str, scheduled: bool) -> tuple[str, str]:
+    """What the update PRs that already exist for a PoB release mean for this run.
+
+    `prs` is `gh pr list --state all` output. Returns a decision and a note for the run summary:
+    "open" (one is waiting for review: stop), "closed" (the newest was closed without merging,
+    and this is a scheduled run: stop) or "update" (go on). A run started by hand always
+    retries a closed one. A PR is for this release if it is on its branch or, in case the tag
+    has moved to another commit since, has its title. PRs from forks don't count.
+    """
+    ours = [p for p in prs if not p["isCrossRepository"] and p["headRefName"].startswith("update-pob/")
+            and (p["headRefName"] == branch or p["title"] == pr_title(tag))]
+    for p in ours:
+        if p["state"] == "OPEN" and p["headRefName"] == branch:
+            return "open", f"An update PR for {tag} is already open and waiting for review: {p['url']}"
+    newest = max(ours, key=lambda p: p["number"], default=None)
+    if newest is None or newest["state"] != "CLOSED":
+        return "update", ""
+    if scheduled:
+        return "closed", (f"{tag} skipped: PR #{newest['number']} was closed unmerged ({newest['url']}). "
+                          "To try it again, run this workflow by hand.")
+    return "update", (f"PR #{newest['number']} for {tag} was closed unmerged. "
+                      "Trying again, because this run was started by hand.")
 
 
 # -- detect: scan the upstream diff -----------------------------------------------------
@@ -853,8 +883,9 @@ def render(old: dict, new: dict, tests: list[dict], reasons: list[str], *, old_t
             "`src/exalt_engine/__init__.py`, `uv.lock`). Merging it does **not** release it: after a "
             f"squash merge, tag the merge commit and push the tag (`git fetch origin && git tag {tag} "
             f"<merge commit> && git push origin {tag}`), which starts `release.yml` (see "
-            "`docs/RELEASING.md`). To skip this PoB release instead, close the PR and add its tag to the "
-            "`POB_SKIP_TAGS` repository variable.",
+            "`docs/RELEASING.md`). To skip this PoB release instead, close the PR: the daily runs then leave "
+            "the release alone, and only a run started by hand tries it again. To never adopt it, also add "
+            "its tag to the `POB_SKIP_TAGS` repository variable.",
         ]
     return "\n".join(out) + "\n"
 
@@ -902,6 +933,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("compare-status", help="map a GitHub compare status to update / up-to-date / hold")
     p.add_argument("status")
+
+    p = sub.add_parser("pr-decision", help="whether a release's existing update PRs stop this run (JSON)")
+    p.add_argument("prs_json", help="output of gh pr list --state all --json "
+                                    "number,state,title,url,headRefName,isCrossRepository")
+    p.add_argument("--branch", required=True)
+    p.add_argument("--tag", required=True)
+    p.add_argument("--event", required=True, help="the event that started the run; only `schedule` skips closed PRs")
 
     p = sub.add_parser("scan-upstream", help="reasons the upstream diff old..new needs a human (JSON list)")
     p.add_argument("--git-dir", required=True)
@@ -962,6 +1000,12 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
+        return 0
+
+    if args.cmd == "pr-decision":
+        prs = json.loads(Path(args.prs_json).read_text(encoding="utf-8"))
+        decision, note = pr_decision(prs, args.branch, args.tag, args.event == "schedule")
+        _write_json(None, {"decision": decision, "note": note})
         return 0
 
     if args.cmd == "scan-upstream":

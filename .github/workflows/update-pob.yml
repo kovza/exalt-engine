@@ -3,7 +3,8 @@
 # before and after, run the test matrix, and open a PR that also bumps the patch version.
 # If every guard rail in scripts/pob_update_check.py passes, the PR is squash-merged, the
 # merge commit is tagged vX.Y.Z and release.yml is started to publish it. Otherwise the
-# PR is labelled `needs-review` and left for a human. See docs/RELEASING.md.
+# PR is labelled `needs-review` and left for a human. If that PR is closed without merging,
+# the daily runs skip the release; a run started by hand tries it again. See docs/RELEASING.md.
 #
 # Trust boundaries: only `prepare` and `tests` run Path of Building's code, and both get a
 # read-only token, no persisted git credentials and no cache writes. `detect`, `apply`
@@ -123,12 +124,13 @@ jobs:
               hold "The pinned commit \`${old_commit:0:12}\` and $new_tag (\`${new_commit:0:12}\`) have diverged: neither contains the other (a force-push upstream, or a release cut from another branch). Check https://github.com/$POB_REPO/compare/$old_commit...$new_commit" ;;
           esac
 
-          open_pr="$(gh pr list --head "$branch" --state open --json url,isCrossRepository \
-            --jq 'map(select(.isCrossRepository == false)) | .[0].url // ""')"
-          if [ -n "$open_pr" ]; then
-            echo "An update PR for $new_tag is already open and waiting for review: $open_pr" | tee -a "$GITHUB_STEP_SUMMARY"
-            finish false
-          fi
+          # Stop if this release's PR is open or, on scheduled runs only, was closed unmerged.
+          gh pr list --state all --limit 1000 \
+            --json number,state,title,url,headRefName,isCrossRepository > "$RUNNER_TEMP/prs.json"
+          python3 scripts/pob_update_check.py pr-decision "$RUNNER_TEMP/prs.json" \
+            --branch "$branch" --tag "$new_tag" --event "$GITHUB_EVENT_NAME" > "$RUNNER_TEMP/pr-decision.json"
+          jq -r '.note | select(. != "")' "$RUNNER_TEMP/pr-decision.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(jq -r .decision "$RUNNER_TEMP/pr-decision.json")" = update ] || finish false
           echo "New Path of Building release: ${old_tag:-${old_commit:0:12}} -> $new_tag (${new_commit:0:12}), compare status '$status'." | tee -a "$GITHUB_STEP_SUMMARY"
           finish true
 
@@ -552,7 +554,7 @@ jobs:
             if [ "$state" = MERGED ]; then
               echo "This PR is merged, but \`$TAG\` may not be tagged or released. Once the cause is fixed, use **Re-run failed jobs** on the run above: checking the merge commit, tagging and starting the release are all safe to repeat. Or finish by hand as described under \"When the update workflow fails\" in \`docs/RELEASING.md\`."
             else
-              echo "This PR was not merged. Review it, then merge and release it by hand as described in \`docs/RELEASING.md\`, or close it and add $NEW_TAG to \`POB_SKIP_TAGS\`."
+              echo "This PR was not merged. Review it, then merge and release it by hand as described in \`docs/RELEASING.md\`, or close it: the daily runs then skip $NEW_TAG, and only a run started by hand tries it again. To never adopt it, also add it to \`POB_SKIP_TAGS\`."
             fi
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"

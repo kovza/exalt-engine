@@ -56,7 +56,8 @@ it starts one exact version, and its players get a new one when the plugin updat
 5. **Repository variables** (optional; *Settings → Secrets and variables → Actions → Variables*):
    - `POB_SOAK_DAYS`: how many days a PoB release must have been public before it is adopted.
      Default 2.
-   - `POB_SKIP_TAGS`: comma-separated PoB tags never to adopt, e.g. after a rollback.
+   - `POB_SKIP_TAGS`: comma-separated PoB tags never to adopt, e.g. after a rollback. It applies to
+     every run, also those started by hand.
 6. **Issue labels.** `uv run scripts/make_labels.py` prints the `gh label create` commands for
    `.github/labels.json`, and `--apply` runs them (safe to run again). The issue forms in
    `.github/ISSUE_TEMPLATE/` add `bug` and `enhancement` by themselves; the app and system labels
@@ -190,6 +191,9 @@ code, and neither can write to the repository.
      the pin is a newer dev commit. If the two have *diverged*, the update goes ahead but is held
      for review.
    - Stops if an update PR for that commit is already open.
+   - On scheduled runs only, stops if the newest update PR for that tag was closed without merging,
+     and says "skipped: PR #N was closed unmerged" in the run summary. A run started by hand
+     (*Run workflow*) tries the release again from the start, with a new PR.
    - Fetches both PoB commits (no checkout) and scans `git diff old new`; see
      [Guard rails](#guard-rails).
 2. **prepare** (runs the new PoB with a read-only token, no saved git credentials, no caches):
@@ -369,8 +373,14 @@ The automation is built around one question: what if a Path of Building release 
   `git fetch origin && git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`.
   If `main` moved in the meantime, the version files may conflict. Resolve them so that the
   version is one patch above the latest release.
-- Closing a held PR without merging only defers it: the next day's run builds, tests and opens it
-  again. To skip a release for good, add its tag to `POB_SKIP_TAGS` before you close the PR.
+- Closing a held PR without merging skips that release: the daily runs leave it alone and note
+  "skipped: PR #N was closed unmerged" in their run summary. A newer PoB release is still picked up
+  as usual. To try the skipped one again, use *Actions → Update Path of Building → Run workflow*:
+  it opens a new PR, and merges and releases it if every guard rail passes this time. (Re-running an
+  old scheduled run doesn't help: it still counts as scheduled.) To never adopt a release, not even
+  by hand, add its tag to `POB_SKIP_TAGS`.
+- An update PR that was closed as superseded by a newer release counts as closed too. If you then
+  drop the newer release (`POB_SKIP_TAGS`) and want the older one after all, run the workflow by hand.
 
 ### When the update workflow fails
 
@@ -381,6 +391,7 @@ The automation is built around one question: what if a Path of Building release 
   emails the person who last changed the workflow's schedule. The next day's run tries again (and
   fails again, with another email), so while you look into it, add the tag to `POB_SKIP_TAGS` or
   disable the workflow. Once the cause is fixed, take the tag out again and run the workflow by hand.
+  (If an earlier PR for that release was closed unmerged, the daily runs skip it instead.)
 - **After the PR exists**, any failure posts a comment on the PR saying what failed and labels it
   `needs-review`. This covers the merge failing (branch rules, a required check, the branch
   changed), the merge commit not matching what was tested, the tag failing or already pointing
