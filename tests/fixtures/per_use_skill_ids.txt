@@ -2,6 +2,7 @@
 # per_second.lua (December 2026). Most of them PoB still shows per second (its own cooldown, trap, crossbow
 # and trigger rules); the ones it shows per use are in RATES (converted) or NO_RATE (unverified), and any
 # other per-use skill is unverified. A new id here means: check that skill, then add it.
+# EnemyExplode (new in 0.27.0) is PoB's own entry for explosions on kill, not a skill a build can pick: unverified.
 AmazonTriggerElementalSurgePlayer
 AncientGiftsPlayer
 ArcaneParryExplosionPlayer
@@ -11,6 +12,7 @@ BearRampagePlayer
 BitterDeadPlayer
 BladePlungePlayer
 BladeVortexPlayer
+BlazingGlarePlayer
 BlessingOfLunarisBeamSpellPlayer
 BloodhoundsMarkExplosionPlayer
 BloodstalkerProjectilePlayer
@@ -39,6 +41,7 @@ CurseOfRepulsionShockwavePlayer
 DuplicityPlayer
 ElectrocutionTrapPlayer
 ElementalSunderingPlayer
+EnemyExplode
 EngagePlayer
 EntanglePlayer
 EscapeShotPlayer

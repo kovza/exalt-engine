@@ -791,6 +791,32 @@ def test_one_unknown_node_gets_a_singular_warning():
     assert len(notes) == 1 and notes[0].startswith("1 passive node isn't ") and "it is not kept" in notes[0]
 
 
+def test_quest_reward_passives_are_left_to_the_engine(monkeypatch):
+    """Every build is scored with the usual campaign quest rewards, so an imported one's own aren't kept as passives."""
+    from exalt_engine import pob_import
+
+    quest = [{"id": 99801, "name": "Skull", "usual": True}, {"id": 99802, "name": "Vial", "usual": True},
+             {"id": 99803, "name": "Clan Relics", "usual": False}]
+    monkeypatch.setattr(pob_import, "_meta", lambda: {"treeVersion": "1_0", "questNodes": quest})
+    known = frozenset(FEATURE_NODES) | {q["id"] for q in quest}
+
+    def imported(*ids):
+        extra = "".join(f",{i}" for i in ids)
+        result = import_pob_xml(FEATURES_XML.replace('61403,111,222">', f'61403,111,222{extra}">'), known)
+        assert not _all_passives(result) & {q["id"] for q in quest}
+        return [w for w in result.warnings if "quest rewards" in w]
+
+    assert imported() == [] == imported(99801, 99802)  # none (an older code), or just the usual ones
+    assert len(imported(99801)) == 1 and "not kept" not in imported(99801)[0]
+    assert imported(99801, 99802, 99803)[0].endswith("not kept: Clan Relics")
+    # stored under a weapon set (Path of Building does that in its weapon-set mode): not that set's passives
+    for tag in ("WeaponSet1", "WeaponSet2"):
+        spec = FEATURES_XML.replace("</Spec>", f'<{tag} nodes="99801,99802"/></Spec>', 1)
+        result = import_pob_xml(spec, known)
+        plain = import_pob_xml(FEATURES_XML, known)
+        assert (result.build, result.warnings) == (plain.build, plain.warnings)
+
+
 @needs_pob
 def test_the_engine_lists_its_trees_nodes_once():
     ids = engine.tree_node_ids()

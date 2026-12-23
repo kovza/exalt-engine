@@ -648,8 +648,13 @@ def test_the_improve_my_build_prompt_hands_over_the_users_build():
 
 
 def test_unique_search_says_when_a_type_has_none_and_bases_are_listed():
-    err = call_error("search_uniques", {"item_type": "sword"})
-    assert "no unique One Hand Sword or Two Hand Sword items" in err and "list_weapon_bases" in err
+    # a weapon type without uniques, whichever that is in this Path of Building (0.27.0 added the first swords)
+    bases = json.loads((server.DATA_DIR / "bases.json").read_text(encoding="utf-8"))
+    uniques = json.loads((server.DATA_DIR / "uniques.json").read_text(encoding="utf-8"))
+    without = sorted({b["itemType"] for b in bases} - {u["itemType"] for u in uniques})
+    assert without, "every weapon type has a unique now: test no_uniques_note on made-up data instead"
+    err = call_error("search_uniques", {"item_type": without[0]})
+    assert f"no unique {without[0]} items" in err and "list_weapon_bases" in err
     assert "unknown item type 'Swrod'" in call_error("search_uniques", {"item_type": "Swrod"})
     assert call("search_uniques", {"item_type": "Wand", "query": "zzzz-no-such"}) == []  # a type with uniques: just none
     bases = call("list_weapon_bases", {"item_type": "Two Hand Sword", "max_level": 20})

@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from exalt_engine import pobcode
+from exalt_engine import pobcode, server
 from exalt_engine.build_format import CandidateBuild
 from exalt_engine.pob import PobCrash, PobEngine, PobError
+from exalt_engine.pob_import import import_pob_xml
 
 engine = PobEngine()
 pytestmark = pytest.mark.skipif(
@@ -169,6 +170,87 @@ def test_examples_are_playable(path):
     assert _problems(json.loads(path.read_text())) == {}
 
 
+QUEST_RESISTANCES = {"FireResist": -50, "ColdResist": -50, "LightningResist": -50}  # -60 at the end of the campaign, +10
+
+
+def _without_quest_rewards(xml: str, inputs: str = "") -> str:
+    """The build as an older Path of Building would have saved it: no quest passives on its tree (0.26.0 has none
+    to take off), and `inputs` in its Configuration tab."""
+    ids = {str(q["id"]) for q in json.loads((server.DATA_DIR / "meta.json").read_text(encoding="utf-8")).get("questNodes") or []}
+    xml = re.sub(r'(<Spec [^>]*?\bnodes=")([\d,]*)"',
+                 lambda m: m[1] + ",".join(n for n in m[2].split(",") if n not in ids) + '"', xml)
+    changed = re.sub(r"(<ConfigSet [^>]*?)(/?)>", lambda m: f"{m[1]}>{inputs}" + ("</ConfigSet>" if m[2] else ""), xml, count=1)
+    assert not inputs or changed != xml
+    return changed
+
+
+def test_every_build_has_the_campaigns_usual_quest_rewards():
+    """Path of Building 0.27.0 moved them from the Configuration tab (on by default) to passives (off by default)."""
+    build = {"class": "Sorceress", "ascendancy": "Stormweaver", "level": 90, "main_skill": {"name": "Spark"}}
+    r = score(build)
+    assert r["stats"]["Spirit"] == 100
+    assert {k: r["stats"][k] for k in QUEST_RESISTANCES} == QUEST_RESISTANCES
+    assert not r["warnings"]
+    assert r["passivePointsUsed"] == 0  # they are free
+    # our own code scores the same again, and an older code (none on its tree) is given them
+    again = engine.score_xml(r["xml"])
+    assert again["stats"] == r["stats"] and not again["warnings"]
+    older = engine.score_xml(_without_quest_rewards(r["xml"]))
+    assert older["stats"] == r["stats"]
+    # one the player turned off in an older version stays off
+    off = engine.score_xml(_without_quest_rewards(
+        r["xml"], '<Input name="questInterlude 3Kriar VillageLythara" boolean="false"/>'))
+    assert off["stats"]["Spirit"] == 60 and off["stats"]["Life"] == r["stats"]["Life"]
+
+
+def _tree_version(xml: str, version: str) -> str:
+    out = xml.replace(f'treeVersion="{json.loads((server.DATA_DIR / "meta.json").read_text(encoding="utf-8"))["treeVersion"]}"',
+                      f'treeVersion="{version}"')
+    assert out != xml
+    return out
+
+
+@pytest.mark.parametrize("version", ["0_1", "0_5"])
+def test_a_code_on_an_older_tree_has_the_quest_rewards_too(version):
+    """A code is scored on its own tree version, and the trees before 1_0 never have the rewards' passives."""
+    build = {"class": "Sorceress", "ascendancy": "Stormweaver", "level": 90, "main_skill": {"name": "Spark"}}
+    xml = score(build)["xml"]
+    old = engine.score_xml(_tree_version(_without_quest_rewards(xml), version))
+    assert old["stats"]["Spirit"] == 100
+    assert {k: old["stats"][k] for k in QUEST_RESISTANCES} == QUEST_RESISTANCES
+    again = engine.score_xml(old["xml"])  # our own export of it: counted once
+    assert again["stats"] == old["stats"] and not again["warnings"]
+    imported = import_pob_xml(old["xml"])
+    assert not any("custom modifiers" in w for w in imported.warnings)
+
+
+@pytest.mark.parametrize("version", [None, "0_5"])
+def test_quest_rewards_all_turned_off_stay_off_in_our_own_export(version):
+    from exalt_engine.pob import LUA_DIR
+
+    text = (LUA_DIR / "quest_rewards.lua").read_text(encoding="utf-8")
+    keys = re.findall(r'key = "([^"]+)"', text)
+    assert len(keys) == 9
+    build = {"class": "Sorceress", "ascendancy": "Stormweaver", "level": 90, "main_skill": {"name": "Spark"}}
+    xml = _without_quest_rewards(score(build)["xml"], "".join(
+        '<Input name="' + k.replace("'", "&apos;") + '" boolean="false"/>' for k in keys))
+    off = engine.score_xml(_tree_version(xml, version) if version else xml)
+    assert off["stats"]["Spirit"] <= 1 and off["stats"]["FireResist"] == -60 and not off["warnings"]
+    again = engine.score_xml(off["xml"])
+    assert again["stats"] == off["stats"] and not again["warnings"]
+
+
+def test_a_build_cant_ask_for_more_quest_rewards():
+    build = {"class": "Sorceress", "ascendancy": "Stormweaver", "level": 90, "main_skill": {"name": "Spark"}}
+    plain = score(build)
+    quest = json.loads((server.DATA_DIR / "meta.json").read_text(encoding="utf-8")).get("questNodes") or []
+    names = [q["name"] for q in quest if not q["usual"]]
+    asked = score({**build, "passives": names + [q["id"] for q in quest]})
+    assert asked["stats"] == plain["stats"] and asked["passivePointsUsed"] == 0
+    assert len(asked["warnings"]) == 2 * len(names)
+    assert all("every build is given the same usual ones" in w for w in asked["warnings"])
+
+
 def _linked_pob(tmp_path):
     """A Path of Building folder made of links to the real one, with a real Modules folder whose files
     can be taken away one by one (as an update or reinstall does under a running engine)."""
@@ -280,6 +362,29 @@ def test_worldcutter_ranks_on_one_stage_with_full_stages_as_up_to():
     labels = [t["label"] for t in tags]
     assert "Estimate" in labels and "Likely understated" in labels
     assert next(t["text"] for t in tags if t["label"] == "Estimate").startswith(f"Up to about {stages['upTo']:,.0f}")
+
+
+def test_the_up_to_figure_counts_only_the_stages_left():
+    """Path of Building 0.27.0 counts the Worldcutter stages a code has set: "up to" must not add them twice."""
+    text = (engine.pob_dir / "src" / "Data" / "Skills" / "act_str.lua").read_text(encoding="utf-8")
+    if "Multiplier:WorldcutterMaxStages" not in text:
+        pytest.skip("this Path of Building doesn't count stages")
+    build = {**MASTER_AT_ARMS, "main_skill": {"name": "Worldcutter"}, "items": SWORD}
+    one = score(build)
+    xml = one["xml"]
+    gem = re.search(r'<Gem [^>]*nameSpec="Worldcutter"', xml).group(0)
+
+    def at(stages):
+        return engine.score_xml(xml.replace(gem, f'{gem} skillStageCount="{stages}"'))
+
+    two, three = at(2), at(3)
+    assert one["perUse"]["stages"]["counted"] == 1 and two["perUse"]["stages"]["counted"] == 2
+    assert two["perUse"]["stages"]["upTo"] == pytest.approx(one["perUse"]["stages"]["upTo"], rel=0.02)
+    assert three["perUse"]["converted"] == pytest.approx(one["perUse"]["stages"]["upTo"], rel=0.02)
+    assert "stages" not in three["perUse"]  # all of them counted: no estimate left, and no line left out
+    lines = [" ".join((r.get("mainUnmodelled") or {}).get("lines") or []).casefold() for r in (one, two, three)]
+    assert ["per additional stage" in x for x in lines] == [True, True, False]
+    assert "at 2 stages" in server._summarise(two)["damage_split"]["note"]
 
 
 def test_a_skill_that_spends_charges_says_where_they_come_from():

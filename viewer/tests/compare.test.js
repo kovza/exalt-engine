@@ -96,6 +96,13 @@ await test('a choice passive shows the option it was set to', () => {
   eq(allocatedSummary(tree, new Set([57008]), {}).ascendancy[0].name, 'Defensive Styles', 'not a map');
 });
 
+await test('campaign quest rewards are free: not passive points', () => {
+  const small = { n: 'Life', t: 'Normal', s: [] };
+  const made = { nodes: { 1: small, 2: { n: 'Gembloom Skull', t: 'Normal', s: ['+30 to Spirit'], q: true } } };
+  const sum = allocatedSummary(made, new Set([1, 2]));
+  eq([sum.points, sum.ascPoints, sum.missing], [1, 0, []]);
+});
+
 await test('keystones and notables: only in A / only in B / shared', () => {
   const p = cmp.passives;
   const sumA = allocatedSummary(tree, A.tree.nodes);

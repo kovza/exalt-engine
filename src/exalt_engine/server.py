@@ -338,9 +338,11 @@ def _damage_split(raw: Any) -> dict[str, Any] | None:
                           if stages else (None, None, None))
     stage_note = ""
     if count and more and up_to is not None:
-        # Boss DPS is Path of Building's one-stage number; all stages every use is an estimate (lua/per_second.lua)
+        # Boss DPS is Path of Building's number, at one stage unless an imported build has more set; all stages
+        # every use is an estimate (lua/per_second.lua)
+        counted = int(_finite(stages.get("counted")) or 1)
         out["estimate"] = {"stages": int(count), "more_per_stage": more, "up_to": round(up_to, 1)}
-        stage_note = (f"at one stage, as Path of Building scores it; up to about {up_to:,.0f} with all {int(count)} "
+        stage_note = (f"at {'one stage' if counted == 1 else f'{counted} stages'}, as Path of Building scores it; up to about {up_to:,.0f} with all {int(count)} "
                       f"stages every use ({more:g}% more damage per additional stage), an estimate: how long the "
                       "stages take isn't in its data")
         out["note"] = f"{out['note']}; {stage_note}" if out.get("note") else stage_note
@@ -2792,8 +2794,8 @@ def _tags(a: Any) -> list[dict[str, str]]:
     if isinstance(estimate, dict) and estimate.get("stages") and isinstance(estimate.get("up_to"), (int, float)):
         tags.append({"label": "Estimate", "kind": "info",
                      "text": f"Up to about {estimate['up_to']:,.0f} with all {estimate['stages']} of its stages every "
-                             "use, which Path of Building doesn't count; how long the stages take isn't in its data, "
-                             "so the number shown (and ranked) is one stage."})
+                             "use. How long the stages take isn't in Path of Building's data, so the number shown "
+                             "(and ranked) is one stage."})
     conv = (getattr(a, "damage_split", None) or {}).get("converted")
     if isinstance(conv, dict) and conv.get("per_use") is not None and conv.get("uses_per_second"):
         own = conv.get("own_attack_time")

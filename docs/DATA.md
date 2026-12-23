@@ -38,7 +38,8 @@ scripts/pob-lua.sh /abs/or/relative/script.lua [args...]
       "x": 423.1, "y": -16416.1,   // PoB world coordinates (y grows downward)
       "s": ["Targets can be affected by two of your Chills at the same time"],
       "a": "Stormweaver",          // ascendancy name, only on ascendancy nodes
-      "attr": true                 // only on attribute (+Str/Dex/Int choice) nodes
+      "attr": true,                // only on attribute (+Str/Dex/Int choice) nodes
+      "q": true                    // only on campaign quest rewards (Path of Building 0.27.0 on): free, not points
     }
   },
   "edges": [
@@ -54,6 +55,8 @@ a start node (e.g. Witch and Sorceress).
 ## src/exalt_engine/data/*.json  (written by `src/exalt_engine/lua/export_data.lua`)
 
 `meta.json`: `{ "pobCommit": "...", "pobVersion": "0.26.0", "treeVersion": "1_0", "generated": "<ISO date>", "counts": {...} }`
+From Path of Building 0.27.0 it also has `questNodes`, the campaign quest rewards' passives: `[{ "id": 46213, "name": "Gembloom
+Skull", "usual": true }, ...]`. Every build gets the `usual` ones (`lua/quest_rewards.lua`), so the importer leaves them all out.
 (`pobVersion` is Path of Building's own version number, from its `manifest.xml`.)
 
 `skills.json` / `supports.json`: list of gems

@@ -19,6 +19,7 @@ local optimizer = require("optimizer")
 local perSecond = require("per_second")
 local manaSustain = require("mana_sustain")
 local runes = require("runes")
+local questRewards = require("quest_rewards")
 
 -- Make per-use skills' Boss DPS per second (see per_second.lua), and check every calculation's mana
 -- sustain (mana_sustain.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
@@ -365,7 +366,16 @@ local function allocatePassives(spec, refs, warnings)
 	local pending = {} -- each entry: list of candidate nodes for one requested name/id
 	for _, ref in ipairs(refs or {}) do
 		local candidates = resolveNode(spec, ref, warnings)
-		if candidates then
+		local first = candidates and candidates[1]
+		local choice = first and first.isOptionRequest and spec.nodes[first.variantRequirement.nodeId]
+		local reward = first and (choice or first)
+		if reward and questRewards.isReward(reward) then
+			-- every build has the same rewards, so two builds compare alike: the usual ones are already in
+			if not questRewards.usual(reward) then
+				table.insert(warnings, string.format("'%s' is a campaign quest reward, not a passive: every build is "
+					.. "given the same usual ones", tostring(ref)))
+			end
+		elseif candidates then
 			pending[#pending + 1] = candidates
 		end
 	end
@@ -1077,12 +1087,14 @@ end
 -- gem like Herald of Blood (its Bleeding bonus) can look useless when it isn't. Cached per gem level.
 local unmodelledCache = {}
 
-local function unmodelledLines(gem)
+-- stageStat: a main skill's "per additional stage" stat while its number leaves stages out (per_second.lua).
+local function unmodelledLines(gem, stageStat)
 	local effect = gem.gemData and gem.gemData.grantedEffect
 	if not (effect and effect.statSets and data.describeStats) then
 		return nil
 	end
 	local key = tostring(effect.id) .. "|" .. tostring(gem.level) .. "|" .. tostring(gem.quality)
+		.. "|" .. tostring(stageStat)
 	if unmodelledCache[key] == nil then
 		local lines = {}
 		for _, statSet in ipairs(effect.statSets) do
@@ -1091,7 +1103,8 @@ local function unmodelledLines(gem)
 				local okDesc, descriptions, lineMap = pcall(data.describeStats, stats, statSet.statDescriptionScope)
 				for _, line in ipairs(okDesc and descriptions or {}) do
 					local stat = lineMap and lineMap[line]
-					if stat and not (statSet.statMap and statSet.statMap[stat]) and not data.skillStatMap[stat] then
+					local counted = statSet.statMap and statSet.statMap[stat] or data.skillStatMap[stat]
+					if stat and (not counted or stat == stageStat) then
 						lines[#lines + 1] = line
 					end
 				end
@@ -1118,7 +1131,9 @@ local function collectUnmodelled()
 				if mainActive and gem.enabled ~= false and name and not mainChecked then
 					-- the main skill is the group's first active gem; any other active gem is checked as below
 					mainChecked, seen[name] = true, true
-					local lines = unmodelledLines(gem)
+					local perUse = build.calcsTab.mainOutput and build.calcsTab.mainOutput.ExaltPerUse
+					local known = type(perUse) == "table" and perUse.stages and perSecond.STAGES[perUse.id]
+					local lines = unmodelledLines(gem, known and known.stat or nil)
 					mainLines = lines and #lines > 0 and { gem = name, lines = lines } or nil
 				elseif gem.enabled ~= false and name and not seen[name] then
 					seen[name] = true
@@ -1579,6 +1594,7 @@ local function assemble(b)
 	local spec = build.spec
 	indexNodes(spec)
 	selectClass(spec, b.class, b.ascendancy, warnings)
+	questRewards.allocateUsual(spec)
 	setLevel(tonumber(b.level) or 90)
 	-- Items first: item-granted skills add their own socket groups.
 	addItems(b.items, warnings)
@@ -1653,6 +1669,19 @@ local function loadXml(xml, name, config, reset, warnings)
 	frame()
 	if not build.spec then
 		error("PoB could not load this build", 0)
+	end
+	-- A code with none of the quest rewards' passives is from before Path of Building had them (or never had
+	-- them ticked): give it the usual ones. A Path of Building that still has them in its Configuration tab
+	-- (0.26.0 and older) counts them itself.
+	if not configOption(questRewards.USUAL["Gembloom Skull"].key) then
+		if questRewards.giveLoaded(build) > 0 then
+			local chosen = questRewards.chosenInConfig(build.configTab.input)
+			table.insert(warnings, "this code has no campaign quest rewards on its passive tree (older Path of Building "
+				.. "versions kept them in the Configuration tab), so the usual ones are counted: Spirit, life, mana and "
+				.. "resistances" .. (chosen > 0 and string.format("; the %d it picked an option for %s left out", chosen,
+				chosen == 1 and "is" or "are") or ""))
+		end
+		build.buildFlag = true
 	end
 	-- a code's choice passive options are its own choices
 	for id, node in pairs(build.spec.allocNodes or {}) do

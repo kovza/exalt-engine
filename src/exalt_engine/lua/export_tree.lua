@@ -6,6 +6,7 @@
 --   treeVersion, bounds = {minX, minY, maxX, maxY},
 --   classes = [ {id, name, startNode, ascendancies = [ {id, name, startNode} ]} ],
 --   nodes = { ["<id>"] = { n = name, t = type, x, y, s = {stat lines}, a = ascendancy?, attr = true?,
+--                          q = true? (a campaign quest reward: free, not a passive point),
 --                          o = { {e = effect id, n = option name, s = {stat lines}} }? (a choice passive) } },
 --   edges = [ [a, b] | [a, b, cx, cy, r] ]   -- 5 entries = arc on a group orbit (centre cx,cy radius r)
 -- }
@@ -13,6 +14,7 @@
 local writeOpen = io.open
 local boot = require("pob_boot")
 local choices = require("choices")
+local questRewards = require("quest_rewards")
 local outPath = assert(boot.args[1], "usage: export_tree.lua <out.json>")
 
 local tree = build.spec.tree
@@ -46,6 +48,7 @@ for id, node in pairs(tree.nodes) do
 			a = node.ascendancyName,
 			attr = node.isAttribute or nil,
 			o = options,
+			q = questRewards.isReward(node) or nil,
 		}
 		ids[#ids + 1] = id
 	end
