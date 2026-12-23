@@ -59,5 +59,6 @@ browser; there is no backend.
 - GitHub Pages: the workflow in `.github/workflows/pages.yml` publishes the public site (enable
   Pages → "GitHub Actions" in the repository settings). `scripts/build_site.py _site` builds it:
   `viewer/` without its tests, plus the pages in `website/` (About, How to set up, Privacy, Terms),
-  header links to About and How to set up, and footer links to Privacy and Terms. Only the public site
-  has those pages; the local viewer and release wheels don't. It is served at exaltengine.com.
+  header links to About, How to set up ("Get started") and GitHub, a "Not set up yet?" line on New
+  Build, and footer links to GitHub, Privacy and Terms. Only the public site has those pages and
+  links; the local viewer and release wheels don't. It is served at exaltengine.com.

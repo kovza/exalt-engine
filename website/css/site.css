@@ -86,3 +86,138 @@
   border-radius: 8px;
   background: rgba(231, 195, 90, 0.08);
 }
+
+/* ---------- About ---------- */
+
+.site-page.about {
+  max-width: calc(1000px + 2 * var(--page-pad));
+}
+
+.site-page.about > .panel {
+  max-width: none;
+}
+
+.about-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--g-xl);
+  align-items: center;
+  padding: var(--g-xl);
+}
+
+.about-hero h1 {
+  font: 700 36px/42px var(--font-display);
+  letter-spacing: -0.5px;
+  text-wrap: balance;
+}
+
+.about-lead {
+  margin: 12px 0 0;
+  max-width: 58ch;
+  font-size: 16px;
+  line-height: 25px;
+  color: var(--on-surface-variant);
+}
+
+.about-hero .input-actions {
+  margin-top: 20px;
+}
+
+.about-by {
+  margin: var(--g-md) 0 0;
+  color: var(--muted);
+}
+
+.about-logo {
+  border-radius: var(--r-md);
+}
+
+.about-heading {
+  margin: 0 0 12px;
+  font-size: 1.3rem;
+}
+
+.about-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--g-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.about-steps li {
+  counter-increment: step;
+  padding: 20px;
+}
+
+.about-steps h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 var(--g-sm);
+}
+
+.about-steps h3::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-highest);
+  color: var(--primary);
+  font: 600 14px/1 var(--font-mono);
+}
+
+.about-steps p {
+  margin: 0;
+  color: var(--on-surface-variant);
+}
+
+.about-after {
+  margin: 12px 0 0;
+  color: var(--muted);
+}
+
+.about-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--g-lg);
+}
+
+@media (max-width: 860px) {
+  .about-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .about-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--g-md);
+    padding: var(--g-lg) var(--g-md);
+  }
+
+  .about-logo {
+    order: -1;
+    width: 112px;
+    height: 112px;
+  }
+
+  .about-hero h1 {
+    font-size: 28px;
+    line-height: 34px;
+  }
+
+  .about-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .about-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

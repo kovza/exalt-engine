@@ -4,8 +4,9 @@
     python3 scripts/build_site.py _site
 
 The site is viewer/ (without its browser tests) plus the pages in website/ (About, How to set
-up, Privacy, Terms). Only this copy gets those pages, the header links to About and How to set up, and
-the footer links to Privacy and Terms: viewer/ itself is what the MCP server serves on 127.0.0.1 and
+up, Privacy, Terms). Only this copy gets those pages, the header links to About, How to set up ("Get
+started") and GitHub, the "Not set up yet?" line on New Build, and the footer links to GitHub, Privacy
+and Terms: viewer/ itself is what the MCP server serves on 127.0.0.1 and
 what release wheels carry, and the local viewer leaves them out.
 
 The site's data/icons.json has no skill icons (they are Grinding Gear Games' art, which only users'
@@ -26,13 +27,38 @@ WEBSITE = ROOT / "website"
 SUPPORTS = ROOT / "src" / "exalt_engine" / "data" / "supports.json"
 ICONS_JSON = "data/icons.json"
 
+REPO = "https://github.com/kovza/exalt-engine"
+# GitHub's own mark, drawn in the text's colour
+GITHUB_MARK = (
+    '<svg class="github-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="'
+    "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.0"
+    "1.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82."
+    "72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-"
+    ".08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2"
+    ".2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54"
+    ".73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+    '"/></svg>'
+)
+
 # viewer pages that get the public header links, after their tabs (each has one <nav> in its header),
-# and the footer links, before the site's address (each has one in its footer)
+# and the footer links, before the site's address (each has one in its footer). website/'s pages have
+# the same links written out
 PAGES_WITH_LINKS = ("index.html", "start.html")
-NAV_LINKS = '  <a href="about.html">About</a>\n        <a href="setup.html">How to set up</a>\n      </nav>'
+NAV_LINKS = ('  <span class="app-public">\n'
+             '          <a href="about.html">About</a>\n'
+             '          <a class="app-cta" href="setup.html">Get started</a>\n'
+             f'          <a class="app-github" href="{REPO}" rel="noopener noreferrer" aria-label="Exalt Engine on GitHub"'
+             f' title="GitHub">{GITHUB_MARK}</a>\n'
+             '        </span>\n'
+             '      </nav>')
 ADDRESS = '<p class="site-address">'
-FOOTER_LINKS = ('<p class="site-links"><a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>\n'
+FOOTER_LINKS = (f'<p class="site-links"><a class="github-link" href="{REPO}" rel="noopener noreferrer">{GITHUB_MARK} GitHub</a>'
+                ' &middot; <a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a></p>\n'
                 f'      {ADDRESS}')
+# New Build's prompt needs a connected AI app, so the site's copy says where to start
+START_PAGE = "start.html"
+START_TAGLINE = '<p class="tagline">Pick a class, copy the prompt, paste it into your AI chat.</p>'
+START_SETUP = f'{START_TAGLINE}\n      <p class="start-setup">Not set up yet? <a href="setup.html">Get started</a></p>'
 
 
 def _files(base: Path, skip_dirs: set[str]) -> list[tuple[Path, Path]]:
@@ -90,6 +116,8 @@ def build(out: Path, viewer: Path = VIEWER, website: Path = WEBSITE, supports: P
             html = src.read_text(encoding="utf-8")
             html = _add_once(html, "</nav>", NAV_LINKS, rel.name)
             html = _add_once(html, ADDRESS, FOOTER_LINKS, rel.name)
+            if rel.name == START_PAGE:
+                html = _add_once(html, START_TAGLINE, START_SETUP, rel.name)
             dest.write_text(html, encoding="utf-8", newline="\n")
         elif src.is_relative_to(viewer) and rel.as_posix() == ICONS_JSON:
             # no icons (the public site never has the art), but the support colours
