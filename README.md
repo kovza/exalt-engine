@@ -327,6 +327,12 @@ for a new version when your AI app starts it.
 Games, and are never part of Exalt Engine itself: they're downloaded from Path of Building's GitHub
 onto your computer and checked first. The public site shows initials and plain dots instead.
 
+The portraits are about 5 MB in Exalt Engine 0.1.1, and one file of about 49 MB from the release that
+brings Path of Building 0.27.0. They're downloaded once, and again only when they change. Making a
+build never waits for them: until the first download is ready, you see class initials. To skip them, set
+`EXALT_PORTRAITS=off` ([how to change settings](https://github.com/kovza/exalt-engine/blob/main/docs/SETUP.md#settings-environment-variables)).
+The Claude Desktop extension has no such setting.
+
 **My AI app wasn't found, or something isn't working.** The first command shows which apps were
 found, and the second prints the settings to add to your app by hand:
 

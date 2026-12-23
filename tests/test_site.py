@@ -454,6 +454,18 @@ def test_the_privacy_page_names_every_host_the_engine_reaches(site):
     assert {"EXALT_UPDATE_CHECK", "EXALT_PORTRAITS", "EXALT_ICONS"} <= set(re.findall(r"EXALT_[A-Z_]+", text))
 
 
+def test_the_readme_and_the_privacy_page_say_how_big_the_portraits_are(site):
+    # 4.6 MB in ten sheets to Path of Building 0.26.0 (Exalt Engine 0.1.1), one 49.1 MB file from 0.27.0
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    privacy = _parse(site / "privacy.html").text
+    for text in (readme, privacy):
+        assert "The portraits are about 5 MB in Exalt Engine 0.1.1, and one file of about 49 MB from the release " \
+               "that brings Path of Building 0.27.0." in text
+        assert "Making a build never waits for them: until the first download is ready, you see class initials." in text
+        assert "EXALT_PORTRAITS=off" in text
+        assert "The Claude Desktop extension has no such setting" in text
+
+
 def test_privacy_and_terms_say_what_was_agreed(site):
     privacy = _parse(site / "privacy.html").text
     assert "Exalt Engine collects nothing about you" in privacy
@@ -465,6 +477,10 @@ def test_privacy_and_terms_say_what_was_agreed(site):
     assert "BUILD_TTL_S = 30 * 24 * 3600" in (src / "build_links.py").read_text(encoding="utf-8")
     assert "RUN_TTL = timedelta(days=7)" in (src / "tuning.py").read_text(encoding="utf-8")
     assert "~/Library/Application Support/exalt-engine/" in (src / "saved_builds.py").read_text(encoding="utf-8")
+    # the folder paths may wrap, or the page scrolls sideways on narrow phones
+    html = (site / "privacy.html").read_text(encoding="utf-8")
+    assert len(re.findall(r'<li>(?:macOS|Windows|Linux): <code class="path">', html)) == 3
+    assert ".prose code.path {\n  white-space: normal;" in (site / "css" / "site.css").read_text(encoding="utf-8")
     terms = _parse(site / "terms.html").text
     assert "MIT License" in terms and "provided as is, without warranty of any kind" in terms
     assert "not affiliated with or endorsed by Grinding Gear Games" in terms

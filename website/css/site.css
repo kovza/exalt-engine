@@ -51,6 +51,14 @@
   white-space: nowrap; /* never split a command at its hyphens */
 }
 
+/* a folder path is too long for a narrow phone: it may go on to a second line */
+.prose code.path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 .prose pre {
   margin: 0.4rem 0 0;
   padding: 10px 12px;
