@@ -148,4 +148,7 @@ def test_player_pages_link_the_release_file():
     for page in ("README.md", "website/setup.html", "docs/AI-APPS.md"):
         text = (ROOT / page).read_text(encoding="utf-8")
         assert bm.DOWNLOAD_URL in text, page
-        assert "Settings &gt; Extensions" in text or "Settings > Extensions" in text, page
+        text = " ".join(text.replace("&gt;", ">").replace("→", ">").split())
+        assert "Settings > Desktop app > Extensions" in text and "Settings > Extensions" not in text, page
+    # the extension's own description, shown in Claude Desktop, says the same
+    assert "Settings > Desktop app > Extensions" in bm.LONG_DESCRIPTION and "Settings > Extensions" not in bm.LONG_DESCRIPTION

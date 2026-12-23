@@ -69,13 +69,13 @@ def test_the_bug_form_asks_what_contributing_asks():
 
 
 def readme_apps():
-    """The apps named in the README's Install headings, before "Any other app"."""
+    """The apps named in the README's Install headings, before "Any other ... app"."""
     install = (ROOT / "README.md").read_text(encoding="utf-8").split("\n## Install\n", 1)[1]
-    install = install.split("\n### Any other app", 1)[0]
+    install = install.split("\n### Any other ", 1)[0]
     apps = []
     for heading in re.findall(r"^### (.+)$", install, re.M):
         heading = re.sub(r" \([^)]*\)", "", heading)
-        apps += [re.sub(r"^the ", "", a.strip(), flags=re.I) for a in re.split(r", | and ", heading)]
+        apps += [re.sub(r"^the ", "", a.strip(), flags=re.I) for a in re.split(r", | and | & ", heading)]
     return apps
 
 
@@ -84,7 +84,7 @@ def test_the_bug_form_names_every_app_the_readme_covers():
     apps = readme_apps()
     assert {"Claude Desktop", "Codex", "VS Code"} <= set(apps)
     for app in apps:
-        assert f"        - {app}" in text, app
+        assert f"        - {app}".lower() in text.lower(), app  # "ChatGPT Desktop" is the "ChatGPT desktop app"
 
 
 def test_the_feature_form_points_at_planned():

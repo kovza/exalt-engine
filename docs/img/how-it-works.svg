@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d">
   <title id="t">How Exalt Engine works</title>
-  <desc id="d">You ask your AI app for a build, and it comes up with 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
+  <desc id="d">You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 10 5 0 10z" fill="#dfb366"/>
@@ -21,22 +21,28 @@
     .line { stroke: #6b748a; stroke-width: 2; fill: none; }
     .back { stroke: #dfb366; stroke-width: 2; fill: none; }
     .result { font-size: 16px; fill: #e5e9f0; }
+    .muted { font-size: 13px; font-weight: 600; fill: #7f889c; }
   </style>
 
   <rect width="960" height="380" rx="16" fill="#0f1117"/>
 
   <!-- 1. You -->
   <rect class="card" x="20" y="32" width="200" height="200" rx="12"/>
-  <text class="title" x="40" y="68">You</text>
-  <text class="quote" x="40" y="104">“Make me a strong</text>
-  <text class="quote" x="40" y="124">Spark build”</text>
+  <circle cx="54" cy="62" r="16" fill="#2a3042"/>
+  <circle cx="54" cy="57" r="5" fill="#c3c9d6"/>
+  <path d="M45 71a9 8 0 0 1 18 0z" fill="#c3c9d6"/>
+  <text class="title" x="80" y="69">You</text>
+  <text class="quote" x="40" y="106">“Make me a strong</text>
+  <text class="quote" x="40" y="126">Spark build”</text>
 
   <!-- 2. Your AI app -->
   <rect class="card" x="260" y="32" width="200" height="200" rx="12"/>
   <text class="title" x="280" y="68">Your AI app</text>
-  <text class="body" x="280" y="104">The one you already</text>
-  <text class="body" x="280" y="124">use. It comes up with</text>
-  <text class="body" x="280" y="144">4 or 5 build ideas.</text>
+  <text class="muted" x="280" y="88">ChatGPT, Claude and more</text>
+  <text class="body" x="280" y="116">Reads the latest patch</text>
+  <text class="body" x="280" y="136">notes when it can, then</text>
+  <text class="body" x="280" y="156">suggests 4 or 5 build</text>
+  <text class="body" x="280" y="176">ideas.</text>
 
   <!-- 3. Exalt Engine -->
   <rect class="hero" x="500" y="32" width="200" height="200" rx="12"/>

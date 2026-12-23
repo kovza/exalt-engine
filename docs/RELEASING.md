@@ -111,7 +111,7 @@ To try the build without publishing, run *Actions → Release → Run workflow* 
 ### The Claude Code plugin
 
 `plugins/exalt-engine` starts `uvx exalt-engine==X.Y.Z serve --plugin`: one exact version, because
-Anthropic's plugin directory doesn't take `@latest` (see [PLUGIN-PLAN.md](PLUGIN-PLAN.md)). Its
+Anthropic's plugin directory doesn't take `@latest`. Its
 version moves with the package's (step 1 above; the weekly Path of Building update bumps it too).
 After PyPI publishes, the `plugin-branch` job fast-forwards the branch `release` to the tag's commit
 (it creates the branch the first time, and leaves it where it is when the tag is older). The plugin

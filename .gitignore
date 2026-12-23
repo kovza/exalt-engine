@@ -9,5 +9,8 @@ dist/
 build/
 _site/
 
-# the builders' local working notes: kept on this computer, never published
+# local working notes, never published
 /CLAUDE.md
+/docs/PLUGIN-PLAN.md
+/docs/LISTINGS.md
+/docs/DOMAIN.md

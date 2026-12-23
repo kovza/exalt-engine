@@ -53,7 +53,7 @@ Building code and a viewer link.
 It runs on your computer: no API keys and no accounts. Claude Desktop downloads Exalt Engine the first \
 time it starts (this takes a minute), and the newest version each time it starts it again.
 
-**To update:** turn Exalt Engine off and on in Settings > Extensions, or quit Claude Desktop fully.
+**To update:** turn Exalt Engine off and on in Settings > Desktop app > Extensions, or quit Claude Desktop fully.
 
 Unofficial fan project, not affiliated with Grinding Gear Games."""
 

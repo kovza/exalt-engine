@@ -3,9 +3,8 @@
 `uvx exalt-engine setup` sets up the apps it knows about for you (see the [README](../README.md#install)).
 This page is for doing it by hand, app by app, and for apps that `setup` doesn't know yet.
 
-> **Not tested yet.** Every step below starts Exalt Engine with `uvx exalt-engine@latest`, which
-> downloads it from PyPI. Exalt Engine isn't on PyPI until the public release, so most of these steps
-> can't be tried until then; the sections that were tried say so. Each section says where its steps come from and when that page was
+> Every step below starts Exalt Engine with `uvx exalt-engine@latest`, which downloads it from PyPI.
+> Each section says which of its steps were tried, where its steps come from and when that page was
 > checked. AI apps change their settings often: if a step doesn't match what you see, the app's own
 > page is the one to trust.
 
@@ -19,7 +18,8 @@ Every app needs the same two things:
 find `uvx`, put the full path to `uvx` in its place: `uvx exalt-engine setup --print-config` prints it
 for your computer (for example `/Users/you/.local/bin/uvx` on a Mac).
 
-After adding Exalt Engine, restart the app (or refresh its MCP list) and ask:
+After adding Exalt Engine, quit the app fully (not just close the window) and open it again, or
+refresh its MCP list, then ask:
 *"Use exalt-engine to make me a strong Path of Exile 2 build."*
 
 ## Which route for which app
@@ -27,8 +27,8 @@ After adding Exalt Engine, restart the app (or refresh its MCP list) and ask:
 | App | `setup` | Our plugin |
 |---|---|---|
 | Claude Code | yes | `/plugin install exalt-engine --marketplace kovza/exalt-engine#release` |
-| Claude Desktop | checks for the [extension](#claude-desktop) | in the Code tab and in Cowork on your computer; not in Chat |
-| Codex CLI and the ChatGPT desktop app | no: [the plugin, or by hand](#codex-and-the-chatgpt-desktop-app) | `codex plugin marketplace add kovza/exalt-engine --ref release` (the main way; tested) |
+| Claude Desktop | checks for the [extension](#claude-desktop) | a last resort: Claude Desktop's own Add marketplace (`kovza/exalt-engine`, main branch only); it runs in Chat, the Code tab and Cowork on your computer |
+| Codex CLI and the ChatGPT desktop app | no: [the plugin, or by hand](#codex-and-the-chatgpt-desktop-app) | the main way, tested: in the ChatGPT desktop app, Settings > Plugins > Add > Add a marketplace (`kovza/exalt-engine`, Git ref `release`); in a terminal, `codex plugin marketplace add kovza/exalt-engine --ref release` |
 | Codex IDE extension | no: the same file as the CLI | no plugins in the IDE extension |
 | ChatGPT on the web or phone | [not possible](#chatgpt-on-the-web-not-possible) | not possible |
 | Antigravity | yes | not yet: it needs its own manifest |
@@ -41,21 +41,32 @@ After adding Exalt Engine, restart the app (or refresh its MCP list) and ask:
 The plugin is the Claude Code plugin in this repository (`.claude-plugin/marketplace.json` and
 `plugins/exalt-engine`); these apps read that format as it is, by their docs as checked on
 21 December 2026. Codex and the ChatGPT desktop app read the plugin's `.codex-plugin/plugin.json`
-first, which repeats it and adds the logo and listing they show. It needs the repository to be public and Exalt Engine on PyPI, and it starts one
-exact version (`exalt-engine==X.Y.Z`), so it updates when the plugin updates, not on each restart. Use
-one route per app, the plugin or `setup`: with both, the app may list every tool twice. uv is needed
-either way. Of the plugin routes, only Codex and the ChatGPT desktop app's has been tried (on
-21 December 2026, with a local copy of the marketplace); the others, VS Code's among them, are not
-tested yet.
+first, which repeats it and adds the logo and listing they show. It starts one exact version
+(`exalt-engine==X.Y.Z`), so it updates when the plugin updates, not on each restart. Use one route per
+app, the plugin or `setup`: with both, the app may list every tool twice. uv is needed either way. Of
+the plugin routes, Claude Code's and the ChatGPT desktop app's have been tried on a Mac and on
+Windows, and the `codex` command's on a Mac; Grok Build's, VS Code's and Devin's are not tested yet.
 
 The plugin should come from the `release` branch, which moves only once PyPI has its version. Claude
-Code, Codex and VS Code can pick that branch. Grok Build's and Devin's docs don't say how, so they take
-the main branch, whose plugin can name a version that isn't on PyPI yet for a while after a change:
-one more thing to check before telling players to use them.
+Code, Codex, the ChatGPT desktop app and VS Code can pick that branch. Grok Build's and Devin's docs
+don't say how, and Claude Desktop's own **Add marketplace** turns down `kovza/exalt-engine#release`, so
+they take the main branch, whose plugin can name a version that isn't on PyPI yet for a while after a
+change: one more thing to check before telling players to use them.
 
 ## Claude Code
 
-`setup` does this for you. By hand, in a terminal:
+**Main way: the Exalt Engine plugin** (tried on a Mac and on Windows). [Install uv](../README.md#installing-uv),
+then inside Claude Code:
+
+```
+/plugin install exalt-engine --marketplace kovza/exalt-engine#release
+```
+
+(`#release` picks the `release` branch.) It starts one exact version, so it updates when the plugin
+updates (run `/plugin` to update it), not on each restart. How the plugin is released:
+[RELEASING.md](RELEASING.md#the-claude-code-plugin).
+
+**Or add it as a server:** `setup` does this for you. By hand, in a terminal:
 
 ```bash
 claude mcp add --scope user exalt-engine -- uvx exalt-engine@latest
@@ -66,19 +77,9 @@ you're in). The `--` separates Claude Code's own options from the command that s
 `claude mcp list` shows it, `/mcp` inside Claude Code shows its status, and
 `claude mcp remove exalt-engine` takes it out.
 
-**Or the Exalt Engine plugin** (once the repository is public), inside Claude Code:
-
-```
-/plugin install exalt-engine --marketplace kovza/exalt-engine#release
-```
-
-(`#release` picks the `release` branch.)
-
-It starts one exact version, so it updates when the plugin updates (run `/plugin` to update it), not
-on each restart. Use one route, the plugin or `setup`: with both, Claude Code has every tool twice.
-`setup` leaves Claude Code alone when it finds the plugin, and warns when its own entry is there too;
-`uvx exalt-engine setup --remove --client claude-code` takes that one out. How the plugin is made and
-released: [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
+Use one route, the plugin or the server entry: with both, Claude Code has every tool twice. `setup`
+leaves Claude Code alone when it finds the plugin, and warns when its own entry is there too;
+`uvx exalt-engine setup --remove --client claude-code` takes that one out.
 
 *Sources: [code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp), checked 20 December 2026;
 [installing plugins](https://code.claude.com/docs/en/plugins/install) and the
@@ -87,30 +88,44 @@ released: [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
 ## Codex and the ChatGPT desktop app
 
 The Codex app is now part of the ChatGPT desktop app (`codex app` opens it). The ChatGPT desktop app,
-the Codex CLI and the Codex IDE extension share one settings file, so one server entry covers all three;
-the plugin covers the CLI and the desktop app. `setup` doesn't do Codex yet.
+the Codex CLI and the Codex IDE extension share one settings file, so one install covers them: the
+plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do Codex yet.
+Every way below runs `uvx`, so [install uv](../README.md#installing-uv) first. In the ChatGPT desktop
+app, Exalt Engine works only in threads that run on your computer.
 
-**Main way: the Exalt Engine plugin** (once the repository is public; tested on 21 December 2026 with
-a local copy of the marketplace, in Codex and the ChatGPT desktop app). Codex reads Claude Code's
-plugin format, and the plugin's own `.codex-plugin/plugin.json` adds the logo it shows. In a terminal:
-
-```bash
-codex plugin marketplace add kovza/exalt-engine --ref release
-```
-
-then `/plugins` in the Codex CLI, or the Plugins tab in the ChatGPT desktop app, and install
-**exalt-engine**. Start a new thread afterwards. In the ChatGPT desktop app, Exalt Engine works only in
-threads that run on your computer. `codex plugin marketplace upgrade` updates it. A ChatGPT workspace
-admin can also import the marketplace from GitHub for the whole workspace.
+**Main way: the Exalt Engine plugin, from the ChatGPT desktop app** (tested on a Mac and on Windows,
+22 December 2026). Go to **Settings** > **Plugins** > **Add** > **Add a marketplace**. Enter
+`kovza/exalt-engine` as the source and `release` as the Git ref, leave Sparse paths empty, and click
+**Add marketplace**. Then install **exalt-engine** from the **Personal** list (the **+** button) and
+start a new thread. Codex reads Claude Code's plugin format, and the plugin's own
+`.codex-plugin/plugin.json` adds the logo it shows. A ChatGPT workspace admin can also import the
+marketplace from GitHub for the whole workspace.
 
 The plugin gives Exalt Engine 60 seconds to start (`startup_timeout_sec = 60` in its own `.mcp.json`,
 which Codex reads). Codex's docs give a server 10 seconds by default (the Codex in the ChatGPT desktop
 app, version 0.179, gave 30 in our test), and the first start downloads Exalt Engine: 4–6 seconds on a
 fast connection, longer on a slow one. Each Exalt Engine tool call takes about 10–15 seconds on a
-recent computer, inside Codex's default 60-second limit per call.
+recent computer, inside Codex's default 60-second limit per call. `codex plugin marketplace upgrade`
+updates the plugin.
 
-**Or add it as a server**, for the IDE extension (which takes no plugins) or without the `codex`
-command. Add this to `~/.codex/config.toml` (create the file if it isn't there):
+**Or add it as a server, from the ChatGPT desktop app** (tested on a Mac and on Windows, 22 December
+2026). First run `uvx exalt-engine@latest --version` in a terminal: it downloads Exalt Engine, so the
+first start is quick (this form has no start time setting). Then go to **Settings** > **Plugins** >
+**Add** > **Add MCP server**. Name it `exalt-engine`, choose **STDIO**, set Command to launch to `uvx`
+and Arguments to `exalt-engine@latest`, leave the rest empty, click **Save** and start a new thread.
+This route starts `@latest`, so it updates on each restart.
+
+**Or the plugin, with the `codex` command** (tested on a Mac, 21 December 2026). In a terminal:
+
+```bash
+codex plugin marketplace add kovza/exalt-engine --ref release
+```
+
+then `/plugins` in the Codex CLI, install **exalt-engine** and start a new thread.
+
+**Or add it as a server by hand**, for the IDE extension (which takes no plugins). Add this to
+`~/.codex/config.toml` (on Windows, `%USERPROFILE%\.codex\config.toml`; create the file if it isn't
+there):
 
 ```toml
 [mcp_servers.exalt-engine]
@@ -121,9 +136,9 @@ startup_timeout_sec = 60
 
 Or from a terminal: `codex mcp add exalt-engine -- uvx exalt-engine@latest` (then add the
 `startup_timeout_sec` line by hand). `codex mcp list` shows it, and `codex mcp remove exalt-engine`
-takes it out. In the ChatGPT desktop app, **Settings** > **MCP servers** adds one too (choose
-**STDIO**; not tested yet). This route starts `@latest`, so it updates on each restart. Use one route,
-the plugin or the server entry: with both, Codex may list every tool twice.
+takes it out. A server entry starts `@latest`, so it updates on each restart.
+
+Use one way, the plugin or a server entry: with both, Codex may list every tool twice.
 
 *Sources: [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), [the config reference](https://learn.chatgpt.com/docs/config-file/config-reference),
 [plugins](https://learn.chatgpt.com/docs/plugins), [building plugins](https://developers.openai.com/plugins/build/plugins)
@@ -219,7 +234,7 @@ add this to `~/.cursor/mcp.json` (or `.cursor/mcp.json` inside one project):
 Then switch it on under **Customize** in the sidebar.
 
 Grok Build's terminal app reads the same file. **Or the Exalt Engine plugin** in the terminal app (not
-tested yet; once the repository is public): it reads Claude Code's plugins as they are.
+tested yet): it reads Claude Code's plugins as they are.
 
 ```bash
 grok plugin marketplace add kovza/exalt-engine
@@ -262,7 +277,7 @@ that file any more; where an earlier `setup` put it there, it keeps that entry u
 hand. The Copilot CLI uses the same file, but `setup` only writes it when it finds VS Code (or you
 ask with `--client vscode`).
 
-**Or the Exalt Engine plugin** (not tested yet; once the repository is public). VS Code's agent plugins
+**Or the Exalt Engine plugin** (not tested yet). VS Code's agent plugins
 read Claude Code's plugin format. They're experimental: turn on `chat.plugins.enabled`, add
 `kovza/exalt-engine#release` to the `chat.plugins.marketplaces` setting, and install **exalt-engine**
 from **Agent Customizations** > **Browse**.
@@ -304,7 +319,7 @@ file has comments, `setup` leaves it alone and says so). An older Windsurf that 
 Desktop yet only reads the old file: `setup` says so when it finds only Windsurf's folder, and you add
 the entry above to that file by hand.
 
-**Or the Exalt Engine plugin** (not tested yet; once the repository is public). Devin installs Claude
+**Or the Exalt Engine plugin** (not tested yet). Devin installs Claude
 Code plugins as they are, straight from GitHub:
 
 ```bash
@@ -329,8 +344,10 @@ The easy route in Claude Desktop is Exalt Engine's desktop extension (a `.mcpb` 
 need to install uv, and turning it off and on updates it. It's on each release's page:
 
 1. Download [exalt-engine.mcpb](https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb).
-2. Open it: double-click it, or drag it onto Claude Desktop. Click **Install**. The file isn't
-   signed, so Claude Desktop may ask you to confirm first.
+2. Double-click it and click **Install**. If nothing happens (double-clicking the file may not open
+   Claude Desktop on Windows), go to **Settings > Desktop app > Extensions** in Claude Desktop and drag
+   the file in, or click **Advanced settings > Install Extension…** and choose the file. Then click
+   **Install**. The file isn't signed, so Claude Desktop may ask you to confirm first.
 3. Ask for a build. The first start downloads Exalt Engine and its Python, which takes a minute.
 
 You don't need to install uv for this: Claude Desktop uses the uv on your computer if there is one,
@@ -338,22 +355,27 @@ and otherwise downloads its own (so its code says; not yet tried on a computer w
 extension starts `uv tool run exalt-engine@latest`, the same as the other apps, so you never
 reinstall it for a new version.
 
-The [Exalt Engine plugin](#claude-code) also works in Claude Desktop, but not in Chat: in the **Code**
-tab, and in Cowork sessions that run on your computer. For Chat, use the extension (or the
-settings file, below).
+The [Exalt Engine plugin](#claude-code) also works in Claude Desktop: in Chat, in the **Code** tab,
+and in Cowork sessions that run on your computer. (Anthropic's platform table says Chat ignores local
+servers that come in plugins, but Chat ran it in our test on 22 December 2026.) Claude Desktop's own
+**Explore** > **Plugins** > **Add** > **Add marketplace** adds it: it takes `kovza/exalt-engine` but not
+`#release`, so it follows the main branch, and right after an update it can fail to start for up to a
+day. The extension stays the main way; the setup page gives the marketplace only as a last resort,
+for when the extension file won't install.
 
 `uvx exalt-engine setup` doesn't install the extension: it says whether it's installed and gives you
 the link if not.
 
-- **To update:** turn Exalt Engine off and on in Settings > Extensions, or quit Claude Desktop fully.
+- **To update:** turn Exalt Engine off and on in Settings > Desktop app > Extensions, or quit Claude
+  Desktop fully.
   Updates arrive when Exalt Engine starts afresh. On a Mac, Claude Desktop sometimes keeps running in
   the background after you quit it (for example while apps you installed from Claude are open), and
   then it doesn't start afresh: turning it off and on always works.
-- **If it doesn't start:** Settings > Extensions shows its status, and its log is
+- **If it doesn't start:** Settings > Desktop app > Extensions shows its status, and its log is
   `mcp-server-Exalt Engine.log`, in `~/Library/Logs/Claude` on a Mac (on Windows, in Claude Desktop's
   logs folder). Each start needs a connection to PyPI, the Python package index, to check for a newer
   version.
-- **To remove it:** Settings > Extensions, Exalt Engine, Uninstall.
+- **To remove it:** Settings > Desktop app > Extensions, Exalt Engine, Uninstall.
 
 **By hand, if you can't use the extension:** Claude Desktop also runs the servers in its settings
 file, `claude_desktop_config.json`, in Chat too. This route needs [uv](https://docs.astral.sh/uv/).
@@ -386,21 +408,21 @@ The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on
   Mac (on Windows, in Claude Desktop's logs folder).
 
 *Sources: [github.com/modelcontextprotocol/mcpb](https://github.com/modelcontextprotocol/mcpb), and
-tried with a test extension in Claude Desktop 19.39161 on macOS, 21 December 2026 (not yet tried on
-Windows or on a computer without uv); the settings file tried in the same Claude Desktop on macOS,
+tried with a test extension in Claude Desktop 19.39161 on macOS, 21 December 2026, and the released
+extension installed from **Settings > Desktop app > Extensions** on Windows, 22 December 2026 (not yet
+tried on a computer without uv); the settings file tried in the same Claude Desktop on macOS,
 21 December 2026, with a local copy of Exalt Engine: an ordinary chat listed its tools and ran one
 (not yet tried on Windows);
 where plugins run:
-[platform support](https://claude.com/docs/plugins/platform-support), checked 21 December 2026.*
+[platform support](https://claude.com/docs/plugins/platform-support), checked 21 December 2026, and the
+plugin added through Claude Desktop's own Add marketplace ran in Chat in our test, 22 December 2026.*
 
 ## For later: listings in app stores
 
-The texts to paste into each listing are in [LISTINGS.md](LISTINGS.md), and the plan for the Claude
-Code plugin is in [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
-
-Only the Claude Code plugin is built; the rest is what each listing needs, from each app's docs as
-checked on 20 and 21 December 2026. All of them need Exalt Engine on PyPI first, and most need the
-GitHub repository to be public.
+Only the Claude Code plugin (which Codex and the ChatGPT desktop app read too) and the Claude Desktop
+extension are built; the rest is what each listing needs, from each app's docs as checked on 20 and
+21 December 2026. All of them need Exalt Engine on PyPI and most need a public GitHub repository:
+both are in place since 0.1.0.
 
 ### Claude Code plugin (and Anthropic's directory)
 
@@ -408,7 +430,7 @@ GitHub repository to be public.
   `.codex-plugin/plugin.json` for Codex and ChatGPT, a `.mcp.json` that starts
   `uvx exalt-engine==X.Y.Z serve --plugin`, a README and the logo) and our own marketplace,
   `.claude-plugin/marketplace.json`. The directory doesn't take `@latest`, hence the exact version;
-  see [PLUGIN-PLAN.md](PLUGIN-PLAN.md).
+  see [RELEASING.md](RELEASING.md#the-claude-code-plugin).
 - **How players add it:** `/plugin install exalt-engine --marketplace kovza/exalt-engine#release`
   (the `release` branch moves only once PyPI has the version). Codex, the ChatGPT desktop app, VS Code,
   Devin and Grok Build's terminal app read the same marketplace (see

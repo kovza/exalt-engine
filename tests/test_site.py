@@ -149,71 +149,108 @@ def _app_headings(text, start, end):
     return re.findall(r"^### (.+)$", part, re.M) or re.findall(r"<h3[^>]*>([^<]+)</h3>", part)
 
 
+def _readme_sections(readme):
+    # each app's text in the README's Install section, by its ### heading; quote marks and line breaks dropped
+    part = readme[readme.index("## Install\n"):readme.index("### Installing uv\n")]
+    part = re.sub(r"^> ?", "", part, flags=re.M)
+    return {s.split("\n", 1)[0]: " ".join(s.split()) for s in re.split(r"^### ", part, flags=re.M)[1:]}
+
+
 def test_setup_page_lists_the_same_apps_as_the_readme(site):
-    # one heading per app, main way first and "Or" under it, in the same order on both; the setup command
-    # is its own section that says to skip it, so nobody runs it after their app's own way
+    # one heading per app, in the same order on both. The README (22 December 2026 layout) gives each
+    # app a recommended Method 1, the others folded under it; the page gives a main way and "Or" under it.
+    # The setup command is its own section that says to skip it, so nobody runs it after their app's own way
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     html = (site / "setup.html").read_text(encoding="utf-8")
     apps = _app_headings(readme, "## Install\n", "### Installing uv\n")
-    # Jay's order: Claude Desktop, then the ChatGPT desktop app and Codex, then Claude Code and the rest
-    assert apps[:3] == ["Claude Desktop", "The ChatGPT desktop app and Codex", "Claude Code"] and len(apps) == 6
-    assert _app_headings(html, 'id="apps-title"', 'id="uv-title"') == apps
-    lists = {"README": re.split(r"^### ", readme[readme.index("## Install\n"):readme.index("### Installing uv\n")], flags=re.M)[1:],
-             "page": re.split(r"<h3", html[html.index('id="apps-title"'):html.index('id="uv-title"')])[1:]}
-    for name, sections in lists.items():
-        ways = [(s.find("Main way:"), s.find("Or:")) for s in sections]
-        assert sum(main >= 0 for main, _ in ways) == 4, name
-        assert all(main < other for main, other in ways if main >= 0), name  # main way first, "Or" under it
-    for text in (" ".join(readme.split()), " ".join(_parse(site / "setup.html").text.split())):
-        assert "Skip it if your app is already set up its own way above." in text
-        assert "if you use the Claude Code plugin, install the plugin first" in text
-        assert "your app may list every tool twice" in text
+    assert apps[:3] == ["Claude Desktop", "ChatGPT Desktop & Codex", "Claude Code"] and len(apps) == 5
+    # the page uses the README's app headings (22 December 2026); its own words are "&amp;" escaped
+    assert [h.replace("&amp;", "&") for h in _app_headings(html, 'id="apps-title"', 'id="uv-title"')] == apps
+    sections = _readme_sections(readme)
+    for app in apps[:4]:
+        text = sections[app]
+        assert "#### Method 1 — " in text and "(recommended)" in text.split("#### Method 1 — ", 1)[1].split("\n", 1)[0], app
+        assert text.index("Method 1 — ") < text.index("Method 2 — "), app
+        assert text.count("<details>") == text.count("</details>") == text.count("Method ") - 1, app  # extras folded
+    page_ways = re.split(r"<h3", html[html.index('id="apps-title"'):html.index('id="uv-title"')])[1:]
+    ways = [(s.find("Main way:"), s.find("Or:")) for s in page_ways]
+    assert sum(main >= 0 for main, _ in ways) == 4 and len(page_ways) == 5
+    assert all(main < other for main, other in ways if main >= 0)  # main way first, "Or" under it
+    flat = " ".join(re.sub(r"^> ?", "", readme, flags=re.M).split())
+    assert "use only **one installation method** to avoid duplicate tools" in flat
+    assert "quit it fully, not just close the window" in flat
+    assert "Skip this if your app is already set up using one of the methods above." in flat
+    assert "If you use the Claude Code plugin, install the plugin first, and setup will leave Claude Code alone" in flat
+    page = " ".join(_parse(site / "setup.html").text.split())
+    assert "Skip it if your app is already set up its own way above." in page
+    assert "if you use the Claude Code plugin, install the plugin first" in page
+    assert "your app may list every tool twice" in page
     assert "three steps" not in readme.lower() and "three steps" not in html.lower()
-    # The ChatGPT desktop app and Codex (Jay, 22 December 2026): the ChatGPT app's own marketplace button first
+    # ChatGPT on the web: both say so at the top of the ChatGPT section, where its players look
+    chatgpt = sections["ChatGPT Desktop & Codex"]
+    page_chatgpt = page[page.index("ChatGPT Desktop & Codex"):]
+    assert page_chatgpt.startswith("ChatGPT Desktop & Codex Not supported: ChatGPT on the web or on phones")
+    assert page.count("Not supported") == 1
+    assert chatgpt.startswith("ChatGPT Desktop & Codex **Not supported:** ChatGPT on the web or on phones")
+    assert all("Not supported" not in sections[a] for a in apps if a != "ChatGPT Desktop & Codex")
+    # The ChatGPT desktop app and Codex (22 December 2026): the ChatGPT app's own marketplace button first
     # (no terminal), then its Add MCP server form, then the codex command's marketplace. The README stops
     # there; the setup page adds codex mcp add and the settings file by hand. Both routes in the app passed
     # on a Mac and on Windows that day; uv comes first, since every way runs uvx
     marketplace, form, cli = "Add a marketplace", "Add MCP server", "codex plugin marketplace add kovza/exalt-engine --ref release"
-    for text in (readme, html):
-        codex = text[text.index("The ChatGPT desktop app and Codex"):]
-        codex = " ".join(codex[:codex.index("### Claude Code\n" if text is readme else "Claude Code</h3>")].split())
-        assert codex.index("Install uv") < codex.index("Main way:") < codex.index(marketplace) < codex.index(form) < codex.index(cli)
-        assert "kovza/exalt-engine" in codex and "release" in codex and "Personal" in codex
-        assert "STDIO" in codex and "uvx" in codex and "Arguments" in codex and "exalt-engine@latest" in codex
-        assert "uvx exalt-engine@latest --version" in codex  # the form has no time limit: download first
-        assert "60 seconds to start" in codex and "it takes no plugins" in codex and "10 seconds" not in codex
-        assert "Tested in the ChatGPT app on Mac and Windows." in codex and "not tested" not in codex
-        ways = codex.count("Or:")
-        if text is readme:
-            assert ways == 2 and "codex mcp add" not in codex and "setup.html#chatgpt-title" in codex
-        else:
-            assert ways == 4 and codex.index(cli) < codex.index("codex mcp add exalt-engine -- uvx exalt-engine@latest")
-            assert codex.count("startup_timeout_sec = 60") == 2 and 'args = ["exalt-engine@latest"]' in codex
+    page_codex = html[html.index("ChatGPT Desktop &amp; Codex</h3>"):]
+    page_codex = " ".join(page_codex[:page_codex.index("Claude Code</h3>")].split())
+    for name, codex in (("README", chatgpt), ("page", page_codex)):
+        first = "Method 1 — " if name == "README" else "Main way:"
+        assert codex.index("Install uv") < codex.index(first) < codex.index(marketplace) < codex.index(form) < codex.index(cli), name
+        assert "kovza/exalt-engine" in codex and "release" in codex and "Personal" in codex, name
+        assert "STDIO" in codex and "uvx" in codex and "Arguments" in codex and "exalt-engine@latest" in codex, name
+        assert "uvx exalt-engine@latest --version" in codex, name  # the form has no time limit: download first
+        assert "60 seconds" in codex and "10 seconds" not in codex and "not tested" not in codex, name
+        assert "tested in the ChatGPT app on Mac and Windows" in codex.replace("Tested", "tested"), name
+    assert chatgpt.count("Method ") == 3 and "codex mcp add" not in chatgpt and "setup.html#chatgpt-title" in chatgpt
+    assert "does not support plugins" in chatgpt
+    assert page_codex.count("Or:") == 4 and page_codex.index(cli) < page_codex.index("codex mcp add exalt-engine -- uvx exalt-engine@latest")
+    assert page_codex.count("startup_timeout_sec = 60") == 2 and 'args = ["exalt-engine@latest"]' in page_codex
+    assert "60 seconds to start" in page_codex and "it takes no plugins" in page_codex
     assert 'id="chatgpt-title"' in html
 
 
 def test_claude_desktop_installs_the_mcpb_from_its_extensions_settings(site):
-    # Jay's flow on Windows (22 December 2026): Settings > Desktop app > Extensions, then drop the file
-    # or Advanced settings > Install Extension; double-clicking the file may not open Claude Desktop there
+    # The flow tested on Windows (22 December 2026): Settings > Desktop app > Extensions, then drop the file
+    # or Advanced settings > Install Extension. The README tries a double-click first and falls back to that;
+    # the page says a double-click may not open Claude Desktop on Windows
+    readme = _readme_sections((ROOT / "README.md").read_text(encoding="utf-8"))["Claude Desktop"]
+    page = " ".join(_parse(site / "setup.html").text.split())
+    page = page[page.index("Claude Desktop Main way:"):page.index("ChatGPT Desktop & Codex Not supported")]
+    steps = ["exalt-engine.mcpb", "Settings", "Desktop app", "Extensions", "Advanced settings", "Install Extension", "Install"]
+    for name, desktop in (("README", readme), ("page", page)):
+        at = 0
+        for step in steps:
+            at = desktop.index(step, at) + len(step)  # each step after the one before it
+    assert readme.index("Double-click the downloaded file") < readme.index("If double-clicking the file doesn't prompt you")
+    assert readme.index("If double-clicking") < readme.index("**Settings → Desktop app → Extensions**")
+    assert "Drag the downloaded file into the installation area" in readme and "No uv required." in readme
+    assert "**To update:** Turn Exalt Engine off and back on under Settings → Desktop app → Extensions." in readme
+    assert "Drag .MCPB or .DXT files here to install" in page and "may not open Claude Desktop on Windows" in page
+    for name, desktop in (("README", readme), ("page", page)):  # a double-click first, the Extensions page if not
+        assert desktop.index("double-click") < desktop.index("Desktop app"), name
+    # Claude Desktop's own marketplace takes no #release, so it follows main: the page alone has it, last,
+    # with a plain warning (22 December 2026)
+    assert "Add marketplace" not in readme and "Explore" not in readme
+    last = page.rindex("Or:")
+    assert page.index("Explore", last) < page.index("Add marketplace", last) < page.index("Sync", last)
+    assert "kovza/exalt-engine#release" not in page and "Use this only if the extension file won't install" in page
+    assert "fail to start for up to a day" in page and "branch" not in page and "PyPI" not in page
+
+
+def test_readme_updates_say_the_extension_and_plugins_update_their_own_way():
+    # The README's table (22 December 2026): the extension isn't a plugin, so the line above it names both
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    page = _parse(site / "setup.html").text
-    for name, text in (("README", readme), ("page", page)):
-        text = " ".join(text.split())
-        desktop = text[text.index("Claude Desktop"):text.index("The ChatGPT desktop app and Codex")]
-        steps = ["exalt-engine.mcpb", "Settings", "Desktop app", "Extensions", "Drag .MCPB or .DXT files here to install",
-                 "Advanced settings", "Install Extension", "Install"]
-        at = [desktop.index(step) for step in steps]
-        assert at == sorted(at), name
-        assert "may not open Claude Desktop on Windows" in desktop and "double-click it and" not in desktop, name
-        # Claude Desktop's own marketplace takes no #release, so it follows main: the page alone has it, last,
-        # with a plain warning (Jay, 22 December 2026)
-        if name == "README":
-            assert "Add marketplace" not in desktop and "Explore" not in desktop
-        else:
-            last = desktop.rindex("Or:")
-            assert desktop.index("Explore", last) < desktop.index("Add marketplace", last) < desktop.index("Sync", last)
-            assert "kovza/exalt-engine#release" not in desktop and "Use this only if the extension file won't install" in desktop
-            assert "fail to start for up to a day" in desktop and "branch" not in desktop and "PyPI" not in desktop
+    updates = " ".join(readme[readme.index("### Updates\n"):readme.index("## Example prompts\n")].split())
+    assert "Plugins and the Claude Desktop extension are the exception" in updates
+    assert "| Claude Desktop | Turn the extension off and back on in Settings → Desktop app → Extensions |" in updates
+    assert "| Claude Code | `/plugin` |" in updates and "`codex plugin marketplace upgrade`" in updates
 
 
 def test_setup_page_in_page_links_have_targets(site):
@@ -230,7 +267,7 @@ def test_setup_page_matches_the_readme_commands(site):
     html = (site / "setup.html").read_text(encoding="utf-8")
     commands = re.findall(r"<code>([^<]+)</code>", html)
     assert "uvx exalt-engine setup" in commands
-    # the page alone has Codex's last two ways (Jay: the README shows three); the README links to them
+    # the page alone has Codex's last two ways (the README shows three); the README links to them
     page_only = {"codex mcp add exalt-engine -- uvx exalt-engine@latest", "[mcp_servers.exalt-engine]",
                  'command = "uvx"', 'args = ["exalt-engine@latest"]', "startup_timeout_sec = 60",
                  "~/.codex/config.toml", "%USERPROFILE%\\.codex\\config.toml"}
@@ -278,7 +315,9 @@ def test_setup_page_says_claude_desktop_is_easiest_with_the_extension(site):
     for gone in ("ignores the settings file", "ignores its settings file", "only checks for the extension",
                  "runs Exalt Engine as a desktop extension", "takes out the entry an earlier version"):
         assert gone not in text
-    assert "turn Exalt Engine off and on in Settings > Extensions, or quit Claude Desktop fully" in text
+    assert "turn Exalt Engine off and on in Settings > Desktop app > Extensions, or quit Claude Desktop fully" in text
+    assert "uninstall the extension in Settings > Desktop app > Extensions" in text
+    assert "Settings > Extensions" not in text and "quit your AI app fully (not just close the window)" in text
     assert "releases/latest/download/exalt-engine.mcpb" in html
 
 
@@ -411,16 +450,14 @@ def test_privacy_and_terms_say_what_was_agreed(site):
 
 
 def test_the_custom_domain_needs_no_cname_file():
-    # docs/DOMAIN.md: with our own deploy-pages workflow, GitHub ignores a CNAME file and the domain is set
-    # in Settings > Pages; if the site ever deploys from a branch instead, it needs one (and that page changes)
+    # With our own deploy-pages workflow, GitHub ignores a CNAME file and the domain is set in Settings > Pages;
+    # if the site ever deploys from a branch instead, it needs one
     workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "actions/deploy-pages@" in workflow and "actions/upload-pages-artifact@" in workflow
     for folder in ("viewer", "website"):
         assert not list((ROOT / folder).rglob("CNAME")), folder
-    domain = (ROOT / "docs" / "DOMAIN.md").read_text(encoding="utf-8")
-    for ip in ("185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"):
-        assert f"| `A` | `@` | `{ip}` |" in domain
-    assert "| `CNAME` | `www` | `kovza.github.io` |" in domain
+    assert "It is served at exaltengine.com." in (ROOT / "docs" / "VIEWER.md").read_text(encoding="utf-8")
+    assert "https://exaltengine.com/setup.html" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_prompts_are_copy_boxes_and_the_start_wizard_has_its_sentence():
@@ -468,10 +505,10 @@ def test_readme_top_says_what_it_never_touches_and_keeps_the_disclaimer_small():
 
 def test_readme_names_the_mcp_registry_server_for_pypi():
     # The MCP Registry checks the PyPI page for this line before it lists io.github.kovza/exalt-engine
-    # (docs/LISTINGS.md); hidden on GitHub and PyPI as an HTML comment
+    # (PyPI shows README.md, as pyproject.toml says); hidden on GitHub and PyPI as an HTML comment
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert readme.count("<!-- mcp-name: io.github.kovza/exalt-engine -->") == 1
-    assert "io.github.kovza/exalt-engine" in (ROOT / "docs" / "LISTINGS.md").read_text(encoding="utf-8")
+    assert 'readme = "README.md"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_readme_uses_full_addresses_that_pypi_can_show():
