@@ -70,12 +70,12 @@ out, it comes from the Python that runs the build, which can be wrong. This writ
 `dist/exalt-engine-mcpb-test.mcpb`, called "Exalt Engine (.mcpb test)" in Claude Desktop, so it can sit
 next to the local copy. Turn one of them off while you try the other, so the AI sees each tool once.
 
-Releases, wheels and the weekly Path of Building update are described in
+Releases, wheels and the daily Path of Building update are described in
 [RELEASING.md](RELEASING.md).
 
 ## Updating game data
 
 Data in `src/exalt_engine/data/` and `viewer/data/tree.json` is generated from the pinned PoB commit
 in `scripts/pins.env`. To move to a newer PoB: change `POB_COMMIT` there, run `./scripts/setup_pob.sh`
-and `./scripts/export_data.sh`, run the tests, and commit the regenerated files. A weekly workflow
+and `./scripts/export_data.sh`, run the tests, and commit the regenerated files. A daily workflow
 does this and opens a pull request (see [RELEASING.md](RELEASING.md)). Format: [DATA.md](DATA.md).
