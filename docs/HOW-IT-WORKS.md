@@ -55,10 +55,14 @@ chosen nodes included), at most 8 ascendancy points, the main skill's weapon equ
 higher than the character's level allows, the main skill's cost payable from the mana left after
 reservations, spirit not over-reserved, and attribute requirements met. The problems the
 optimizer can't fix (passive and ascendancy points, the weapon, gem levels) are refused before
-anything is scored, with the exact fix ("uses 147 points … has 114: remove 33"), and nothing is
-recorded. The optimizer avoids gear that leaves the skill unpayable or requirements unmet; a
-build still unplayable after that gets no damage number, can't be the answer or a runner-up,
-and the result says exactly what failed.
+anything is scored, with the exact fix ("uses 147 points … has 114: remove 33 (32 with the league's
+bonus point)"), and nothing is recorded. That bonus point is one passive point beyond levels and
+quests: once a league's first level 100 character has been sacrificed, [every player in the league
+can claim it](https://pathofexile2.com/news/12548) at the Site of the Chosen. A build that uses it
+is accepted, and its result says so; the number of points the AI is told to design to leaves it out.
+The optimizer avoids gear that leaves the skill unpayable or requirements unmet; a build still
+unplayable after that gets no damage number, can't be the answer or a runner-up, and the result says
+exactly what failed.
 
 Setup mistakes are free. A build that isn't playable or doesn't work (unknown main skill, no
 damage, a Path of Building error) is refused without using a concept slot or a tuning round, and

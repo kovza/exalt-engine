@@ -81,6 +81,7 @@ An imported build scored or optimized as it is keeps its own.
 Choice passives (one passive with options, such as Master at Arms' Defensive Styles: Restraint,
 Abundance or Bait and Switch) take an option by its name ("Bait and Switch") or as
 "Defensive Styles: Bait and Switch"; `search_passives` lists the options.
-`score_build` reports `passive_points_used` against `passive_points_available` for the level, and
+`score_build` reports `passive_points_used` against `passive_points_available` for the level (one more is
+accepted, with a note: the league's bonus point, see HOW-IT-WORKS.md), and
 warns when the level is too low, a slot is invalid, or a name is unknown (with "did you mean"
 suggestions).

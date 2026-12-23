@@ -122,6 +122,43 @@ def test_unknown_config_and_low_level_warn():
     assert r["passivePointsAvailable"] >= 1
 
 
+def test_the_leagues_bonus_passive_point_is_accepted_with_a_note():
+    # the example at the level its tree just fits (67 or 68, by Path of Building version), then one and two lower
+    example = json.loads((Path(__file__).parents[1] / "examples" / "candidate-build.json").read_text(encoding="utf-8"))
+    r = score(example)
+    fits = example["level"] - (r["passivePointsAvailable"] - r["passivePointsUsed"])
+    for over in (0, 1, 2):
+        r = score({**example, "level": fits - over})
+        assert r["passivePointsUsed"] - r["passivePointsAvailable"] == over
+        summary = server._summarise(r)
+        kinds = [p["kind"] for p in summary["playability"]["problems"]]
+        assert ("passive_points" in kinds) == (over == 2)
+        assert (server.playability.LEAGUE_POINT_NOTE in summary["warnings"]) == (over == 1)
+        assert any("need about level" in w for w in summary["warnings"]) == (over == 2)
+
+
+def test_the_bonus_point_at_level_100_has_no_too_many_points_warning():
+    # Path of Building's own warning compares with 123 points: a level 100 tree of 124 would get both messages
+    example = json.loads((Path(__file__).parents[1] / "examples" / "candidate-build.json").read_text(encoding="utf-8"))
+    base = {**example, "level": 100}
+    data = json.loads((Path(server.__file__).parent / "data" / "passives.json").read_text(encoding="utf-8"))
+    names = list(example["passives"])
+    for node in data:  # add notables until the tree is exactly one over
+        if node.get("type") != "Notable" or node.get("ascendancy") or node["name"] in names:
+            continue
+        r = score({**base, "passives": [*names, node["name"]]})
+        over = r["passivePointsUsed"] - r["passivePointsAvailable"]
+        if over <= 1:
+            names.append(node["name"])
+        if over == 1:
+            break
+    assert over == 1
+    assert server.playability.POB_TOO_MANY_POINTS in r["pobWarnings"]
+    summary = server._summarise(r)
+    assert server.playability.POB_TOO_MANY_POINTS not in summary["pob_warnings"]
+    assert server.playability.LEAGUE_POINT_NOTE in summary["warnings"]
+
+
 def test_config_values_are_type_checked():
     r = score({**SPARK, "config": {"enemyLevel": "abc", "enemyIsBoss": "Nonsense", "buffOnslaught": "yes"}})
     joined = " | ".join(r["warnings"])

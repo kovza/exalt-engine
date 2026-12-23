@@ -428,7 +428,7 @@ def test_engine_failures_record_nothing(monkeypatch):
 def test_over_allocated_passives_are_broken():
     b = CandidateBuild.model_validate(build("A", 1))
     summary = server._summarise({"level": 90, "passivePointsUsed": 150, "passivePointsAvailable": 113})
-    assert "uses 150 points" in server._broken_reason(summary, b, 1000.0) and "remove 37" in server._broken_reason(
+    assert "uses 150 points" in server._broken_reason(summary, b, 1000.0) and "remove 37 (36 with" in server._broken_reason(
         summary, b, 1000.0)
     summary = server._summarise({"passivePointsUsed": 10, "passivePointsAvailable": 113, "ascendancyPointsUsed": 12})
     assert "12 ascendancy points" in server._broken_reason(summary, b, 1000.0)
@@ -436,18 +436,51 @@ def test_over_allocated_passives_are_broken():
     assert server._broken_reason(summary, b, 1000.0) is None
 
 
+def test_a_build_on_the_leagues_bonus_point_is_accepted_and_says_so():
+    note = server.playability.LEAGUE_POINT_NOTE
+    b = CandidateBuild.model_validate(build("A", 1))
+    over = server._summarise({"level": 90, "passivePointsUsed": 114, "passivePointsAvailable": 113})
+    assert over["playability"]["playable"] and note in over["warnings"] and server._broken_reason(over, b, 1.0) is None
+    assert over["passive_points_available"] == 113  # what a new build is designed to stays without it
+    assert server._summary_notes(over)["assumptions"] == [note]
+    for used in (113, 115):
+        other = server._summarise({"level": 90, "passivePointsUsed": used, "passivePointsAvailable": 113})
+        assert note not in other["warnings"] and "assumptions" not in server._summary_notes(other)
+
+
+def test_every_result_of_a_build_on_the_bonus_point_says_so(monkeypatch):
+    note = server.playability.LEAGUE_POINT_NOTE
+
+    async def optimized(b, *args, **kw):
+        o = await fake_optimized(b, *args, **kw)
+        o["summary"]["warnings"] = [note]
+        return o
+
+    shared = []
+    monkeypatch.setattr(server, "_optimized", optimized)
+    monkeypatch.setattr(server, "_attempt_notes", lambda a, *x, _real=server._attempt_notes, **kw: (
+        shared.append(_real(a, *x, **kw)) or shared[-1]))
+    run_id = start()
+    call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", 1000)})
+    close_pass({"run_id": run_id})
+    assert note in call("tuning_report", {"run_id": run_id})["result"]["assumptions"]
+    assert note in call("make_survivable", {"run_id": run_id})["assumptions"]
+    assert shared and all(note in n["assumptions"] for n in shared)  # what the viewer shows
+
+
 def test_an_over_budget_tree_is_refused_before_scoring():
     run_id = start()
     err = call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", "over:147:114")},
                error=True)
-    assert "uses 147 points" in err and "has 114: remove 33" in err and "no concept slot was used" in err
+    assert "uses 147 points" in err and "has 114: remove 33 (32 with the league's bonus point)" in err
+    assert "no concept slot was used" in err
     assert CALLS == []  # never optimized
     assert call("tuning_report", {"run_id": run_id})["concepts"] == []  # no slot used
     call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", 1000)})
     close_pass({"run_id": run_id})
     err = call("tune_concept", {"run_id": run_id, "concept_id": "c1", "build": build("A", "over:128:114"),
                                 "what_changed": "more nodes"}, error=True)
-    assert "remove 14" in err and "251" not in err
+    assert "remove 14 (13 with" in err and "251" not in err
     report = call("tuning_report", {"run_id": run_id})
     assert report["rounds_left"] == 6 and report["concepts"][0]["rounds_used"] == 0  # the round wasn't spent
 

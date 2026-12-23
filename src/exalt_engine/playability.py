@@ -16,6 +16,17 @@ from typing import Any
 
 MAX_ASCENDANCY_POINTS = 8
 
+# One passive point more than levels and quests give. Once a league's first level 100 character has been
+# sacrificed (the "Martyr of the First Edict"), every character in that league can claim it at the Site of the
+# Chosen (GGG: pathofexile2.com/news/12548). Path of Building's own count leaves it out. A build may use it,
+# with LEAGUE_POINT_NOTE; `passive_points_available`, what a new build is designed to, stays without it.
+LEAGUE_POINT = 1
+LEAGUE_POINT_NOTE = (
+    "Assumes: the league's bonus passive point, as its tree uses one point more than levels and quests give. It's "
+    "claimed at the Site of the Chosen, once someone in the league has sacrificed a level 100 character; without "
+    "it, remove one passive")
+POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
+
 # Problems the optimizer can't fix (it changes rares and supports, never passives, weapons or gem levels).
 STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level"})
 
@@ -35,6 +46,12 @@ def _n(v: Any) -> int | None:
     return round(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def uses_league_point(summary: dict[str, Any]) -> bool:
+    """Whether the build's tree needs the league's bonus point (and is within its points with it)."""
+    used, available = _n(summary.get("passive_points_used")), _n(summary.get("passive_points_available"))
+    return used is not None and available is not None and available < used <= available + LEAGUE_POINT
+
+
 def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill: str | None = None) -> list[dict[str, str]]:
     """Every reason the build can't be played as built, each {"kind", "text"}; [] when it can.
 
@@ -44,10 +61,11 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
     skill = main_skill or summary.get("main_skill") or "the main skill"
     level = summary.get("level")
     used, available = _n(summary.get("passive_points_used")), _n(summary.get("passive_points_available"))
-    if used is not None and available is not None and used > available:
+    if used is not None and available is not None and used > available + LEAGUE_POINT:
         out.append({"kind": "passive_points", "text": (
             f"the passive tree uses {used} points (counting the paths to the chosen nodes), but a level {level} "
-            f"character has {available}: remove {used - available}")})
+            f"character has {available}: remove {used - available} ({used - available - LEAGUE_POINT} with the "
+            "league's bonus point)")})
     sets, set_max = summary.get("weapon_set_points_used"), _n(summary.get("weapon_set_points_available"))
     for n, raw_used in enumerate(sets if isinstance(sets, list) else [], start=1):
         used_in_set = _n(raw_used)
