@@ -1,371 +1,411 @@
 {
- "pobCommit": "01b8050f86f9bb5ec4680b0e27106b343ed95b48",
+ "pobCommit": "fe64d19f40608af7595d4a737441c7651aa33e2f",
  "treeVersion": "1_0",
  "sheets": {
-  "background-druid.webp": {
-   "sha256": "c5ca72d61154b1502bf09ccdd09fac3098f876098ed5b3a59a2f783c3f803557",
-   "bytes": 567414
-  },
-  "background-duelist.webp": {
-   "sha256": "d044704a5758eb295bcc5e1bcadcd4cbc4536ec71d591633adba0c29505a81d7",
-   "bytes": 577006
-  },
-  "background-huntress.webp": {
-   "sha256": "411b230bf639b4f3d4639a81b89f1f8ca79571508ccc8a7e57f6820639649314",
-   "bytes": 564864
-  },
-  "background-mercenary.webp": {
-   "sha256": "b7bf229ba6a2c30cb522c2967799f48ed6bc6d834fca26b3acfcf8c893dce113",
-   "bytes": 361630
-  },
-  "background-monk.webp": {
-   "sha256": "634d7d3b07ab3067c9b8096336f23ac88c9c4dc05e566515706583c41b88c48c",
-   "bytes": 447658
-  },
-  "background-ranger.webp": {
-   "sha256": "53978d611dd6b2b312e78460c13f04b2e89d7e2a93959595d5626495a24eb53b",
-   "bytes": 397150
-  },
-  "background-shadow.webp": {
-   "sha256": "506663bfdb5f789d845ce5bf308a5112adca717131abd9c54cff6753209c83a3",
-   "bytes": 396092
-  },
-  "background-sorceress.webp": {
-   "sha256": "fe1e80be86fcea8d44ec3e9b84901cd8ae8731c1abe0d40286499ecf9e2e37d4",
-   "bytes": 466184
-  },
-  "background-warrior.webp": {
-   "sha256": "6022abc8613650de6b576fec5e1315fbf2b1c1e587f561076bdfc5ad5663cce5",
-   "bytes": 324394
-  },
-  "background-witch.webp": {
-   "sha256": "65f72d5c6a3baf94281c3874770b70a7c55013f63be4169e31ccf3c4881d5a86",
-   "bytes": 533532
+  "ascendancy-background_1500_1500_BC7.dds.zst": {
+   "sha256": "3215fe7df06c418877ad140d0568b6480b4d8d65e305cae009659e2349edf01e",
+   "bytes": 49113869,
+   "size": 1500,
+   "layers": 39
   }
  },
  "portraits": [
   {
    "class": "Druid",
-   "h": 1500,
-   "sheet": "background-druid.webp",
-   "w": 1500,
+   "layer": 7,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "b6930f5969c46d99d5546e9565655aaa72550ec5ef064785e60b9837749d7f22"
   },
   {
    "ascendancy": "Oracle",
    "class": "Druid",
-   "h": 1500,
-   "sheet": "background-druid.webp",
+   "layer": 20,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "8a0f54cdc76fdf51d2627a087686f7c9a6deb40e65d7db904439b4d36bed017c"
   },
   {
    "ascendancy": "Shaman",
    "class": "Druid",
-   "h": 1500,
-   "sheet": "background-druid.webp",
-   "w": 1500,
+   "layer": 27,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "f37d673e36e70eb821a6f023c358c157b561d334b3df5724811618ba75158efe"
   },
   {
    "class": "Duelist",
-   "h": 1500,
-   "sheet": "background-duelist.webp",
-   "w": 1500,
+   "layer": 8,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "c02610ff40fab9f5edffd512b7c6144f52ad7ae45fe58161d98e3a756bc7ea3e"
   },
   {
    "ascendancy": "Knight",
    "class": "Duelist",
-   "h": 1500,
-   "sheet": "background-duelist.webp",
-   "w": 1500,
+   "layer": 13,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "2e0a5d6fc8d06b16769904769d1e28eff9e8934ca6881f6ee82079cf31d0c50e"
   },
   {
    "ascendancy": "Master at Arms",
    "class": "Duelist",
-   "h": 1500,
-   "sheet": "background-duelist.webp",
+   "layer": 36,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "e9fbb7c75e1a5273e169d62325584a72c0bf0f4f107ba8ccd1d84bb94a9c4b5b"
   },
   {
    "class": "Huntress",
-   "h": 1500,
-   "sheet": "background-huntress.webp",
-   "w": 1500,
+   "layer": 10,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "cd93f36a4cc16fbffdd3f4150f4e569e7092a87b533ad13368a9eb5bda5a7645"
   },
   {
    "ascendancy": "Amazon",
    "class": "Huntress",
-   "h": 1500,
-   "sheet": "background-huntress.webp",
+   "layer": 2,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "6f1f6392c9d98797b0d226b9c2a5d7c12b4f9328866578a73cce4bf3de4c07e3"
   },
   {
    "ascendancy": "Ritualist",
    "class": "Huntress",
-   "h": 1500,
-   "sheet": "background-huntress.webp",
+   "layer": 22,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "d3ca3d4cf596df949b0c12ec3d424a4565ff6337b0dfcb9ab9d530bf1e248933"
   },
   {
    "ascendancy": "Spirit Walker",
    "class": "Huntress",
-   "h": 1500,
-   "sheet": "background-huntress.webp",
-   "w": 1500,
+   "layer": 37,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "bdb996202883a0708e39c128f8dcc6cc67d8422ba240eab59980b60c6022c40f"
   },
   {
    "class": "Mercenary",
-   "h": 1500,
-   "sheet": "background-mercenary.webp",
-   "w": 1500,
+   "layer": 18,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "35843a411cf8c32b6a8ff5eae4def72e3c9a4199cd0dd0ac6a0e27ad77ecef1d"
   },
   {
    "ascendancy": "Gemling Legionnaire",
    "class": "Mercenary",
-   "h": 1500,
-   "sheet": "background-mercenary.webp",
+   "layer": 9,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "1e26bded8bcdbe75a9b101fdf8a2502d9a830798efacedd54df49604cb68aef8"
   },
   {
    "ascendancy": "Tactician",
    "class": "Mercenary",
-   "h": 1500,
-   "sheet": "background-mercenary.webp",
+   "layer": 31,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "c66ddbf9050d0708db35b531e21011e684437206349ad6c7155aa85ae113f2c2"
   },
   {
    "ascendancy": "Witchhunter",
    "class": "Mercenary",
-   "h": 1500,
-   "sheet": "background-mercenary.webp",
-   "w": 1500,
+   "layer": 39,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "acdaec7074f6de7366b9f0245463cbe27e2f770b9f10cabbb8eae041005d0e3b"
   },
   {
    "class": "Monk",
-   "h": 1500,
-   "sheet": "background-monk.webp",
-   "w": 1500,
+   "layer": 19,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "85da44596fcc5e9ada27fe8e371ef2892056da2d472336fee2ffb402eda82fd2"
   },
   {
    "ascendancy": "Acolyte of Chayula",
    "class": "Monk",
-   "h": 1500,
-   "sheet": "background-monk.webp",
+   "layer": 1,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "b85dfb7b6ce2d21a897af8abb6ccaad46031eef2cc1bf7549b165e2aaab612af"
   },
   {
    "ascendancy": "Invoker",
    "class": "Monk",
-   "h": 1500,
-   "sheet": "background-monk.webp",
-   "w": 1500,
+   "layer": 12,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "6e44012adc467bb28d1967ad7eb2f7ac8767e9ac17914d62f14af8bab3fd55ff"
   },
   {
    "ascendancy": "Martial Artist",
    "class": "Monk",
-   "h": 1500,
-   "sheet": "background-monk.webp",
+   "layer": 17,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "4ce2ee985c521e4f1112c481d9ec4313da5797cddd4f0c8c803647397ef36aae"
   },
   {
    "class": "Ranger",
-   "h": 1500,
-   "sheet": "background-ranger.webp",
-   "w": 1500,
+   "layer": 23,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "fa4a7f953d52f0d5c1c1fd5e43c0bd91cec87ab2ea7e7f09616ef426a9eb6075"
   },
   {
    "ascendancy": "Deadeye",
    "class": "Ranger",
-   "h": 1500,
-   "sheet": "background-ranger.webp",
+   "layer": 5,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "534fffc1fc681667efc83d79cfb770afd03962b96b3e95e9c9626c3b241d330d"
   },
   {
    "ascendancy": "Pathfinder",
    "class": "Ranger",
-   "h": 1500,
-   "sheet": "background-ranger.webp",
+   "layer": 21,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "d06d7f78703c1dea47d8f09e69ac772522f8cb5d4795847e393592ece82baab4"
   },
   {
    "class": "Shadow",
-   "h": 1500,
-   "sheet": "background-shadow.webp",
-   "w": 1500,
+   "layer": 25,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "3f645c5715f690a668e78acec4295f4be2a18a78029f0ac307a88d53e9360cd9"
   },
   {
    "ascendancy": "Assassin",
    "class": "Shadow",
-   "h": 1500,
-   "sheet": "background-shadow.webp",
+   "layer": 24,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "d36a56d64ac8bf33ecc6dd11b5db99c4d439f856506b8d6f6957f8494b59da65"
   },
   {
    "ascendancy": "Infiltrator",
    "class": "Shadow",
-   "h": 1500,
-   "sheet": "background-shadow.webp",
-   "w": 1500,
+   "layer": 26,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "6c78bae0d0fca789b0ad0451a733c110dd5e6dec2c3780d0dd6fe66409770247"
   },
   {
    "class": "Sorceress",
-   "h": 1500,
-   "sheet": "background-sorceress.webp",
-   "w": 1500,
+   "layer": 29,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "1ef74d9dcc88bc18e48c7cc7e38e6ae188e876e61dd820e63f903eea11eceae9"
   },
   {
    "ascendancy": "Chronomancer",
    "class": "Sorceress",
-   "h": 1500,
-   "sheet": "background-sorceress.webp",
-   "w": 1500,
+   "layer": 4,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "798f94511ac3365a337658b37260ca4fe998408132ee9a24fe67a062e50328f0"
   },
   {
    "ascendancy": "Disciple of Varashta",
    "class": "Sorceress",
-   "h": 1500,
-   "sheet": "background-sorceress.webp",
+   "layer": 6,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "11c6827af3192345427f93cf1aeccd744371398113f2ea97233cc535d2694bf4"
   },
   {
    "ascendancy": "Stormweaver",
    "class": "Sorceress",
-   "h": 1500,
-   "sheet": "background-sorceress.webp",
+   "layer": 30,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "7b81f6d6d23ebdfb5fb4eaf06ebb23e851a039cb1fc02b1dea7f83c84d221cd5"
   },
   {
    "class": "Warrior",
-   "h": 1500,
-   "sheet": "background-warrior.webp",
-   "w": 1500,
+   "layer": 35,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "401e69789625820f00a446afe4732e7ffe1b721dd6ff1087470696ab2c9eedff"
   },
   {
    "ascendancy": "Smith of Kitava",
    "class": "Warrior",
-   "h": 1500,
-   "sheet": "background-warrior.webp",
+   "layer": 28,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "f77981f11db4bb39a94c874db65ec287ddb96f31ca15bdf161d2068f5a0aa074"
   },
   {
    "ascendancy": "Titan",
    "class": "Warrior",
-   "h": 1500,
-   "sheet": "background-warrior.webp",
+   "layer": 33,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "e201d1a707b86424219882cebe02d15853499d26c4a72b5abaad417c227097a4"
   },
   {
    "ascendancy": "Warbringer",
    "class": "Warrior",
-   "h": 1500,
-   "sheet": "background-warrior.webp",
-   "w": 1500,
+   "layer": 34,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "2f4c1df38bfabedd14431da28dcaada853a9a09507f7691bbc94aec6a8cf5339"
   },
   {
    "class": "Witch",
-   "h": 1500,
-   "sheet": "background-witch.webp",
-   "w": 1500,
+   "layer": 38,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 0
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "5930ecfe0112bf55d06d558ec7595a61d89071fcfe8a01fc400ce6143044146f"
   },
   {
    "ascendancy": "Abyssal Lich",
    "class": "Witch",
-   "h": 1500,
-   "sheet": "background-witch.webp",
+   "layer": 14,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 1500
+   "h": 1500,
+   "sha256": "bbed3d1334d1fa7bcf9e2a48be08ba8cdc0c7d6c5f523c63e28726f8b8513bd8"
   },
   {
    "ascendancy": "Blood Mage",
    "class": "Witch",
-   "h": 1500,
-   "sheet": "background-witch.webp",
+   "layer": 3,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 3000,
-   "y": 0
+   "h": 1500,
+   "sha256": "4ad979aaa58a416424aed7cefd7df847eb6ae4593ddadc77682f24001d7a778c"
   },
   {
    "ascendancy": "Infernalist",
    "class": "Witch",
-   "h": 1500,
-   "sheet": "background-witch.webp",
+   "layer": 11,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
+   "x": 0,
+   "y": 0,
    "w": 1500,
-   "x": 1500,
-   "y": 0
+   "h": 1500,
+   "sha256": "2288acde955195f4e4dd28dd98c1fde9a29b36da1a05e7556bdd359c0c582776"
   },
   {
    "ascendancy": "Lich",
    "class": "Witch",
-   "h": 1500,
-   "sheet": "background-witch.webp",
-   "w": 1500,
+   "layer": 15,
+   "sheet": "ascendancy-background_1500_1500_BC7.dds.zst",
    "x": 0,
-   "y": 1500
+   "y": 0,
+   "w": 1500,
+   "h": 1500,
+   "sha256": "9e5a9ff938207e80eabd31dcab90fdb17368c8f635de6e7839598c0f4112c57d"
   }
  ]
 }

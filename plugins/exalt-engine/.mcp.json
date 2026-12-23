@@ -3,7 +3,7 @@
     "exalt-engine": {
       "command": "uvx",
       "startup_timeout_sec": 60,
-      "args": ["exalt-engine==0.1.1", "serve", "--plugin"]
+      "args": ["exalt-engine==0.1.2", "serve", "--plugin"]
     }
   }
 }
