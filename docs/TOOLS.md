@@ -37,6 +37,14 @@ it, what its Boss DPS is made of (where it has both hits and damage over time), 
 number assumes. The notes are kept next to the
 code; a code pasted into the viewer, or opened from a hosted copy, shows none.
 
+**Loading lines.** While a build is being tuned (`optimize_build`, `add_concept`, `tune_concept`,
+`make_survivable`: about 10 to 15 seconds each), apps that show progress messages show what the engine
+is doing, in plain words, at most one line every 3 seconds: "Ice Strike Monk, round 2: choosing
+rare gear (Boots)." Every third line adds a light one ("Rerolling boots. Again."). They are
+progress notifications only, sent when the app asks for them: the AI never reads them, and no
+tool's result changes. There is no percentage (the progress value is a plain counter that only
+goes up, with no total). The lines are in `src/exalt_engine/loading.py`.
+
 ## Build format
 
 A candidate build is a small JSON object (full schema: `src/exalt_engine/build_format.py`;
