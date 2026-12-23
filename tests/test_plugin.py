@@ -66,7 +66,7 @@ def test_it_starts_one_exact_version_as_a_plugin():
                                       "args": [f"exalt-engine=={__version__}", "serve", "--plugin"]}
 
 
-def test_the_version_line_stays_last_so_the_weekly_update_can_bump_it():
+def test_the_version_line_stays_last_so_the_pob_update_can_bump_it():
     # scripts/pob_update_check.py bumps the args line as a whole, with no comma after it
     lines = MCP.read_text(encoding="utf-8").splitlines()
     assert lines[lines.index(f'      "args": ["exalt-engine=={__version__}", "serve", "--plugin"]') + 1] == "    }"
@@ -99,7 +99,7 @@ def test_codex_manifest_is_the_same_plugin_with_our_logo():
     assert (PLUGIN / ui["logo"]).is_file()
 
 
-def test_codex_version_line_can_be_bumped_by_the_weekly_update():
+def test_codex_version_line_can_be_bumped_by_the_pob_update():
     # scripts/pob_update_check.py replaces this exact line
     assert CODEX.read_text(encoding="utf-8").splitlines().count(f'  "version": "{__version__}",') == 1
 

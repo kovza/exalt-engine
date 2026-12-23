@@ -101,7 +101,7 @@ def test_update_cuts_both_sizes_from_verified_sheets_and_keeps_no_sheet(tmp_path
 def test_unchanged_art_is_not_downloaded_again_even_for_a_new_pob_version(tmp_path, on):
     portraits.update(tmp_path, fetch=FakeFetch(), manifest=_art())
     fetch = FakeFetch()
-    # a weekly PoB update: new commit, same art fingerprints
+    # a PoB update: new commit, same art fingerprints
     result = portraits.update(tmp_path, fetch=fetch, manifest=_art(commit="f" * 40))
     assert fetch.urls == [] and result == {"updated": [], "unchanged": 2, "failed": []}
 

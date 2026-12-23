@@ -1,4 +1,4 @@
-# Weekly: follow Path of Building PoE2's tagged releases. When a newer release has soaked
+# Daily: follow Path of Building PoE2's tagged releases. When a newer release has soaked
 # for POB_SOAK_DAYS, bump POB_COMMIT, regenerate the game data, score the example builds
 # before and after, run the test matrix, and open a PR that also bumps the patch version.
 # If every guard rail in scripts/pob_update_check.py passes, the PR is squash-merged, the
@@ -14,7 +14,7 @@ name: Update Path of Building
 
 on:
   schedule:
-    - cron: "37 5 * * 2"  # Tuesdays 05:37 UTC
+    - cron: "37 5 * * *"  # every day, 05:37 UTC
   workflow_dispatch:
 
 permissions: {}
@@ -42,7 +42,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SKIP_TAGS: ${{ vars.POB_SKIP_TAGS }}
-      SOAK_DAYS: ${{ vars.POB_SOAK_DAYS || '3' }}
+      SOAK_DAYS: ${{ vars.POB_SOAK_DAYS || '2' }}
     outputs:
       update: ${{ steps.latest.outputs.update }}
       base_sha: ${{ steps.latest.outputs.base_sha }}

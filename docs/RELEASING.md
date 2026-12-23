@@ -6,7 +6,7 @@ Three workflows in `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | pushes to `main`, pull requests, by hand | Tests on Linux, macOS and Windows against the pinned PoB and LuaJIT, plus the viewer tests |
 | `release.yml` | a pushed `vX.Y.Z` tag, or by hand | Builds a self-contained wheel per platform, smoke-tests each, builds the Claude Desktop extension, publishes to PyPI and GitHub Releases, then moves the `release` branch the Claude Code plugin is installed from |
-| `update-pob.yml` | weekly (Tuesdays 05:37 UTC), or by hand | Moves to the newest Path of Building release that has been out for a few days; merges and releases it if the guard rails pass, otherwise opens a PR for review |
+| `update-pob.yml` | daily (05:37 UTC), or by hand | Moves to the newest Path of Building release that has been out for 2 days; merges and releases it if the guard rails pass, otherwise opens a PR for review |
 
 Every release reaches every user: the AI apps launch `uvx exalt-engine@latest`, and the Claude
 Desktop extension runs the same with Desktop's uv, so each picks up a new version the next time the
@@ -55,7 +55,7 @@ it starts one exact version, and its players get a new one when the plugin updat
      Otherwise the release can start twice, and the second publish fails on PyPI.
 5. **Repository variables** (optional; *Settings → Secrets and variables → Actions → Variables*):
    - `POB_SOAK_DAYS`: how many days a PoB release must have been public before it is adopted.
-     Default 3.
+     Default 2.
    - `POB_SKIP_TAGS`: comma-separated PoB tags never to adopt, e.g. after a rollback.
 6. **Issue labels.** `uv run scripts/make_labels.py` prints the `gh label create` commands for
    `.github/labels.json`, and `--apply` runs them (safe to run again). The issue forms in
@@ -112,14 +112,14 @@ To try the build without publishing, run *Actions → Release → Run workflow* 
 
 `plugins/exalt-engine` starts `uvx exalt-engine==X.Y.Z serve --plugin`: one exact version, because
 Anthropic's plugin directory doesn't take `@latest`. Its
-version moves with the package's (step 1 above; the weekly Path of Building update bumps it too).
+version moves with the package's (step 1 above; the daily Path of Building update bumps it too).
 After PyPI publishes, the `plugin-branch` job fast-forwards the branch `release` to the tag's commit
 (it creates the branch the first time, and leaves it where it is when the tag is older). The plugin
 directory and our own marketplace (`kovza/exalt-engine#release`) follow `release`, so the plugin
 never starts a version that isn't on PyPI yet.
 
 Without CI, or when the job fails, move it by hand once the version is on PyPI (re-running the
-weekly update won't: it stops once PyPI has the version):
+daily update won't: it stops once PyPI has the version):
 
 ```bash
 git push origin vX.Y.Z^{commit}:refs/heads/release   # fast-forward only; git refuses anything else
@@ -176,12 +176,12 @@ recommended; the logo is 512×512 now).
 
 ## Automatic Path of Building updates
 
-Every week `update-pob.yml` runs five jobs. Only `prepare` and `tests` run Path of Building's
+Every day `update-pob.yml` runs five jobs. Only `prepare` and `tests` run Path of Building's
 code, and neither can write to the repository.
 
 1. **detect** (runs no PoB code):
    - Lists PathOfBuilding-PoE2's **releases** (no drafts, no pre-releases, no dev commits) and
-     picks the newest one that was published at least `POB_SOAK_DAYS` days ago (default 3) and
+     picks the newest one that was published at least `POB_SOAK_DAYS` days ago (default 2) and
      isn't in `POB_SKIP_TAGS`. A newer release that is still soaking is noted in the run summary
      and picked up by a later run.
    - Resolves its tag to a commit and asks GitHub how it relates to `POB_COMMIT` in
@@ -225,9 +225,10 @@ code, and neither can write to the repository.
      `publish=true`. A tag created with `GITHUB_TOKEN` doesn't trigger workflows; a dispatch does.
    - Otherwise it labels the PR `needs-review` and leaves it open.
 
-Weekly runs plus the soak period mean a PoB release is adopted 3 to 10 days after it comes out.
-For a shorter delay, run the workflow more often: a run with nothing to do stops in `detect` after
-a few API calls.
+Daily runs plus the soak period mean a PoB release is adopted about 2 to 3 days after it comes out.
+A PR held for review then waits for that review, and every release waits out the `pypi` wait timer:
+an update that passes every guard rail reaches PyPI about 3 to 4 days after Path of Building's
+release. A run with nothing to do stops in `detect` after a few API calls.
 
 ### Guard rails
 
@@ -317,7 +318,7 @@ The automation is built around one question: what if a Path of Building release 
   closed.
 - **Releasing something other than what was tested.** The merge must match the tested head, the
   merge commit's parent and tree are checked, and the tag goes on that exact commit.
-- **Adopting a release the moment it appears.** The soak period gives the PoB community a few days
+- **Adopting a release the moment it appears.** The soak period gives the PoB community 2 days
   to notice a bad release, and the `pypi` wait timer gives you a day to cancel one of ours.
 - **Obviously dangerous upstream changes**, such as new process spawning, native code loading,
   code loaded from strings, file writes, or changes to PoB's launcher and runtime. These are held
@@ -368,8 +369,8 @@ The automation is built around one question: what if a Path of Building release 
   `git fetch origin && git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`.
   If `main` moved in the meantime, the version files may conflict. Resolve them so that the
   version is one patch above the latest release.
-- Closing a held PR without merging only defers it: the next run opens it again. To skip a
-  release for good, add its tag to `POB_SKIP_TAGS`.
+- Closing a held PR without merging only defers it: the next day's run builds, tests and opens it
+  again. To skip a release for good, add its tag to `POB_SKIP_TAGS` before you close the PR.
 
 ### When the update workflow fails
 
@@ -377,8 +378,9 @@ The automation is built around one question: what if a Path of Building release 
   apply or is outside the allowlist, an API call fails): nothing is pushed or opened, and the
   run shows as failed. An allowlist failure is listed in the run summary; treat it as a
   possibly malicious release until you know why `prepare` produced it. GitHub
-  emails the person who last changed the workflow's schedule. Fix the cause and run the workflow
-  again by hand.
+  emails the person who last changed the workflow's schedule. The next day's run tries again (and
+  fails again, with another email), so while you look into it, add the tag to `POB_SKIP_TAGS` or
+  disable the workflow. Once the cause is fixed, take the tag out again and run the workflow by hand.
 - **After the PR exists**, any failure posts a comment on the PR saying what failed and labels it
   `needs-review`. This covers the merge failing (branch rules, a required check, the branch
   changed), the merge commit not matching what was tested, the tag failing or already pointing

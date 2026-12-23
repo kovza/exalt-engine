@@ -719,3 +719,11 @@ def test_the_update_commits_every_file_that_carries_the_version():
     wf = (WORKFLOWS / "update-pob.yml").read_text(encoding="utf-8")
     add = re.search(r"git add (pyproject\.toml[^\n\\]*(?:\\\n[^\n\\]*)*)", wf).group(1)
     assert sorted(add.replace("\\\n", " ").split()) == sorted(check.VERSION_LINES)
+
+
+def test_the_update_runs_daily_and_both_soak_defaults_agree():
+    wf = (WORKFLOWS / "update-pob.yml").read_text(encoding="utf-8")
+    (cron,) = re.findall(r'- cron: "([^"]+)"', wf)
+    assert cron.split()[2:] == ["*", "*", "*"]  # every day
+    assert f"SOAK_DAYS: ${{{{ vars.POB_SOAK_DAYS || '{check.DEFAULT_SOAK_DAYS}' }}}}" in wf
+    assert check.DEFAULT_SOAK_DAYS == 2

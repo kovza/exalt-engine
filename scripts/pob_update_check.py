@@ -4,7 +4,7 @@ The commands, by the workflow job that runs them:
 
     # detect (runs no PoB code): pick the release to adopt, classify how it relates to
     # the current pin, and scan the upstream diff for changes that need a human.
-    python scripts/pob_update_check.py select-release releases.json --soak-days 3 --skip-tags v1,v2
+    python scripts/pob_update_check.py select-release releases.json --soak-days 2 --skip-tags v1,v2
     python scripts/pob_update_check.py compare-status ahead
     python scripts/pob_update_check.py scan-upstream --git-dir pob.git OLD_SHA NEW_SHA --out scan.json
 
@@ -53,7 +53,7 @@ WATCHED_STATS = ("combined_dps", "life")
 COUNT_KINDS = ("skills", "supports", "passives", "uniques", "classes", "ascendancies")
 # Only adopt a PoB release once it has been public this long (repository variable
 # POB_SOAK_DAYS overrides it), so a compromised or broken release has time to be noticed.
-DEFAULT_SOAK_DAYS = 3
+DEFAULT_SOAK_DAYS = 2
 # -----------------------------------------------------------------------------------
 
 # -- Upstream changes that always need a human (scan-upstream) ----------------------

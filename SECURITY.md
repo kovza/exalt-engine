@@ -28,7 +28,7 @@ credit to you if you'd like.
   the fingerprint (SHA-256) published with the release; anything that doesn't match is refused.
 - **The viewer and the public site**: for example, a build link or PoB code that runs script in
   the page.
-- **The release and weekly update workflows** in `.github/workflows/`.
+- **The release and update workflows** in `.github/workflows/`.
 
 Out of scope: Path of Building, LuaJIT, uv and your AI app themselves (report those to their own
 projects), and game balance or wrong build numbers, which are ordinary issues (see
