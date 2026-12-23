@@ -8,6 +8,8 @@ __pycache__/
 dist/
 build/
 _site/
+# Path of Exile art for a test (scripts/fetch_portrait_art.py): never committed
+/portrait-art/
 
 # local working notes, never published
 /CLAUDE.md

@@ -19,7 +19,7 @@ dependencies = [
     # (ImportError: symbol not found '_BIO_ADDR_free'). The MCP SDK imports it.
     # Drop this cap once a fixed release is out.
     "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    # skill icons: unpacks Path of Building's gem icon sheet (zstd) on the user's computer
+    # skill icons and portraits: unpacks Path of Building's art files (zstd) on the user's computer
     "zstandard>=0.23",
 ]
 

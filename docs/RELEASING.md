@@ -202,7 +202,12 @@ code, and neither can write to the repository.
    The export also refreshes where the portraits and skill icons are in PoB's art and the art
    files' fingerprints (`portrait_art.json`, `gem_icon_art.json`; no art). If PoB changes its gem
    icon sheet's layout (another size or format), `scripts/export_gem_icons.py` stops and the run
-   fails until it is updated; a new skill needs nothing by hand.
+   fails until it is updated; a new skill needs nothing by hand. Portraits never hold up an update
+   that way: if their layout is one `scripts/export_portraits.py` doesn't know, it keeps the current
+   `portrait_art.json` (its pictures still download from the older PoB commit it names), adds the
+   reason to it as `"kept"`, and puts a warning on the run and in its summary. Players see the same
+   portraits as before, and initials for a class or ascendancy that is new, until the script and
+   `portraits.py` read the new layout.
    Its only output is an artifact: the two snapshots and a `git diff --binary` patch of
    `scripts/pins.env`, `src/exalt_engine/data/` and `viewer/data/tree.json`.
 3. **apply** (runs no PoB code, and no code from the patch; may push): checks out the same `main`
@@ -282,7 +287,10 @@ From `finalize`:
   ascendancy: its portrait has no face point yet in `src/exalt_engine/data/portrait_faces.json`,
   so its close-up would be a guessed crop. Look at the new portrait, add `"Name": [x, y]` (where
   the face is, as shares of the portrait's width and height; a third number zooms in, as a share
-  of the width, default 0.3) and merge by hand;
+  of the width, default 0.3) and merge by hand. The exception is an update that kept the current
+  portraits because it couldn't read Path of Building's new art layout ("Portraits kept" in the run
+  summary): that test then passes, so the update can merge and release by itself, and a new class or
+  ascendancy shows its initials until the new layout is read;
 - an example build's combined DPS or life changes by more than 25% either way, fails to score,
   or gains a warning it didn't have;
 - the skills, supports, passives, uniques, classes or ascendancies count drops by more than 5%, or by 20 or more entries;

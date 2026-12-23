@@ -126,6 +126,31 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # The real portrait art (4.6 to 49 MB), for the test that cuts every picture with Pillow on this
+      # system. One cache for every system, keyed by the art's fingerprint, not by the PoB version.
+      - name: Read the portrait art's fingerprint
+        id: art
+        run: echo "key=portrait-art-$(uv run python scripts/fetch_portrait_art.py --key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the portrait art
+        if: toJSON(inputs.save-cache) != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: portrait-art
+          key: ${{ steps.art.outputs.key }}
+          enableCrossOsArchive: true
+
+      - name: Restore the portrait art (restore only)
+        if: toJSON(inputs.save-cache) == 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: portrait-art
+          key: ${{ steps.art.outputs.key }}
+          enableCrossOsArchive: true
+
+      - name: Fetch the portrait art
+        run: uv run python scripts/fetch_portrait_art.py portrait-art
+
       - name: Check the engine starts
         env:
           EXALT_LUAJIT: ${{ github.workspace }}/vendor/luajit/bin/${{ runner.os == 'Windows' && 'luajit.exe' || 'luajit' }}
@@ -135,6 +160,7 @@ jobs:
       - name: Run tests
         env:
           EXALT_LUAJIT: ${{ github.workspace }}/vendor/luajit/bin/${{ runner.os == 'Windows' && 'luajit.exe' || 'luajit' }}
+          EXALT_PORTRAIT_ART: ${{ github.workspace }}/portrait-art
         run: uv run pytest -m "" -n auto -q -rs
 
   viewer:

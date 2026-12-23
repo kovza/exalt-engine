@@ -83,7 +83,7 @@ All optional. Set them in the `env` of your app's server entry.
 | `EXALT_VIEWER_URL` | unset: the viewer the server serves on 127.0.0.1 | `off` (or empty) leaves viewer links out; an address (e.g. a hosted copy of `viewer/`) makes the build card's **Open in viewer** button use it, with the code after `#` |
 | `EXALT_VIEWER_PORT` | `47615` | First port tried for the built-in viewer (the next free one of the following 10 is used if it's taken) |
 | `EXALT_DATA_DIR` | `~/Library/Application Support/exalt-engine` (macOS), `%APPDATA%\exalt-engine` (Windows), `~/.local/share/exalt-engine` (Linux) | Where saved builds (`builds` folder), tuning runs (`runs` folder), recent PoB codes (`codes` folder), class portraits (`portraits` folder) and skill icons (`icons` folder) are kept; must be an absolute path |
-| `EXALT_PORTRAITS` | on | `off` (or `0`, `false`, `no`) never downloads class and ascendancy portraits; the viewer shows initials |
+| `EXALT_PORTRAITS` | on | `off` (or `0`, `false`, `no`) never downloads class and ascendancy portraits (about 49 MB, once, in the background); the viewer shows initials |
 | `EXALT_ICONS` | on | `off` (or `0`, `false`, `no`) never downloads skill icons; the viewer shows dots |
 | `EXALT_POB_DIR` | the bundled copy, else `vendor/PathOfBuilding-PoE2` | Path of Building to run |
 | `EXALT_LUAJIT` | the bundled LuaJIT, else `vendor/luajit/bin/luajit`, else `luajit` | LuaJIT executable |
