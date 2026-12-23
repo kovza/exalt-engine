@@ -630,3 +630,67 @@ def test_a_likely_understated_concept_goes_to_reserve_not_dropped():
     # an unverified number isn't understated, and a line that lowers damage doesn't count
     assert tuning.understated_lines(att(1, main_not_modelled=understated, unverified="x")) == []
     assert tuning.understated_lines(att(1, main_not_modelled={"lines": ["50% less Damage"]})) == []
+
+
+# --- builds whose mana may not sustain ----------------------------------------------------------------------
+
+
+def over(strongest, paid):
+    """The most damaging version, first because paying for its mana costs more than the limit."""
+    return att(strongest, unverified=tuning.CANT_SUSTAIN + ": its main skill costs 500 mana a second",
+               sustain_fix={"over_limit": True, "damage_before": strongest, "damage_after": paid})
+
+
+def _run_of(*attempts):
+    run = Run.new({"class": "Sorceress"})
+    for i, a in enumerate(attempts):
+        run.add_concept(f"concept {i + 1}", "idea", SKILLS, a)
+    return run
+
+
+def test_a_build_over_the_mana_limit_is_ranked_by_the_version_that_pays():
+    run = _run_of(over(10_000, 6000), att(3000), att(5900))
+    assert run.best()[0].id == "c1"
+    run = _run_of(over(10_000, 6000), att(6100))
+    assert run.best()[0].id == "c2"  # never beaten by a number whose mana may not last
+    assert [c.id for c, _ in run.unverified_rivals()] == ["c1"]
+
+
+def test_only_a_fully_counted_paying_version_ranks_a_build():
+    # the version that pays is unverified for another reason: it's no better than any unverified number
+    odd = over(10_000, 6000)
+    odd.sustain_fix["other_unverified"] = "its charges aren't counted"
+    assert tuning.by_mana(odd) == (None, 10_000) and _run_of(odd, att(3000)).best()[0].id == "c2"
+    # the strongest version is, but the one that pays is fully counted
+    odd = over(10_000, 6000)
+    odd.unverified += "; also, its charges aren't counted"
+    assert tuning.by_mana(odd) == (6000, None) and _run_of(odd, att(3000)).best()[0].id == "c1"
+    assert tuning.by_mana(att(5, unverified="its charges aren't counted")) == (None, None)
+
+
+def test_a_mana_fix_that_gained_damage_is_the_most_damaging_version():
+    assert tuning.by_mana(att(2100, sustain_fix={"damage_before": 2000, "damage_after": 2100})) == (2100, 2100)
+
+
+def test_a_share_with_mana_paid_for_says_so():
+    a, b = over(12_000, 3000), over(10_000, 6000)
+    assert tuning.ratio(a, b) == 0.5 and tuning.ratio_note(a, b) == " with the mana of both paid for"
+    assert tuning.ratio_note(att(5), att(6)) == ""
+
+
+def test_the_first_pass_drops_by_the_paid_number_but_keeps_a_strong_build_in_reserve():
+    run = _run_of(over(10_000, 1000), att(3000), att(2900), over(1400, 900))
+    close(run)
+    by_id = {c.id: c for c in run.concepts}
+    assert by_id["c1"].status == RESERVE and "10,000, but 1,000 with its mana paid for" in by_id["c1"].reason
+    assert by_id["c4"].status == DROPPED and "900 is under half" in by_id["c4"].reason
+
+
+def test_a_round_whose_paid_version_is_better_is_progress():
+    run = _run_of(att(800), att(700), att(600))
+    close(run)
+    out = run.record_round("c1", over(2000, 1300))
+    assert out["gain"] == pytest.approx(1300 / 800 - 1) and out["verdict"].startswith("keep going")
+    assert run.concepts[0].best.score == 2000
+    out = run.record_round("c1", over(9000, 1200))  # more damage, but less once its mana is paid for
+    assert out["gain"] < 0 and run.concepts[0].best.score == 2000

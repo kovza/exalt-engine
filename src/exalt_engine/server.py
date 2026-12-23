@@ -63,7 +63,8 @@ aren't comparable: show them beside the result, never as the winner), damage_spl
 converted: a skill PoB shows per use made per second, damage per use x uses a second; per_use: the number is still
 damage per use), score_note (scored the old way),
 each concept's tags and the answer's picked_because, not_modelled (other gems' parts PoB doesn't count), untested_in_play, verify and chosen_for_cost notes,
-sustain_fix (what paying for its main skill's mana cost cost in damage: say it with the number), and say
+sustain_fix (what paying for its main skill's mana cost cost in damage: say it with the number), other_version (the
+same build before or after paying for its mana, when that costs over 10%: show both numbers and the loss), and say
 why other concepts lost in their outcome_text terms (too weak is not a setup error).
 Lead with the honest number: the answer's Boss DPS as scored, and one line on why it won (picked_because); an Estimate
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
@@ -404,11 +405,11 @@ def _flask_text(flask: Any) -> str:
 
 
 def _sustain_verdict(raw: Any) -> str | None:
-    """"Can't sustain" when the main skill costs more mana a second than comes back: regeneration, leech and
+    """"Mana may not sustain" when the main skill costs more mana a second than comes back: regeneration, leech and
     mana on hit, and one mana flask at the rate its charges allow (lua/mana_sustain.lua). A cost paid in life or
     energy shield instead (Lifetap, Eldritch Battery) is checked against that pool's regeneration and leech.
-    Its number is then unverified: the optimizer found no change that pays for it, and the build can't keep
-    using its skill."""
+    Its number is then unverified: by Path of Building's numbers the build can't keep using its skill. "May",
+    because Path of Building leaves some mana out (a mark's or a totem's leech, mana remnants)."""
     if not isinstance(raw, dict):
         return None
     clauses, shares = [], []
@@ -459,7 +460,7 @@ def _sustain_verdict(raw: Any) -> str | None:
             shares.append(income / cost)
     if not clauses:
         return None
-    return (f"Can't sustain: its main skill {'; it also '.join(clauses)}, so it can keep that up only about "
+    return (f"{tuning.CANT_SUSTAIN}: its main skill {'; it also '.join(clauses)}, so it can keep that up only about "
             f"{min(shares):.0%} of the time")
 
 
@@ -1439,7 +1440,7 @@ async def _optimized(
         raise ToolError("Path of Building returned no build")
     summary = _summarise(final)
     score = goal.score(summary)
-    as_imported = None
+    as_imported, imported_sustains = None, None
     if own_runes and build.runes:
         # its own runes and soul cores (an imported build's): the build as it came, beside the one under the
         # rule. A build whose sockets already follow the rule (one the engine made, sent back) had nothing
@@ -1449,10 +1450,16 @@ async def _optimized(
         own_summary = _summarise(own)
         if _socket_problems(own_summary):
             as_imported = goal.score(own_summary)
+            imported_sustains = "cannot_sustain" not in own_summary
     runners_up = []
     best_changes = set(variants[0].get("changes") or [])
     top, top_summary = _paid_for_mana(variants, summary)
     paid = top_summary is not None
+    sustain = opt.get("sustain") if isinstance(opt.get("sustain"), dict) else None
+    # paying for its mana costs more than the limit: the most damaging build is the answer (variants[0]), and the
+    # one that sustains comes right after it
+    over_limit = bool(sustain and sustain.get("over_limit") and summary.get("cannot_sustain") and len(variants) > 1
+                      and not _problems(_summarise(variants[1].get("result") or {})))
     for v in variants[1:]:
         variant = _summarise(v.get("result") or {})
         if _problems(variant):
@@ -1466,26 +1473,47 @@ async def _optimized(
         if variant.get("cannot_sustain"):
             row["cannot_sustain"] = variant["cannot_sustain"]  # also why it's unverified
         if v is top and paid:
-            row["note"] = "the most damaging build found, before paying for its mana: it can't sustain"
+            row["note"] = "the most damaging build found, before paying for its mana, which may not sustain"
+        if v is variants[1] and over_limit:
+            row["note"] = "the version that pays for its mana, at the damage it costs"
         runners_up.append(row)
     changes = list(variants[0].get("changes") or [])  # includes invalid mods it removed
-    sustain = opt.get("sustain") if isinstance(opt.get("sustain"), dict) else None
     fix = None
-    if paid:
+    if over_limit:
+        other = variants[1]
+        paid_summary = _summarise(other.get("result") or {})
+        fix = _over_limit_fix(score, goal.score(paid_summary), sustain,
+                              [c for c in other.get("changes") or [] if c not in best_changes])
+        fix["other_version"] = _other_version(other, goal.score(paid_summary), score, sustains=True,
+                                              unverified=tuning.other_reason(paid_summary.get("unverified")))
+        if why := tuning.other_reason(paid_summary.get("unverified")):
+            fix["other_unverified"] = why  # so it isn't the number this build is ranked by
+    elif paid:
         before = top_summary
         fix = _sustain_fix(goal.score({"stats": before.get("stats") or {}}), score, before.get("stats") or {},
                            summary.get("stats") or {}, [c for c in changes if c not in set(top.get("changes") or [])],
                            sustain)
         # the optimizer's sustain fix, or (when that found nothing better) another of the search's support sets
         fix["found_by"] = "sustain fix" if variants[0].get("role") == "sustain fix" else "another support set"
-    elif sustain and sustain.get("skipped") and summary.get("cannot_sustain"):
-        summary["warnings"].append("The optimizer ran out of time before it could try paying for its mana: "
-                                   "this computer ran slower than the search allows for")
+        if fix["cost_pct"] > SHOW_BOTH_ABOVE and not _problems(top_summary):
+            fix["other_version"] = _other_version(top, fix["damage_before"], score, sustains=False,
+                                                  unverified=tuning.other_reason(top_summary.get("unverified")))
+        if why := tuning.other_reason(top_summary.get("unverified")):
+            fix["other_unverified"] = why
+    elif sustain and sustain.get("timed_out"):
+        pass  # said below
     elif sustain and sustain.get("needed") and not sustain.get("fixed") and summary.get("cannot_sustain"):
         summary["warnings"].append(
             "The optimizer found no change that pays for its mana (cheaper supports, mana regeneration, leech, "
             "maximum mana or flask charges on its rares): at best it stayed "
             f"{_finite(sustain.get('deficit_after')) or 0:,.1f} a second short")
+    if sustain and sustain.get("timed_out") and (fix or summary.get("cannot_sustain")):
+        summary["warnings"].append(
+            "The optimizer ran out of time while it was paying for its mana: this computer ran slower than the search "
+            "allows for, so " + ("a faster one may find a version that pays for less damage" if fix else
+                                 "a faster one may find a version that can"))
+    if fix and imported_sustains is not None:
+        fix["imported_sustains"] = imported_sustains  # the build as it came: which version it's compared with
     if opt.get("main_skill_changed"):
         summary["warnings"].append("Some versions the optimizer made were left out: their gear or supports changed "
                                    "the main skill Path of Building scores")
@@ -1504,8 +1532,63 @@ async def _optimized(
         "socket_problems": _socket_problems(summary),
         "search": {"evaluations": opt.get("evaluations"), "seconds": opt.get("elapsed_s"),
                    "stopped_early": opt.get("stopped_early"), "timed_out": opt.get("timed_out"),
-                   **({"sustain": sustain} if sustain and (sustain.get("needed") or sustain.get("skipped")) else {})},
+                   **({"sustain": sustain} if sustain and sustain.get("needed") else {})},
     }
+
+
+# When paying for its mana costs a build more than this share of its damage (percent), both versions are shown.
+SHOW_BOTH_ABOVE = 10.0
+
+
+def _other_version(variant: dict[str, Any], score: float, shown: float, sustains: bool,
+                   unverified: str | None = None) -> dict[str, Any]:
+    """The version the answer was chosen over because of its mana, to show beside it (see _show_other_version)."""
+    out: dict[str, Any] = {
+        "what": ("the version that pays for its mana" if sustains else
+                 "the most damaging version: its mana may not sustain by Path of Building's numbers"),
+        "sustains": sustains, "score": round(score, 1),
+        "vs_this": f"{score / shown - 1:+.1%}" if shown > 0 else None}
+    if unverified:  # for another reason than its mana
+        out["unverified"] = f"Unverified: {unverified}. Its real damage could be much lower."
+    try:
+        built = CandidateBuild.model_validate(variant["build"])
+        out["pob_code"] = pobcode.encode(_inject_notes(variant["xml"], built))
+        out["build"] = built.model_dump(by_alias=True, mode="json", exclude_defaults=True)
+    except (KeyError, TypeError, ValueError):
+        logging.getLogger(__name__).warning("the other version of a build has no usable code", exc_info=True)
+    return out
+
+
+def _show_other_version(fix: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The other version as a tool returns it: a build id and its own link instead of its code (the build card's
+    button opens the answer, so the link is always given)."""
+    other = (fix or {}).get("other_version")
+    if not isinstance(other, dict):
+        return None
+    row = {k: v for k, v in other.items() if k not in ("pob_code", "build")}
+    _share(row, other.get("pob_code"), replace_notes=False, build=other.get("build"),
+           notes={"standing": f"{other['what'][:1].upper()}{other['what'][1:]}",
+                  **({"unverified": other["unverified"]} if other.get("unverified") else {})})
+    return row
+
+
+def _over_limit_fix(strongest: float, sustaining: float, info: dict[str, Any], changes: list[str]) -> dict[str, Any]:
+    """Paying for the main skill's mana would cost more than the optimizer's limit, so the most damaging build is
+    the answer. Said the same way as _sustain_fix: damage_before is the most damaging build's, damage_after the
+    one's that sustains."""
+    cost_pct = round((strongest - sustaining) / strongest * 100, 1) if strongest > 0 else 0.0
+    limit = _finite(info.get("max_loss")) or 0
+    short = _finite(info.get("deficit_before"))
+    out: dict[str, Any] = {
+        "damage_before": round(strongest, 1), "damage_after": round(sustaining, 1), "cost_pct": cost_pct,
+        "over_limit": True, "limit_pct": round(limit * 100, 1),
+        "changes": sorted(changes, key=lambda c: not c.startswith("Main skill support"))[:20],
+        "summary": (f"Paying for its mana would cost {cost_pct:g}% of Boss DPS ({strongest:,.0f} -> "
+                    f"{sustaining:,.0f}), more than the {limit:.0%} limit, so this is the stronger version: its mana "
+                    "may not sustain by Path of Building's numbers")}
+    if short:
+        out["shortfall_before"] = round(short, 1)
+    return out
 
 
 def _paid_for_mana(variants: list[dict[str, Any]], summary: dict[str, Any],
@@ -1575,11 +1658,21 @@ def _socket_problems(summary: dict[str, Any]) -> list[str]:
             for s in summary.get("sockets") or [] if not s.get("rule")]
 
 
-def _as_imported_text(before: float, after: float) -> str:
+def _as_imported_text(before: float, after: float, fix: dict[str, Any] | None = None) -> str:
     """The build as it came (its own runes and soul cores) beside the tuned one under the rule, which is the
-    number it's compared by."""
-    return (f"As imported: {before:,.0f} Boss DPS. Under engine rules: {after:,.0f} (tuned, with every socket "
-            f"filled by the rule). {RUNES_REPLACED}")
+    number it's compared by. Like with like: a build that came unable to sustain its mana is set against the
+    re-tune that can't either (and the other way round), when the optimizer made both versions (fix)."""
+    text = f"As imported: {before:,.0f} Boss DPS. Under engine rules: "
+    tail = f"(tuned, with every socket filled by the rule). {RUNES_REPLACED}"
+    came = (fix or {}).get("imported_sustains")
+    strongest, sustaining = _finite((fix or {}).get("damage_before")), _finite((fix or {}).get("damage_after"))
+    if came is None or strongest is None or sustaining is None or came == (not (fix or {}).get("over_limit")):
+        return f"{text}{after:,.0f} {tail}"
+    if came:
+        return (f"{text}{sustaining:,.0f} for the version that pays for its mana, as the imported build does, and "
+                f"{after:,.0f} for this one, whose mana may not sustain {tail}")
+    return (f"{text}{strongest:,.0f} for the version whose mana may not sustain, like the imported build's, and "
+            f"{after:,.0f} for this one, which pays for its mana {tail}")
 
 
 def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
@@ -1750,22 +1843,26 @@ def _answer(run: Run, avail: metagame.Availability) -> tuple[Any, Any, str | Non
         return (*best, None)  # the user's own build leads: they have its items, so a cheaper, weaker one never wins
     # improve: nothing that scores at or below the user's own build replaces it, however cheap
     base = run.baseline() if improve else None
-    floor = base.best.score if base and base.best else None
+    floor = tuning.rank_score(base.best) if base and base.best else None
+    if floor is not None and tuning.counted(base.best) is None and tuning.counted(top_a) is not None:
+        floor = None  # an unverified number is no floor for fully counted ones
+    top_score = tuning.rank_score(top_a)
     for c in run.concepts:
         a = c.best
         if c is top_c or c.alternative or c.status == tuning.DROPPED or a is None or (improve and c.baseline):
             continue
-        if floor is not None and a.score <= floor:
+        if floor is not None and tuning.rank_score(a) <= floor:
             continue
-        if a.unverified and not top_a.unverified:  # never trade a fully counted answer for an unverified one
+        # never trade a fully counted answer for an unverified one
+        if tuning.counted(a) is None and tuning.counted(top_a) is not None:
             continue
-        if a.score < top_a.score * (1 - metagame.TIE_WITHIN):
+        if tuning.rank_score(a) < top_score * (1 - metagame.TIE_WITHIN):
             continue
-        tb = metagame.cost_tiebreak({"score": pick[1].score, "uniques": _uniques_in(pick[1].build)},
-                                    {"score": a.score, "uniques": _uniques_in(a.build)}, avail.snapshot)
+        tb = metagame.cost_tiebreak({"score": tuning.rank_score(pick[1]), "uniques": _uniques_in(pick[1].build)},
+                                    {"score": tuning.rank_score(a), "uniques": _uniques_in(a.build)}, avail.snapshot)
         if tb and tb["cheaper"] == "b":
             pick = (c, a)
-            note = (f"chosen over {top_c.name} ({top_a.score:,.0f}): within {metagame.TIE_WITHIN:.0%} of its damage "
+            note = (f"chosen over {top_c.name} ({top_score:,.0f}): within {metagame.TIE_WITHIN:.0%} of its damage "
                     f"with cheaper uniques ({tb['note']})")
     return (*pick, note)
 
@@ -1911,9 +2008,11 @@ async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
         "stats": playability.without_damage(stats) if broken else stats,
         "warnings": o["summary"].get("warnings"),
         "changes": _short(o["changes"]),
-        **({"sustain_fix": o["sustain_fix"]} if o.get("sustain_fix") and not broken else {}),
+        **({"sustain_fix": {k: v for k, v in o["sustain_fix"].items() if k != "other_version"}}
+           if o.get("sustain_fix") and not broken else {}),
         **({"runes_note": RUNES_NOTE} if o["summary"].get("sockets") else {}),
-        **({"as_imported": {"score": o["as_imported"], "text": _as_imported_text(o["as_imported"], o["score"])}}
+        **({"as_imported": {"score": o["as_imported"],
+                            "text": _as_imported_text(o["as_imported"], o["score"], o.get("sustain_fix"))}}
            if o.get("as_imported") is not None and not broken else {}),
         "runners_up": o["runners_up"],
         "conditions_flagged": _flagged_conditions(o["conditions"]),
@@ -1927,6 +2026,9 @@ async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
             o["summary"], enabled=_enabled(o["conditions"]),
             sustain_fix=(o.get("sustain_fix") or {}).get("summary"), runes_note=out.get("runes_note"),
             as_imported=(out.get("as_imported") or {}).get("text")), replace_notes=False)
+        other = _show_other_version(o.get("sustain_fix"))
+        if other:
+            out["other_version"] = other
     return out
 
 
@@ -2199,17 +2301,19 @@ async def add_concept(
     verdict["warnings"] = attempt.warnings[:15]
     verdict["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
-        verdict["unverified"] = _unverified_hint(attempt.unverified)
+        verdict["unverified"] = _unverified_hint(attempt.unverified, tuning.counted(attempt))
     if attempt.build and not attempt.broken:
         verdict["build"] = _compact(attempt.build)
     return verdict
 
 
-def _unverified_hint(why: str) -> str:
-    head = f"{why}. Its number isn't comparable, so it can't be the answer while a fully counted build exists. "
+def _unverified_hint(why: str, paid: float | None = None) -> str:
+    """paid: the Boss DPS of its version that pays for its mana, which it's ranked by, when there is one."""
+    head = f"{why}. " + (f"It's compared by its version that pays for its mana ({paid:,.0f} Boss DPS). " if paid else
+                         "Its number isn't comparable, so it can't be the answer while a fully counted build exists. ")
     parts = [p for p in why.split("; also, ") if p.strip()]
-    sustain = any(p.startswith(tuning.CANT_SUSTAIN) for p in parts)
-    other = any(not p.startswith(tuning.CANT_SUSTAIN) for p in parts)
+    sustain = any(tuning.is_sustain(p) for p in parts)
+    other = any(not tuning.is_sustain(p) for p in parts)
     pay = ("To pay its skill's cost (mana, or life with Lifetap), the optimizer looks at cheaper supports and at "
            "regeneration, leech, maximum mana and flask charges on its rares; beyond those, try passives or an "
            "item that give them, a skill that costs less, or fewer uses a second.")
@@ -2347,7 +2451,8 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
         from . import benchmark
 
         build = a.build or {}
-        summary = benchmark.meta_summary(a.score, build.get("class"), build.get("ascendancy"), bench)
+        summary = benchmark.meta_summary(a.score, build.get("class"), build.get("ascendancy"), bench,
+                                         paid=tuning.counted(a))
         if summary["text"]:
             result["vs_meta"] = summary["text"]
         if summary["verify"]:
@@ -2378,14 +2483,19 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
             result["vs_original_note"] = (
                 "the original build was dropped, so there is no yardstick" if base and base.status == tuning.DROPPED
                 else "the original build wasn't scored (add it with add_concept(original=true))")
-        elif a.unverified or base.attempts[0].unverified:
+        elif (pair := _like_for_like(a, base.attempts[0])) is None:
             result["vs_original"] = None
-            result["vs_original_note"] = ("no comparison: " + ("this build's" if a.unverified else "the original's")
+            result["vs_original_note"] = ("no comparison: " + ("this build's" if (blocks := tuning.by_mana(a)[1] is None)
+                                                              else "the original's")
                                           + " number is unverified (" + tuning.unverified_reason(
-                                              a.unverified or base.attempts[0].unverified) + ")")
+                                              (a if blocks else base.attempts[0]).unverified) + ")")
         else:
-            original = base.first_score
             first = base.attempts[0]
+            original = first.score  # (what its stats and its own build show; the gain is like for like)
+            this, that, compared = pair if a is not first else (1, 1, None)
+            original_note = " ".join(x for x in (
+                compared, _as_imported_text(first.as_imported, first.score, first.sustain_fix)
+                if first.as_imported is not None else None) if x)
             if own:
                 what = " ".join(x for x in (own.get("skill"), own.get("ascendancy")) if x)
                 label = (f"the {what} build you chose to tune (re-tuned like-for-like)" if own.get("source") == "run"
@@ -2394,7 +2504,7 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
                 label = f"{start['skill']} {start['ascendancy']} (popular build, re-tuned like-for-like)"
             result["vs_original"] = {
                 "original": label,
-                "original_score": original, "gain": f"{a.score / original - 1:+.0%}",
+                "original_score": original, "gain": f"{this / that - 1:+.0%}",
                 **({"note": "no variation beat the original"} if c is base else {}),
                 # the two side by side (the card's original-vs-improved rows), and the original by id for the
                 # viewer's compare view
@@ -2403,9 +2513,24 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
                    if isinstance(getattr(first, "full_dps", None), dict) else {}),
                 **({"original_build_id": oid} if (oid := _stored_id(first.pob_code)) and c is not base else {}),
                 # the original with its own runes and soul cores; the gain is against it under engine rules
-                **({"original_as_imported": base.attempts[0].as_imported,
-                    "original_note": _as_imported_text(base.attempts[0].as_imported, original)}
-                   if base.attempts[0].as_imported is not None else {})}
+                **({"original_as_imported": first.as_imported} if first.as_imported is not None else {}),
+                **({"original_note": original_note} if original_note else {})}
+
+
+def _like_for_like(a: Any, original: Any) -> tuple[float, float, str | None] | None:
+    """(this build's, the original's) Boss DPS to compare, and what they are when it isn't simply the two scores:
+    both with mana that lasts, or else both at their most damaging. None when neither pair exists."""
+    (lasts, most), (o_lasts, o_most) = tuning.by_mana(a), tuning.by_mana(original)
+    if lasts and o_lasts:
+        this, that, what = lasts, o_lasts, "the versions of both that pay for their mana"
+    elif most and o_most:
+        this, that, what = most, o_most, ("the most damaging version of each, as the mana of at least one may not "
+                                          "sustain by Path of Building's numbers")
+    else:
+        return None
+    if this == a.score and that == original.score and not (a.unverified or original.unverified):
+        return this, that, None
+    return this, that, f"Compared like for like: {what} ({that:,.0f} -> {this:,.0f})."
 
 
 def _stored_id(code: str | None) -> str | None:
@@ -2501,7 +2626,7 @@ async def tune_concept(
     out["warnings"] = attempt.warnings[:15]
     out["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
-        out["unverified"] = _unverified_hint(attempt.unverified)
+        out["unverified"] = _unverified_hint(attempt.unverified, tuning.counted(attempt))
     best = run.concept(concept_id).best
     if best and best.build and run.concept(concept_id).status == tuning.KEPT:
         out["best_build"] = _compact(best.build)  # continue from this, not necessarily from this round
@@ -2657,13 +2782,16 @@ async def tuning_report(
             result["full_dps"] = a.full_dps  # both weapon sets' skills, an estimate beside Boss DPS
         if isinstance(a.sustain_fix, dict) and a.sustain_fix.get("summary"):
             result["sustain_fix"] = a.sustain_fix["summary"]  # what paying for its mana cost cost
+            other = _show_other_version(a.sustain_fix)
+            if other:
+                result["other_version"] = other
         if a.build and a.build.get("runes"):
             result["runes_note"] = RUNES_NOTE
         if a.as_imported is not None:
-            result["as_imported"] = _as_imported_text(a.as_imported, a.score)
+            result["as_imported"] = _as_imported_text(a.as_imported, a.score, a.sustain_fix)
         if a.unverified:
             result["unverified"] = f"Unverified: {a.unverified}. Its real damage could be much lower." + (
-                "" if concept_id else " No fully counted build was found, so this is the best of the unverified ones.")
+                "" if concept_id else _why_unverified_won(a))
         if choice_note:
             result["chosen_for_cost"] = choice_note
         _annotate_result(result, run, c, a, avail)
@@ -2677,11 +2805,11 @@ async def tuning_report(
             standing=standing,
             verify=result.get("verify"), chosen_for_cost=result.get("chosen_for_cost"),
             unverified=a.unverified and picked and (
-                f"Unverified: {a.unverified}. Its real damage could be much lower. No fully counted build was "
-                "found, so this is the best of the unverified ones.")))
+                f"Unverified: {a.unverified}. Its real damage could be much lower." + _why_unverified_won(a))))
         out["runners_up"] = sorted(
             ({"concept_id": x.id, "concept": x.name, "status": x.status, "score": x.best.score,
-              "vs_best": f"{x.best.score / a.score:.0%}", "stats": _headline(x.best.stats),
+              "vs_best": f"{tuning.ratio(x.best, a) or 0:.0%}{tuning.ratio_note(x.best, a)}",
+              **_paid_score(x.best), "stats": _headline(x.best.stats),
               **({"unverified": x.best.unverified} if x.best.unverified else {}),
               **({"cannot_sustain": x.best.cannot_sustain} if x.best.cannot_sustain else {})}
              for x in run.concepts if x is not c and x.status != tuning.DROPPED and not x.alternative and x.best),
@@ -2693,13 +2821,16 @@ async def tuning_report(
         for rc, ra in rivals:
             row = {"concept_id": rc.id, "concept": rc.name, "score": ra.score,
                    "vs_result": f"{ra.score / best[1].score:.0%}" if best and best[1].score else None,
-                   "unverified": ra.unverified}
+                   "unverified": ra.unverified,
+                   **_paid_score(ra)}
             _share(row, ra.pob_code, ctx, card=True, notes=_attempt_notes(ra))
             out["unverified_rivals"].append(row)
         out["unverified_note"] = (
             "Show these beside the result, not instead of it: they score higher, but their numbers aren't "
             "comparable (each one's 'unverified' says why: something about its skill Path of Building doesn't "
-            "count, or a cost it can't keep paying). The result is the best fully counted build.")
+            "count, or a mana cost it may not sustain). " + (
+                "The result is the best one with its mana paid for." if answer[1].unverified else
+                "The result is the best fully counted build."))
     alternatives = run.alternatives()
     for row in alternatives:
         alt = run.concept(row["concept_id"]).best
@@ -2757,13 +2888,13 @@ def _standing(c: Any, a: Any, answer: Any) -> str | None:
     Boss DPS"); None for the answer itself."""
     if not answer or c is answer[0]:
         return None
-    top = answer[1].score
-    share = f": {a.score / top:.0%} of the answer's Boss DPS" if top and top > 0 else ""
+    part = tuning.ratio(a, answer[1])
+    share = f": {part:.0%} of the answer's Boss DPS{tuning.ratio_note(a, answer[1])}" if part is not None else ""
     if c.baseline:
         return f"The original (the yardstick){share}"
     if c.alternative:
         return f"An alternative (it scores another skill against bosses){share}"
-    if top and top > 0 and a.score > top:
+    if part is not None and part > 1:
         # an unverified number, or a build passed over for its cost: higher, but not the answer
         return f"Not picked, though it scores higher{share} (its labels say why)"
     return f"Runner-up{share}"
@@ -2775,7 +2906,7 @@ def _tags(a: Any) -> list[dict[str, str]]:
     Other lines PoB doesn't count (a wall's length, a limit) get no tag: the assumptions list them."""
     tags = []
     sustain = getattr(a, "cannot_sustain", None)
-    if a.unverified and a.unverified != sustain:  # (when it's only that, the Can't sustain tag says it)
+    if a.unverified and a.unverified != sustain:  # (when it's only that, the Mana may not sustain tag says it)
         tags.append({"label": "Unverified", "kind": "warn", "text": f"Unverified: {a.unverified}."})
     more = tuning.understated_lines(a)
     if more:
@@ -2785,9 +2916,10 @@ def _tags(a: Any) -> list[dict[str, str]]:
                              "likely higher."})
     if sustain:
         # (a build scored before this step has the warning without being unverified for it)
-        why = (" So its number is unverified, and it can't win outright." if sustain in (a.unverified or "")
-               else "")
-        tags.append({"label": "Can't sustain", "kind": "warn", "text": f"{sustain}.{why}"})
+        paid = getattr(a, "paid", None) or _paid_score(a).get("score_with_mana_paid")
+        why = (f" It's ranked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
+               " So its number is unverified, and it can't win outright." if sustain in (a.unverified or "") else "")
+        tags.append({"label": "Mana may not sustain", "kind": "warn", "text": f"{sustain}.{why}"})
     fix = getattr(a, "sustain_fix", None)
     if isinstance(fix, dict) and fix.get("summary"):
         tags.append({"label": "Mana fix", "kind": "info", "text": f"{fix['summary']}."})
@@ -2836,12 +2968,12 @@ def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, res
 def _viewer_notes(*, unverified: str | None, main: dict[str, Any] | None, resource_note: str | None,
                   damage_split: dict[str, Any] | None, enabled: list[dict[str, Any]] | None = None,
                   problems: list[str] | None = None, cannot_sustain: str | None = None,
-                  warnings: list[str] | None = None, **extra: Any) -> dict[str, Any]:
+                  warnings: list[str] | None = None, paid: float | None = None, **extra: Any) -> dict[str, Any]:
     """What the local viewer shows beside a build opened by id: what the card says about it (its tags,
     warnings and verify notes, what Boss DPS is made of, what the number assumes). A build that can't be
     played as built gets its problems instead of damage notes. Empty values are left out."""
     a = SimpleNamespace(unverified=unverified, main_not_modelled=main, resource_note=resource_note,
-                        damage_split=damage_split, cannot_sustain=cannot_sustain)
+                        damage_split=damage_split, cannot_sustain=cannot_sustain, paid=paid)
     notes = {"tags": _tags(a), "damage_split": damage_split, **extra,
              "assumptions": _assumptions(enabled or [], main, resource_note, warnings)}
     if unverified and not notes.get("unverified"):
@@ -2855,12 +2987,13 @@ def _attempt_notes(a: Any, unverified: str | None = None, **extra: Any) -> dict[
     """unverified: the warning's full text, when it says more than the reason alone."""
     notes = _viewer_notes(unverified=a.unverified, main=a.main_not_modelled, resource_note=a.resource_note,
                           damage_split=a.damage_split, enabled=_enabled(a.conditions),
+                          paid=tuning.counted(a) if a.unverified else None,
                           not_modelled=a.not_modelled, choice_passives=getattr(a, "choice_passives", None),
                           choices=getattr(a, "choices", None),
                           cannot_sustain=getattr(a, "cannot_sustain", None), warnings=getattr(a, "warnings", None),
                           sustain_fix=(getattr(a, "sustain_fix", None) or {}).get("summary"),
                           runes_note=RUNES_NOTE if (getattr(a, "build", None) or {}).get("runes") else None,
-                          as_imported=(_as_imported_text(a.as_imported, a.score)
+                          as_imported=(_as_imported_text(a.as_imported, a.score, a.sustain_fix)
                                        if getattr(a, "as_imported", None) is not None else None),
                           full_dps=getattr(a, "full_dps", None), **extra)
     if unverified:
@@ -2882,22 +3015,39 @@ def _enabled(conditions: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return [x for x in conditions or [] if x.get("value") not in (None, False, 0, "")]
 
 
+def _paid_score(a: Any) -> dict[str, Any]:
+    """For an unverified build: the damage it does with its mana paid for (what it's ranked by), when it has
+    such a version."""
+    paid = tuning.counted(a) if a.unverified else None
+    return {"score_with_mana_paid": paid} if paid else {}
+
+
+def _why_unverified_won(a: Any) -> str:
+    paid = tuning.counted(a)
+    return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
+            " No fully counted build was found, so this is the best of the unverified ones.")
+
+
 def _picked_because(run: Run, answer: Any) -> str:
     """Why the run's answer was picked, in a few words (shown on its row)."""
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
-            "best of the unverified builds (none was fully counted)" if answer[1].unverified else
+            "best of the unverified builds (none was fully counted)"
+            if answer[1].unverified and tuning.counted(answer[1]) is None else
+            "highest Boss DPS with its mana paid for" if answer[1].unverified else
             "best fully counted build" if run.unverified_rivals(answer[:2]) else
             "highest Boss DPS")
 
 
 _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Building shows per use, such as Leap Slam, "
-              "made per second; Worldcutter ranked at one stage; a mana cost the build can't keep paying makes it "
-              "unverified; every socket filled with common runes by one rule), so its Boss DPS may be damage per use, "
+              "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
+              "unverified, counting a totem's only when it's placed again; every socket filled with common runes by "
+              "one rule), so its Boss DPS may be damage per use, "
               "count all of Worldcutter's stages, need mana it doesn't have or leave sockets empty, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
-            "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build can't keep paying "
-            "makes it unverified; every socket filled with common runes by one rule), so some of its Boss DPS numbers "
+            "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
+            "makes it unverified, counting a totem's only when it's placed again; every socket filled with common runes "
+            "by one rule), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have or leave "
             "sockets empty; start a new run to compare them with new builds")
 
@@ -3061,13 +3211,24 @@ async def make_survivable(
             raise ToolError(f"the survivable version isn't usable: {unplayable}. Nothing was saved; try a lower "
                             "life or energy-shield target, or keep the glass-cannon build.")
         new = o["summary"].get("stats") or {}
-        trade = _trade(stats, new)
+        # like for like: with the mana of both paid for, or else both at their most damaging
+        sturdy = SimpleNamespace(score=o["score"], unverified=o["summary"].get("unverified"),
+                                 sustain_fix=o.get("sustain_fix"))
+        pair = _like_for_like(sturdy, a)
+        trade = _trade(stats, new, *(((pair[1], pair[0]), "with the mana of both paid for"
+                                      if None not in (tuning.counted(sturdy), tuning.counted(a))
+                                      else "both at their most damaging") if pair and pair[2] else ()))
+        if pair and pair[2]:
+            trade["compared"] = pair[2]
         survivable = {
             "from_concept": c.id, "from_round": a.round, "constraints": constraints,
             "constraints_met": o["constraints_met"], "constraint_report": o["constraint_report"],
             "score": o["score"], "stats": _headline(new), "trade": trade, "pob_code": o["pob_code"],
             "build": o["build"].model_dump(by_alias=True, mode="json", exclude_defaults=True),
             "chaos_res": new.get("chaos_res"),
+            **({"unverified": f"Unverified: {o['summary']['unverified']}. Its real damage could be much lower."}
+               if o["summary"].get("unverified") else {}),
+            **({"sustain_fix": o["sustain_fix"]["summary"]} if (o.get("sustain_fix") or {}).get("summary") else {}),
         }
         run.survivable = survivable
         await _runs_call(store.save, run)
@@ -3088,10 +3249,9 @@ async def make_survivable(
                                o["summary"].get("warnings"))
     if assumptions:
         out["assumptions"] = assumptions
-    if o["summary"].get("unverified"):
-        out["unverified"] = f"Unverified: {o['summary']['unverified']}. Its real damage could be much lower."
-    if (o.get("sustain_fix") or {}).get("summary"):
-        out["sustain_fix"] = o["sustain_fix"]["summary"]
+    other = _show_other_version(o.get("sustain_fix"))
+    if other:
+        out["other_version"] = other
     if o["summary"].get("sockets"):
         out["runes_note"] = RUNES_NOTE
     if o["summary"].get("damage_split"):
@@ -3104,16 +3264,19 @@ async def make_survivable(
     return out
 
 
-def _trade(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+def _trade(old: dict[str, Any], new: dict[str, Any], dps: tuple[float, float] | None = None,
+           how: str | None = None) -> dict[str, Any]:
+    """What going from `old` to `new` costs and gives. dps: the (old, new) Boss DPS to compare, when it isn't
+    simply theirs, and how says which they are."""
     def num(d, k):
         v = d.get(k)
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
     parts, out = [], {}
-    dps_old, dps_new = num(old, "combined_dps"), num(new, "combined_dps")
+    dps_old, dps_new = dps or (num(old, "combined_dps"), num(new, "combined_dps"))
     if dps_old > 0:
         out["dps_change_pct"] = round((dps_new - dps_old) / dps_old * 100, 1)
-        parts.append(f"{out['dps_change_pct']:+.0f}% DPS")
+        parts.append(f"{out['dps_change_pct']:+.0f}% DPS" + (f" ({how})" if how else ""))
     for key, label in (("life", "life"), ("energy_shield", "energy shield"), ("effective_hp", "effective HP")):
         diff = num(new, key) - num(old, key)
         out[f"{key}_change"] = round(diff)

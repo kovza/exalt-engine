@@ -327,7 +327,7 @@ def test_variants_score_the_same_through_score(default_runs, name):
     build = example(name)
     result = default_runs[name]["result"]
     input_warnings = set(result["input"]["warnings"])
-    fixed = result["variants"][0].get("role") == "sustain fix"
+    fixed = any(v.get("role") == "sustain fix" for v in result["variants"])
     assert 1 <= len(result["variants"]) <= 3 + fixed  # the top 3, and the sustain fix when one was made
     for variant in result["variants"]:
         scored = engine.score(apply_variant(build, variant).to_driver())
@@ -505,11 +505,11 @@ def test_time_budget_is_respected():
     wall = time.monotonic() - start
     # a safety net, not a stopwatch: some steps check the clock only between batches, which a slow
     # shared CI runner, or the full check's 4 test workers at once, can stretch by a second or more
-    # (a default run takes about 10 s here, so this still shows the budget stopped it; on CI the limits are
-    # doubled, and timed_out is what shows the clock stopped it)
-    assert wall < 6 * TIME_SLACK
+    # (a default run takes 10-25 s here, so this still shows the budget stopped it; on CI the limits are
+    # doubled, and timed_out is what shows the clock stopped it). The search and the mana step get the budget each.
+    assert wall < 8 * TIME_SLACK
     assert result["stopped_early"] is True and result["timed_out"] is True
-    assert result["elapsed_s"] <= 4.5 * TIME_SLACK
+    assert result["elapsed_s"] <= 6.5 * TIME_SLACK
     assert result["variants"]
 
 
@@ -914,12 +914,16 @@ def test_a_build_that_cant_pay_its_mana_gets_a_sustain_fix_beside_the_most_damag
         assert top is result["variants"][0] and top["sustained"]
         return
     assert top["sustained"] is False and sustain["deficit_before"] > 0
-    assert server._summarise(top["result"])["unverified"].startswith("Can't sustain")
+    assert server._summarise(top["result"])["unverified"].startswith("Mana may not sustain")
     if not sustain["fixed"]:
         assert all(v.get("role") != "sustain fix" for v in result["variants"])
         return
-    fix = result["variants"][0]
-    assert fix["role"] == "sustain fix" and fix["sustained"] is True and sustain["deficit_after"] == 0
+    fix = next(v for v in result["variants"] if v.get("role") == "sustain fix")
+    assert fix["sustained"] is True and sustain["deficit_after"] == 0
+    # it comes first, unless it costs more damage than the limit: then the most damaging one does
+    over = sustain["loss"] > result["options"]["sustain_max_loss"]
+    assert bool(sustain.get("over_limit")) is over and result["variants"][1 if over else 0]["sustained"] is True
+    assert (result["variants"][0] is top) is over
     assert fix["result"]["manaSustain"] is None or fix["result"]["manaSustain"]["deficit"] <= 0.05
     assert "cannot_sustain" not in server._summarise(fix["result"])
     # it usually costs damage; re-tuning around it can find more (server._sustain_fix then says it gained)
@@ -953,3 +957,17 @@ def test_the_sustain_fix_is_reproducible_and_can_be_turned_off():
     # the damage search is the same with or without the fix
     top = next(v for v in first["variants"] if v.get("role") == "max damage")
     assert top["objective"] == off["variants"][0]["objective"]
+
+
+@slow
+@needs_pob
+def test_the_mana_limit_only_picks_which_version_comes_first():
+    build = example("candidate-build").to_driver()
+    size = {"top_n": 1, "max_evaluations": 1500, "sustain_evaluations": 6000}
+    paid = engine.optimize(build, {**size, "sustain_max_loss": 1})
+    capped = engine.optimize(build, {**size, "sustain_max_loss": 0})
+    assert [v["role"] for v in paid["variants"][:2]] == ["sustain fix", "max damage"]
+    assert paid["sustain"]["loss"] > 0 and "over_limit" not in paid["sustain"]
+    assert [v["role"] for v in capped["variants"][:2]] == ["max damage", "sustain fix"]
+    assert capped["sustain"]["over_limit"] is True and capped["sustain"]["loss"] == paid["sustain"]["loss"]
+    assert [v["objective"] for v in capped["variants"][:2]] == [v["objective"] for v in paid["variants"][:2]][::-1]

@@ -17,8 +17,13 @@ local M = {}
 local manaSustain = require("mana_sustain")
 local runes = require("runes")
 
+-- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
+-- the league's popular builds it cost 0-8%, and then 36%, 40% and 99%. The three that lost that much have mana
+-- Path of Building doesn't count (a mark's leech, mana remnants) or lose most of what the build does.
+M.SUSTAIN_MAX_LOSS = 0.3
+
 local m_floor, m_max, m_min, m_abs = math.floor, math.max, math.min, math.abs
-local t_insert, t_sort, t_concat = table.insert, table.sort, table.concat
+local t_insert, t_remove, t_sort, t_concat = table.insert, table.remove, table.sort, table.concat
 local clock = os.clock
 
 -- Slots whose item takes runes (driver.lua's SOCKET_SLOTS), in the order they're filled.
@@ -806,6 +811,9 @@ local function readOptions(o)
 	-- skill's cost (fixSustain); 0 turns the fix off.
 	opts.sustain_evaluations = m_max(0, m_min(200000,
 		m_floor(tonumber(o.sustain_evaluations) or m_floor(opts.max_evaluations / 2))))
+	-- The largest share of the damage that paying for mana may cost: past it, the most damaging build comes first
+	-- and the one that sustains beside it.
+	opts.sustain_max_loss = m_max(0, m_min(1, tonumber(o.sustain_max_loss) or M.SUSTAIN_MAX_LOSS))
 	local c = type(o.constraints) == "table" and o.constraints or {}
 	opts.constraints = {
 		cap_elemental_res = c.cap_elemental_res == true,
@@ -2549,7 +2557,10 @@ function M.optimize(b, options, ctx)
 	-- damage cost (fixSustain), with its own evaluations. The damage search above is the same either way.
 	local maxRares, sustain, fixed = rares, nil, nil
 	local maxRunes, fixRunes = copyRunes(liveRunes), nil
-	if opts.sustain_evaluations > 0 and now() + 2 * assembleTime < searchEnd.time then
+	-- Its size is its evaluations alone, however long the search took, so the answer doesn't depend on the
+	-- computer. (The clock is only a net against a hang: the whole time budget again, counted from here.)
+	local fixStart = now()
+	if opts.sustain_evaluations > 0 then
 		if not liveIsBest then
 			ctx.assemble(variantPayload(b, rares, mainIndex, best and supportStateFor(setup, best.gems)))
 		end
@@ -2566,12 +2577,15 @@ function M.optimize(b, options, ctx)
 				end
 			end
 			maxRares = copyRares(rares)
-			local stopped, startEvals = tracker.stoppedEarly, tracker.evaluations
+			local stopped, startEvals, timedOut = tracker.stoppedEarly, tracker.evaluations, tracker.timedOut
+			tracker.timedOut = false
 			fixed = fixSustain(ctx, rares, live, live and best.gems, opts, tracker,
-				{ evals = tracker.evaluations + opts.sustain_evaluations, time = searchEnd.time })
+				{ evals = tracker.evaluations + opts.sustain_evaluations, time = fixStart + opts.time_budget_s })
 			tracker.stoppedEarly = stopped -- the fix's own limit isn't the search stopping early
 			sustain = { needed = true, fixed = fixed.fixed, deficit_before = fixed.before, deficit_after = fixed.after,
-				changes_made = fixed.steps, evaluations = tracker.evaluations - startEvals, polish_evaluations = fixed.polish }
+				changes_made = fixed.steps, evaluations = tracker.evaluations - startEvals, polish_evaluations = fixed.polish,
+				timed_out = tracker.timedOut or nil }
+			tracker.timedOut = tracker.timedOut or timedOut
 			if fixed.fixed then
 				fixRunes = copyRunes(liveRunes)
 			else
@@ -2581,15 +2595,13 @@ function M.optimize(b, options, ctx)
 		else
 			sustain = { needed = false }
 		end
-	elseif opts.sustain_evaluations > 0 then
-		-- out of time before the sustain check (the safety net): say so, as a faster computer would have made it
-		tracker.timedOut = true
-		sustain = { skipped = true }
 	end
+	local fixTime = now() - fixStart -- the scoring below keeps the time it had
 
 	-- 7. Rebuild every variant exactly as the score op would, and rank them: one that sustains first (an
-	-- unsustainable number can't be trusted), then the usual order. The sustain fix, when there is one, is
-	-- scored beside the damage search's variants (top_n + 1 in all), so the damage it cost shows.
+	-- unsustainable number can't be trusted) unless that costs too much damage, then the usual order. The
+	-- sustain fix, when there is one, is scored beside the damage search's variants (top_n + 1 in all), so the
+	-- damage it cost shows.
 	local rankOpts = shallowCopy(opts)
 	rankOpts.sustain = "flag"
 	local sopts = shallowCopy(opts)
@@ -2624,7 +2636,7 @@ function M.optimize(b, options, ctx)
 		-- out of time, the variant keeps the build's setting (the trials stop, the variants are all scored);
 		-- a pick never gives up sustain for damage (the sustain fix keeps its shortfall first)
 		payload.attribute_preference, payload.attribute_split, nodes, cut = pickAttributes(ctx, payload, st.opts,
-			tracker.start + opts.time_budget_s - assembleTime * (#states - v + 1), function()
+			tracker.start + opts.time_budget_s + fixTime - assembleTime * (#states - v + 1), function()
 				tracker.progress(v - 1, #states, string.format("scoring variants %d/%d", v, #states))
 			end)
 		tracker.timedOut = tracker.timedOut or cut
@@ -2698,6 +2710,26 @@ function M.optimize(b, options, ctx)
 		end
 		return a.order < c.order
 	end)
+	-- Paying for mana may cost too much: when the best build that sustains loses more than sustain_max_loss of
+	-- the most damaging one's damage (and that one keeps the requirements and targets as well), the most
+	-- damaging one is the answer, marked as unable to sustain, with the one that sustains right after it.
+	local first = variants[1]
+	if sustain and top and first and first ~= top and first.sustained and not top.sustained
+		and first.key[1] == top.key[1] and first.key[2] == top.key[2] and top.objective > 0 then
+		-- rounded to a tenth of a percent, so float noise never decides it
+		sustain.loss = m_floor((1 - first.objective / top.objective) * 1000 + 0.5) / 1000
+		sustain.max_loss = opts.sustain_max_loss
+		if sustain.loss > opts.sustain_max_loss then
+			sustain.over_limit = true
+			for i, variant in ipairs(variants) do
+				if variant == top then
+					t_remove(variants, i)
+					break
+				end
+			end
+			t_insert(variants, 1, top)
+		end
+	end
 	for _, variant in ipairs(variants) do
 		variant.key, variant.order, variant.searchKey = nil, nil, nil
 	end
@@ -2716,7 +2748,7 @@ function M.optimize(b, options, ctx)
 		options = object({
 			item_level = opts.item_level, roll = opts.roll, objective = opts.objective, top_n = opts.top_n,
 			time_budget_s = opts.time_budget_s, max_evaluations = opts.max_evaluations, fill_empty_slots = opts.fill_empty_slots,
-			sustain_evaluations = opts.sustain_evaluations,
+			sustain_evaluations = opts.sustain_evaluations, sustain_max_loss = opts.sustain_max_loss,
 		}),
 	}
 end

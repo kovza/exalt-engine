@@ -234,3 +234,21 @@ def test_run_benchmark_on_the_examples(tmp_path):
         assert set(b["seconds"]) == {"as_played", "re_tuned"}
     dumped = json.dumps(doc)  # numbers, names and sources only
     assert not any(code.strip()[:40] in dumped for code in codes.values())
+
+
+def test_a_meta_build_whose_mana_may_not_sustain_says_so():
+    rows = [{**row("a", "Druid", "Shaman", 100, 200), "mana_may_not_sustain": True}, row("b", "Witch", "Lich", 90, 100)]
+    text = bm.meta_summary(100, "Druid", "Shaman", {"builds": rows})["text"]
+    assert text.endswith("'s mana may not sustain by Path of Building's numbers)")
+    assert "may not sustain" not in bm.meta_summary(100, "Witch", "Lich", {"builds": rows})["text"]
+
+
+def test_a_paid_for_number_is_compared_with_paid_for_numbers():
+    meta = {"slug": "a", "name": "Meta A", "class": "Sorceress", "ascendancy": "Stormweaver", "as_played": 1000,
+            "re_tuned": 20_000, "re_tuned_mana_paid": 8000, "mana_may_not_sustain": True}
+    bench = {"builds": [meta]}
+    out = bm.meta_summary(10_000, "Sorceress", "Stormweaver", bench, paid=6000)
+    assert out["text"].startswith("75% of the best Stormweaver meta build") and "6,000 Boss DPS" in out["text"]
+    assert "may not sustain" not in out["text"]  # its number here is the one with the mana paid for
+    out = bm.meta_summary(10_000, "Sorceress", "Stormweaver", bench)
+    assert out["text"].startswith("50% of") and "may not sustain" in out["text"]

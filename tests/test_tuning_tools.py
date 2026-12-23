@@ -24,7 +24,8 @@ BASE = {
     "other_skills": [{"gems": ["Frost Bomb"]}],
 }
 CALLS = []
-REAL_BENCHMARK = server._benchmark  # the autouse fixture replaces it
+REAL_OPTIMIZED = server._optimized  # the autouse fixture replaces it
+REAL_BENCHMARK = server._benchmark  # and this
 REAL_KNOWN_NODES = server._known_nodes  # this one too: imports keep every node unless a test asks for the real list
 
 
@@ -1538,12 +1539,12 @@ def test_what_the_sustain_fix_cost_is_shown_with_the_build(monkeypatch):
 
 def test_what_paying_for_mana_cost_shows_whichever_sustaining_build_won():
     def summarise(result):
-        return {"cannot_sustain": "Can't sustain: x"} if result.get("short") else {}
+        return {"cannot_sustain": "Mana may not sustain: x"} if result.get("short") else {}
 
     top = {"role": "max damage", "result": {"short": True}}
     fix = {"role": "sustain fix", "result": {}}
     other = {"result": {}}  # another of the search's support sets, which happens to sustain
-    assert server._paid_for_mana([fix, top], {}, summarise) == (top, {"cannot_sustain": "Can't sustain: x"})
+    assert server._paid_for_mana([fix, top], {}, summarise) == (top, {"cannot_sustain": "Mana may not sustain: x"})
     assert server._paid_for_mana([other, fix, top], {}, summarise)[1] is not None
     # the winner can't sustain either, or the most damaging one won, or it sustains: nothing was paid
     assert server._paid_for_mana([other, top], {"cannot_sustain": "y"}, summarise)[1] is None
@@ -1554,11 +1555,13 @@ def test_what_paying_for_mana_cost_shows_whichever_sustaining_build_won():
 def test_an_unverified_number_says_whether_it_cant_pay_its_mana():
     from exalt_engine import tuning
 
-    sustain = "Can't sustain: its main skill costs 10.0 mana a second"
-    assert tuning.unverified_reason(sustain) == "it can't keep paying its skill's cost"
+    sustain = "Mana may not sustain by Path of Building's numbers: its main skill costs 10.0 mana a second"
+    assert tuning.unverified_reason(sustain) == "its mana may not sustain"
+    # a run saved before the wording changed
+    assert tuning.unverified_reason("Can't sustain: its main skill costs 10.0 mana") == "its mana may not sustain"
     assert tuning.unverified_reason("Path of Building doesn't count x") == "Path of Building doesn't fully count its skill"
     assert tuning.unverified_reason("x; also, " + sustain) == (
-        "Path of Building doesn't fully count its skill and it can't keep paying its skill's cost")
+        "Path of Building doesn't fully count its skill and its mana may not sustain")
     hint = server._unverified_hint(sustain)
     assert "pay its skill's cost" in hint and "without kills" not in hint
     assert "without kills" in server._unverified_hint("Path of Building doesn't count x")
@@ -1580,6 +1583,61 @@ def test_the_sustain_fix_says_what_it_cost():
     # re-tuning around the fix can find more damage than the first search did
     gained = server._sustain_fix(2000.0, 2100.0, {}, {}, [], None)
     assert gained["cost_pct"] == -5.0 and gained["summary"].endswith("cost no Boss DPS: it even gained 5% (2,000 -> 2,100)")
+
+
+def test_a_mana_fix_over_the_limit_says_what_it_would_have_cost():
+    fix = server._over_limit_fix(3721729.0, 32874.0, {"deficit_before": 2167.8, "max_loss": 0.3}, [])
+    assert fix["summary"] == (
+        "Paying for its mana would cost 99.1% of Boss DPS (3,721,729 -> 32,874), more than the 30% limit, so this is "
+        "the stronger version: its mana may not sustain by Path of Building's numbers")
+    assert fix["over_limit"] is True and fix["cost_pct"] == 99.1 and fix["limit_pct"] == 30
+
+
+def test_the_other_version_is_shown_with_its_loss_and_never_its_code():
+    b = build("Other", 3000)
+    variant = {"build": b.model_dump(by_alias=True, mode="json") if hasattr(b, "model_dump") else b,
+               "xml": "<PathOfBuilding2><Notes></Notes></PathOfBuilding2>"}
+    other = server._other_version(variant, 3000.0, 4000.0, sustains=True)
+    assert other["vs_this"] == "-25.0%" and other["sustains"] is True and other["pob_code"]
+    row = server._show_other_version({"other_version": other})
+    assert row["build_id"] and row["score"] == 3000 and "pob_code" not in row
+    assert "pays for its mana" in row["what"]
+    assert server._show_other_version({"cost_pct": 4}) is None and server._show_other_version(None) is None
+
+
+def test_builds_are_compared_like_for_like_when_mana_may_not_sustain():
+    from exalt_engine import tuning
+
+    def attempt(score, short=False, fix=None, why=None):
+        why = why or ("Mana may not sustain by Path of Building's numbers: x" if short else None)
+        return tuning.Attempt(round=0, score=score, stats={}, unverified=why, sustain_fix=fix)
+
+    capped = attempt(1000, True, {"over_limit": True, "damage_before": 1000, "damage_after": 100})
+    paid = attempt(800, fix={"damage_before": 1000, "damage_after": 800})
+    plain, short = attempt(500), attempt(2000, True)
+    assert server._like_for_like(plain, attempt(400)) == (500, 400, None)
+    # both can pay: the capped original is taken at the damage it has once its mana is paid for
+    this, that, what = server._like_for_like(paid, capped)
+    assert (this, that) == (800, 100) and "pay for their mana" in what
+    # the original has no version that pays: both at their most damaging
+    this, that, what = server._like_for_like(paid, short)
+    assert (this, that) == (1000, 2000) and "most damaging version of each" in what
+    # a number unverified for another reason compares with nothing
+    assert server._like_for_like(plain, attempt(900, why="its skill needs Glory")) is None
+    assert server._like_for_like(plain, attempt(900, why="its skill needs Glory; also, " + short.unverified)) is None
+
+
+def test_an_imported_build_is_set_against_the_version_with_the_same_mana():
+    fix = {"damage_before": 1000.0, "damage_after": 800.0}
+    assert "Under engine rules: 800 (tuned" in server._as_imported_text(700, 800, fix)
+    assert "Under engine rules: 800 (tuned" in server._as_imported_text(700, 800, {**fix, "imported_sustains": True})
+    text = server._as_imported_text(700, 800, {**fix, "imported_sustains": False})
+    assert "1,000 for the version whose mana may not sustain, like the imported build's, and 800" in text
+    over = {**fix, "over_limit": True}
+    same = server._as_imported_text(700, 1000, {**over, "imported_sustains": False})
+    assert "Under engine rules: 1,000 (tuned" in same
+    text = server._as_imported_text(700, 1000, {**over, "imported_sustains": True})
+    assert "800 for the version that pays for its mana, as the imported build does, and 1,000" in text
 
 
 # -- runes --------------------------------------------------------------------
@@ -2077,3 +2135,150 @@ def test_the_codes_notes_have_no_empty_why_heading():
     for why in ("", "   "):
         notes = server._inject_notes(xml, CandidateBuild.model_validate(build("Storm", why)))
         assert "Why this breaks" not in notes and notes.startswith("<PathOfBuilding2><Notes>Storm\n\nGenerated with")
+
+
+# --- both versions of a build whose mana may not sustain ----------------------------------------------------
+
+
+def _over_limit_engine(monkeypatch, paid):
+    """Builds named in `paid` come back as their most damaging version, with this number for the one that pays."""
+    async def optimized(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+        o = await fake_optimized(b, ctx, label, constraints, goal_key, locked_mods)
+        if b.name in paid:
+            why = server.tuning.CANT_SUSTAIN + ": its main skill costs 500 mana a second"
+            o["summary"].update(unverified=why, cannot_sustain=why)
+            after = paid[b.name] * (0.5 if constraints else 1)
+            fix = server._over_limit_fix(o["score"], after, {"max_loss": 0.3, "deficit_before": 100}, [])
+            fix["other_version"] = {"what": "the version that pays for its mana", "score": after,
+                                    "sustains": True, "pob_code": f"code-{b.name}-paid"}
+            o["sustain_fix"] = fix
+        return o
+
+    monkeypatch.setattr(server, "_optimized", optimized)
+
+
+def test_a_run_answers_with_the_best_build_once_mana_is_paid_for(monkeypatch):
+    _over_limit_engine(monkeypatch, {"A": 6000})
+    run_id = start()
+    for name, score in (("A", 10_000), ("B", 3000), ("C", 2900)):
+        call("add_concept", {"run_id": run_id, "name": name, "idea": "i", "build": build(name, score)})
+    close_pass({"run_id": run_id})
+    out = call("tuning_report", {"run_id": run_id})
+    result = out["result"]
+    assert result["concept"] == "A" and result["score"] == 10_000
+    assert "pays for its mana (6,000 Boss DPS)" in result["unverified"]
+    assert "No fully counted build" not in result["unverified"]
+    other = result["other_version"]
+    assert other["score"] == 6000 and code_of(other) == "code-A-paid"  # its own link, also where a card shows
+    assert other["build_id"] != result["build_id"]
+    assert {r["concept"]: r["vs_best"] for r in out["runners_up"]} == {
+        "B": "50% with the mana of both paid for"}  # (C is under half, so it was dropped)
+
+
+def test_improve_never_answers_with_less_than_the_users_paid_for_number(monkeypatch):
+    out, own = _own_run()
+    _over_limit_engine(monkeypatch, {own["name"]: 6500})
+    run_id = out["run_id"]
+    call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": {**own, "why": "10000"},
+                         "original": True})
+    call("add_concept", {"run_id": run_id, "name": "Less", "idea": "i",
+                         "build": {**_var(own, "5100", "Lightning Attunement"), "name": "Less"}})
+    close_pass({"run_id": run_id})
+    assert call("tuning_report", {"run_id": run_id})["result"]["concept"] == "Mine"
+
+
+def test_improve_shows_the_like_for_like_gain_beside_each_builds_own_number(monkeypatch):
+    out, own = _own_run()
+    _over_limit_engine(monkeypatch, {own["name"]: 6500})
+    run_id = out["run_id"]
+    call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": {**own, "why": "10000"},
+                         "original": True})
+    call("add_concept", {"run_id": run_id, "name": "More", "idea": "i",
+                         "build": {**_var(own, "7800", "Lightning Attunement"), "name": "More"}})
+    close_pass({"run_id": run_id})
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    vo = result["vs_original"]
+    assert result["concept"] == "More" and vo["gain"] == "+20%"
+    # the original's line shows its own number, the one its stats and its build open with
+    assert vo["original_score"] == vo["original_stats"]["combined_dps"] == 10_000
+    assert "6,500 -> 7,800" in json.dumps(vo)
+
+
+def test_a_sturdier_versions_trade_is_like_for_like_and_keeps_its_warning(monkeypatch):
+    _over_limit_engine(monkeypatch, {"A": 6000})
+    run_id = start()
+    call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", 10_000)})
+    close_pass({"run_id": run_id})
+    out = call("make_survivable", {"run_id": run_id})
+    assert out["trade"]["dps_change_pct"] == -50.0 and "like for like" in out["trade"]["compared"]
+    assert out["trade"]["summary"].startswith("-50% DPS (with the mana of both paid for), ")  # the card's line
+    assert "Mana may not sustain" in out["unverified"] and out["other_version"]["score"] == 3000
+    saved = call("tuning_report", {"run_id": run_id})["survivable"]
+    assert "Mana may not sustain" in saved["unverified"] and "limit" in saved["sustain_fix"]
+
+
+def _engine_result(dps, short):
+    """The driver's result for a build whose main skill costs 100 mana a second and gets back 20 (or enough)."""
+    income = 20 if short else 200
+    return {"level": 90, "mainSkill": "Spark", "stats": {"CombinedDPS": dps}, "xml": "<PathOfBuilding2></PathOfBuilding2>",
+            "passivePointsUsed": 60, "passivePointsAvailable": 113, "manaSustain": {
+                "costPerSecond": 100, "income": income, "regen": income, "deficit": max(0, 100 - income), "pool": 500}}
+
+
+def _real_optimized(monkeypatch, order, sustain):
+    """server._optimized itself over a made-up optimizer answer: variants (role, damage, mana short) in order."""
+    b = build("A", 1)
+    variants = [{"role": role, "build": b, "changes": [role], "xml": "<PathOfBuilding2></PathOfBuilding2>",
+                 "result": _engine_result(dps, short)} for role, dps, short in order]
+    monkeypatch.setattr("exalt_engine.optimize.optimize_build", lambda *a, **kw: {"variants": variants, "sustain": sustain})
+    monkeypatch.setattr(server._engine, "score", lambda payload: _engine_result(*order[0][1:]))
+    return anyio.run(lambda: REAL_OPTIMIZED(CandidateBuild.model_validate(b), None, "x"))
+
+
+def test_the_optimizers_over_limit_answer_comes_with_the_version_that_pays(monkeypatch):
+    out = _real_optimized(monkeypatch, [("max damage", 1000, True), ("sustain fix", 600, False)],
+                          {"needed": True, "fixed": True, "over_limit": True, "loss": 0.4, "max_loss": 0.3,
+                           "deficit_before": 80})
+    fix = out["sustain_fix"]
+    assert out["score"] == 1000 and out["summary"]["cannot_sustain"] and fix["over_limit"] is True
+    assert fix["damage_after"] == 600 and fix["other_version"]["sustains"] is True and fix["other_version"]["pob_code"]
+    assert "pays for its mana" in out["runners_up"][0]["note"]
+    assert "other_unverified" not in fix and "unverified" not in fix["other_version"]
+
+
+def test_a_paying_version_unverified_for_another_reason_ranks_nothing(monkeypatch):
+    real = server._summarise
+
+    def summarise(result):
+        out = real(result)
+        if (result.get("stats") or {}).get("CombinedDPS") == 600:
+            out["unverified"] = "nothing gives it Frenzy Charges"
+        return out
+
+    monkeypatch.setattr(server, "_summarise", summarise)
+    out = _real_optimized(monkeypatch, [("max damage", 1000, True), ("sustain fix", 600, False)],
+                          {"needed": True, "fixed": True, "over_limit": True, "loss": 0.4, "max_loss": 0.3})
+    assert "Frenzy" in out["sustain_fix"]["other_version"]["unverified"]
+    a = server.tuning.Attempt(round=0, score=1000, stats={}, unverified=out["summary"]["unverified"],
+                              sustain_fix=out["sustain_fix"])
+    assert server.tuning.counted(a) is None
+
+
+def test_both_versions_are_kept_only_when_paying_for_mana_cost_over_a_tenth(monkeypatch):
+    info = {"needed": True, "fixed": True, "deficit_before": 80}
+    dear = _real_optimized(monkeypatch, [("sustain fix", 850, False), ("max damage", 1000, True)], info)["sustain_fix"]
+    assert dear["cost_pct"] == 15 and dear["other_version"]["score"] == 1000 and not dear["other_version"]["sustains"]
+    cheap = _real_optimized(monkeypatch, [("sustain fix", 950, False), ("max damage", 1000, True)], info)["sustain_fix"]
+    assert cheap["cost_pct"] == 5 and "other_version" not in cheap
+
+
+def test_a_mana_step_cut_short_by_the_clock_says_so(monkeypatch):
+    out = _real_optimized(monkeypatch, [("max damage", 1000, True)], {"needed": True, "fixed": False, "timed_out": True})
+    assert any("ran out of time while it was paying for its mana" in w for w in out["summary"]["warnings"])
+    # also when it did find a version that pays
+    late = {"needed": True, "fixed": True, "timed_out": True}
+    for order, info in (([("sustain fix", 850, False), ("max damage", 1000, True)], late),
+                        ([("max damage", 1000, True), ("sustain fix", 600, False)],
+                         {**late, "over_limit": True, "loss": 0.4, "max_loss": 0.3})):
+        out = _real_optimized(monkeypatch, order, info)
+        assert any("may find a version that pays for less damage" in w for w in out["summary"]["warnings"])

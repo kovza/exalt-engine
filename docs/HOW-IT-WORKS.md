@@ -163,12 +163,25 @@ full flask is noted but not counted, as no fight length is assumed ("increased f
 isn't counted either, so the flask is if anything undercounted). A cost paid in life instead
 (Lifetap) is checked the same way against life regeneration and leech. With Eldritch Battery,
 energy shield pays first and mana after, so both pools' regeneration and leech count, and the mana
-flask (energy shield recharge isn't counted: being hit stops it). The optimizer first finds the
-most damaging build; if that one can't pay, it buys sustain back at the lowest damage cost it can,
-one change at a time: a cheaper support, or a rare affix for mana regeneration, leech, maximum mana
-or flask charges. The card then says what that cost ("**Mana fix**: paying for it cost 12% of Boss
-DPS"), and the most damaging build is listed beside it. A build that still can't pay is **can't
-sustain**, with how much of the time it could keep going, and is unverified.
+flask (energy shield recharge isn't counted: being hit stops it). A totem's cost is counted for
+keeping one totem up (placed again each time it runs out), as Path of Building's hit damage is one
+totem's. Bleeding, poison and ignite can count stacks from several totems: the mana of the others
+isn't counted then.
+
+The optimizer first finds the most damaging build. If that one can't pay, it buys sustain back at the
+lowest damage cost it can, one change at a time: a cheaper support, or a rare affix for mana
+regeneration, leech, maximum mana or flask charges. The version that sustains is then the answer,
+unless it costs more than 30% of the damage: past that, the stronger version stays the answer. Either
+way the card says what it costs ("**Mana fix**: paying for it cost 12% of Boss DPS"), and above 10%
+you get both versions, each with its number and its own link. This step is sized in evaluations, like
+the search, so the answer doesn't depend on how fast your computer is.
+
+A build that can't pay is marked **Mana may not sustain**, with how much of the time it could keep
+going, and is unverified: it never beats a build whose mana lasts. When it has a version that pays,
+runs rank it by that version's number. It says "may" because Path of Building leaves some mana out,
+such as the leech of Mark of Siphoning and Font of Mana or what Mana Remnants give. When you improve
+your own build, the two are compared like for like: with the mana of both lasting, or else both at
+their most damaging.
 
 Every build's sockets are filled by one rule, so concepts compare fairly: each weapon, body armour,
 helmet, pair of gloves, pair of boots and shield or focus gets its uncorrupted sockets (2 on two-handed

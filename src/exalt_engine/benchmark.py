@@ -169,6 +169,10 @@ def score_re_tuned(
         raise PobError("the optimizer returned no build")
     best = variants[0]
     result = engine.score_xml(best["xml"], goal.config, reset_keys(goal))
+    # paying for its mana costs more than the limit: the version that pays comes second
+    paid = None
+    if (opt.get("sustain") or {}).get("over_limit") and len(variants) > 1 and variants[1].get("xml"):
+        paid = _score_of(goal, engine.score_xml(variants[1]["xml"], goal.config, reset_keys(goal)))
     return {
         "score": _score_of(goal, result),
         "optimizer_score": float(best.get("objective") or 0),
@@ -176,6 +180,8 @@ def score_re_tuned(
         "changes": best.get("changes") or [],
         "stopped_early": bool(opt.get("stopped_early")),
         "timed_out": bool(opt.get("timed_out")),
+        "mana_may_not_sustain": best.get("sustained") is False,
+        "score_with_mana_paid": paid,
         "xml": best["xml"],
         "seconds": time.monotonic() - start,
     }
@@ -231,6 +237,8 @@ def score_entry(engine: PobEngine, entry: dict[str, Any], goal: Goal) -> dict[st
         "level": res.get("level"),
         "as_played": round(played["score"], 2),
         "re_tuned": round(tuned["score"], 2),
+        **({"mana_may_not_sustain": True} if tuned.get("mana_may_not_sustain") else {}),
+        **({"re_tuned_mana_paid": round(tuned["score_with_mana_paid"], 2)} if tuned.get("score_with_mana_paid") else {}),
         "warnings": _warnings(notes, res.get("warnings"), tuned["result"].get("warnings")),
         "seconds": {"as_played": round(played["seconds"], 2), "re_tuned": round(tuned["seconds"], 2)},
     }
@@ -329,7 +337,7 @@ def ensure_benchmark(
 def _ref(build: dict[str, Any], kind: str) -> dict[str, Any]:
     return {k: build.get(k) for k in ("slug", "name", "class", "ascendancy", "main_skill", "source")} | {
         "score": build.get(kind)
-    }
+    } | ({"mana_may_not_sustain": True} if kind == "re_tuned" and build.get("mana_may_not_sustain") else {})
 
 
 def _pct(score: float, ref: dict[str, Any] | None) -> float | None:
@@ -402,10 +410,20 @@ def _fmt(pct: float | None) -> str:
 
 
 def meta_summary(
-    score: float, class_name: str | None, ascendancy: str | None, benchmark: dict[str, Any] | None
+    score: float, class_name: str | None, ascendancy: str | None, benchmark: dict[str, Any] | None,
+    paid: float | None = None,
 ) -> dict[str, Any]:
     """Both comparisons, the verify note and a line for results:
-    "X% of the best meta build (re-tuned like-for-like; as played: Y%)"."""
+    "X% of the best meta build (re-tuned like-for-like; as played: Y%)".
+
+    paid: the build's Boss DPS with its mana paid for, when it has that number. It's then compared with the meta
+    builds' numbers with their mana paid for."""
+    shown = score
+    if paid:
+        score = paid
+        benchmark = {**(benchmark or {}), "builds": [
+            {**{k: v for k, v in b.items() if k != "mana_may_not_sustain"}, "re_tuned": b["re_tuned_mana_paid"]}
+            if b.get("re_tuned_mana_paid") else b for b in (benchmark or {}).get("builds") or []]}
     tuned = compare_to_meta(score, class_name, ascendancy, benchmark, "re_tuned")
     played = compare_to_meta(score, class_name, ascendancy, benchmark, "as_played")
     text = None
@@ -417,6 +435,11 @@ def meta_summary(
         text = (f"no {ascendancy or class_name} build in the benchmark; {_fmt(tuned['percent_of_best_overall'])} of "
                 f"the best meta build overall, {tuned['best_overall']['name']} (re-tuned like-for-like; as played: "
                 f"{_fmt(played['percent_of_best_overall'])})")
+    best = tuned["best_same"] or tuned["best_overall"]
+    if text and best and best.get("mana_may_not_sustain"):
+        text += f" ({best['name']}'s mana may not sustain by Path of Building's numbers)"
+    if text and score != shown:
+        text += f" (at the {score:,.0f} Boss DPS it does with its mana paid for)"
     if text and tuned["stale"]:
         text += " [benchmark is out of date]"
     return {"re_tuned": tuned, "as_played": played, "verify": verify_flag(score, tuned), "text": text}

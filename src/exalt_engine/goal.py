@@ -35,7 +35,9 @@ ENEMY_STAT_KEYS = frozenset({
 #      "can't sustain" (life or energy shield costs included) makes a number unverified again
 #   5: every socket filled by one rule (lua/runes.lua: common runes at the best tier), an imported build's own
 #      runes and soul cores replaced
-SCORE_VERSION = 5
+#   6: a totem's mana cost counted for keeping it up, not for placing totems nonstop; when paying for mana costs
+#      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains
+SCORE_VERSION = 6
 
 
 @dataclass(frozen=True)

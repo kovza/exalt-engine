@@ -163,6 +163,51 @@ local function leechPerSecond(output, resource, rate)
 	return leech
 end
 
+-- How long the main skill's totem lasts, in seconds, or nil when nothing says. A totem gem that holds another
+-- skill (Ancestral Warrior Totem) keeps its duration on its own gem: PoB doesn't carry it over to the skill it
+-- holds, whose TotemDuration is then 0, so it's read from that gem.
+local function totemDuration(env, output)
+	local own = finite(output.TotemDuration)
+	if own and own > 0 then
+		return own
+	end
+	local skill = env.player.mainSkill
+	for _, effect in ipairs(skill.effectList or {}) do
+		local holder = effect.gemData and effect.gemData.grantedEffect
+		for _, set in ipairs(holder and holder.statSets or {}) do
+			for _, stat in ipairs(set.constantStats or {}) do
+				if stat[1] == "base_totem_duration" and finite(stat[2]) and stat[2] > 0 then
+					local mods, cfg = skill.skillModList, skill.skillCfg
+					local inc = mods and mods:Sum("INC", cfg, "TotemDuration") or 0
+					local more = mods and mods:More(cfg, "TotemDuration") or 1
+					local seconds = stat[2] / 1000 * (1 + inc / 100) * more
+					return seconds > 0 and seconds or nil
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- PoB charges a totem skill's cost as if a new totem were placed nonstop. A totem stays and fights until its
+-- time is up, so only replacing it costs anything: this is the share of PoB's cost a second that's really paid
+-- (1 for any other skill, and when nothing says how long the totem lasts). PoB's hit damage is one totem's,
+-- whatever the limit, so one totem's upkeep is counted beside it. (Its bleeding, poison and ignite can count
+-- stacks from every totem allowed: the mana of the others isn't counted then.)
+local function totemShare(env, output)
+	local skill = env.player.mainSkill
+	local placed = finite(output.TotemPlacementSpeed) -- (PoB works it out for totem skills only)
+	if not (skill and placed and placed > 0) then
+		return 1
+	end
+	local seconds = totemDuration(env, output)
+	if not seconds then
+		return 1
+	end
+	-- (PoB divides the cost a second by how often a placement repeats, so that's put back)
+	return math.min(1, (finite(output.Repeats) or 1) / seconds / placed)
+end
+
 -- The sustain check for an environment PoB has just calculated, or nil when the main skill costs nothing a
 -- second. Mana is the check; a cost the skill pays in life instead (Lifetap) is checked the same way against
 -- life regeneration and leech, so moving the cost can't hide it. With Eldritch Battery PoB moves the mana cost
@@ -175,9 +220,11 @@ function M.compute(env)
 	if not output then
 		return nil
 	end
-	local cost = finite(output.ManaPerSecondCost) or 0
-	local lifeCost = finite(output.LifePerSecondCost) or 0
-	local esCost = finite(output.ESPerSecondCost) or 0
+	local ok, share = pcall(totemShare, env, output)
+	share = ok and share or 1
+	local cost = (finite(output.ManaPerSecondCost) or 0) * share
+	local lifeCost = (finite(output.LifePerSecondCost) or 0) * share
+	local esCost = (finite(output.ESPerSecondCost) or 0) * share
 	if cost <= 0 and lifeCost <= 0 and esCost <= 0 then
 		return nil
 	end
@@ -194,8 +241,8 @@ function M.compute(env)
 	if s.costPerSecond > 0 then
 		s.regen = finite(output.ManaRegenRecovery) or 0
 		s.leech = leechPerSecond(output, "Mana", rate)
-		local ok, flask = pcall(flaskIncome, env, env.build or build)
-		s.flask = ok and flask or nil
+		local flaskOk, flask = pcall(flaskIncome, env, env.build or build)
+		s.flask = flaskOk and flask or nil
 		s.income = s.regen + s.leech + (s.flask and s.flask.perSecond or 0)
 			+ (battery and s.battery.regen + s.battery.leech or 0)
 		s.manaDeficit = math.max(0, s.costPerSecond - s.income)
