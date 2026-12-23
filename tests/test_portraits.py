@@ -835,4 +835,15 @@ def test_every_system_reads_the_real_art(tmp_path):
 def test_ci_cuts_the_real_art():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "scripts/fetch_portrait_art.py portrait-art" in ci and "EXALT_PORTRAIT_ART:" in ci
+    # ci.yml may run an unreviewed Path of Building update, so it only restores the art. Another workflow,
+    # which runs only for what is on main, saves it
+    def saves(text):
+        return re.findall(r"uses: actions/cache(?:/save)?@.*\n +with:\n +path: portrait-art\n", text)
+
+    saver = (ROOT / ".github" / "workflows" / "portrait-art.yml").read_text(encoding="utf-8")
+    assert "uses: actions/cache/restore@" in ci and not saves(ci) and len(saves(saver)) == 1
+    assert "\non:\n  push:\n    branches: [main]\n\n" in saver and "ref:" not in saver
+    for text in (ci, saver):  # the same key and folder in both
+        assert "key=portrait-art-$(uv run " in text and "scripts/fetch_portrait_art.py --key)" in text
+        assert "enableCrossOsArchive: true" in text
     assert "/portrait-art/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()

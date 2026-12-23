@@ -359,8 +359,9 @@ The automation is built around one question: what if a Path of Building release 
   timers only delay that.
 - **Cache poisoning, fully.** The untrusted jobs run on `main`'s ref. Our steps don't save caches
   there, but code with root on a hosted runner can extract the job's runtime token and write
-  cache entries itself. Only `ci.yml` restores caches (`release.yml` and the update's trusted
-  jobs use none), so this can falsify CI results on `main` but cannot alter a release.
+  cache entries itself. Only `ci.yml` and `portrait-art.yml` (which saves the art for its tests)
+  restore caches; `release.yml` and the update's trusted jobs use none. So this can falsify CI
+  results on `main` but cannot alter a release.
 - **Tags moved upstream.** The soak period goes by when the release was published. A tag
   force-moved to a new commit later still looks old (the scan and compare status still apply).
 - **A compromised GitHub account, repository, PyPI account, or GitHub itself.**
