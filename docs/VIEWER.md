@@ -24,17 +24,22 @@ browser; there is no backend.
   or describe it), optionally a skill and a note (Hardcore, budget gear, no minions...), and copy a
   ready-made prompt for any AI app with Exalt Engine connected.
 - **Portraits:** the class and ascendancy pictures are Path of Exile art, © Grinding Gear Games,
-  and are never in this repository or a release. `exalt-engine setup` (or the engine, quietly in the
-  background, the first time it serves the viewer) downloads the ten class art sheets (about 4.6 MB:
-  class and ascendancy art only, no item or skill art) from Path of Building's GitHub at the pinned
-  PoB commit, checks them against the fingerprints in `src/exalt_engine/data/portrait_art.json`,
-  keeps two pictures per class and ascendancy (about 0.3 MB in all) in the data folder and throws
-  the sheets away: the whole portrait for the viewer's build header and the share image, and a
+  and are never in this repository or a release. The engine downloads them from Path of Building's
+  GitHub at the pinned PoB commit, quietly in the background when it starts: nothing waits for them,
+  `exalt-engine setup` included. From Path of Building 0.27.0 they come as one file of about 49 MB
+  (class and ascendancy art only, no item or skill art; before that, ten sheets of about 4.6 MB in
+  all). The engine checks the file against the fingerprint in `src/exalt_engine/data/portrait_art.json`,
+  keeps two pictures per class and ascendancy (about 0.4 MB in all) in the data folder and throws
+  the file away: the whole portrait for the viewer's build header and the share image, and a
   head-and-shoulders close-up for the small round pictures (the Start page and the build card).
+  A broken connection is tried again from where it stopped, and only one running engine downloads.
+  With two releases on one computer, the older one uses the newer one's pictures, and pictures only one
+  of them has are kept.
   Where each close-up sits is a hand-picked face point, and for a few a tighter zoom, in
-  `src/exalt_engine/data/portrait_faces.json`. Later releases download again only when the art
-  or a face point changed. The local viewer gets them from its server; offline, before the
-  download, with `EXALT_PORTRAITS=off`, and on the public site, the class initials are shown.
+  `src/exalt_engine/data/portrait_faces.json`. Later releases download again only when one of these
+  portraits or a face point changed, and the pictures already there stay until the new ones are
+  ready. The local viewer gets them from its server; offline, before the first download, with
+  `EXALT_PORTRAITS=off`, and on the public site, the class initials are shown.
   `scripts/export_portraits.py` (run by `scripts/export_data.sh`) records the positions and
   fingerprints, not the art.
 - **Skill icons:** each skill gem's icon is Path of Exile art, © Grinding Gear Games, and is never in

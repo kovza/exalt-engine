@@ -92,10 +92,10 @@ def _installed_version() -> str | None:
         return None
 
 
-def _fetch_portraits() -> str:
+def _about_portraits() -> str:
     from . import portraits
 
-    return portraits.setup_message(portraits.update())
+    return portraits.setup_message()  # a big download: the engine does it in the background, setup never waits
 
 
 def _fetch_icons() -> str:
@@ -122,9 +122,9 @@ class Context:
     which: Callable[[str], str | None] = shutil.which
     run: Callable[[Sequence[str]], RunResult] = _system_run
     version: Callable[[], str | None] = _installed_version
-    # Downloads the class and ascendancy portraits and says how it went; None skips them (tests).
+    # Says when the class and ascendancy portraits will be there; None leaves the line out (tests).
     portraits: Callable[[], str] | None = None
-    # The same for the skill icons
+    # Downloads the skill icons (small) and says how it went; None skips them (tests).
     icons: Callable[[], str] | None = None
 
     def __post_init__(self) -> None:
@@ -133,7 +133,7 @@ class Context:
 
     @classmethod
     def from_system(cls) -> "Context":
-        return cls(home=Path.home(), platform=sys.platform, env=dict(os.environ), portraits=_fetch_portraits,
+        return cls(home=Path.home(), platform=sys.platform, env=dict(os.environ), portraits=_about_portraits,
                    icons=_fetch_icons)
 
     # Per-OS base folders that Electron apps (Claude Desktop, VS Code) use for settings.

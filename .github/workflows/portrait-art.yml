@@ -1,0 +1,48 @@
+# Saves the portrait art that ci.yml's test of the real pictures uses, so that its runs on main and on
+# pull requests don't each download it (4.6 to 49 MB). One cache for every system, keyed by the art's
+# fingerprint, not by the Path of Building version. Without it, ci.yml downloads the art itself.
+#
+# Its own workflow, and only for what is already on main: ci.yml may run an unreviewed Path of Building
+# update, which must not save caches, and update-pob.yml holds an update if any ci.yml job is skipped.
+name: Portrait art cache
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portrait-art
+  cancel-in-progress: true
+
+jobs:
+  save:
+    name: save the portrait art
+    runs-on: ubuntu-latest
+    timeout-minutes: 30  # a slow 49 MB download may take 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Read the portrait art's fingerprint
+        id: art
+        run: echo "key=portrait-art-$(uv run --locked python scripts/fetch_portrait_art.py --key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the portrait art
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: portrait-art
+          key: ${{ steps.art.outputs.key }}
+          enableCrossOsArchive: true
+
+      - name: Fetch the portrait art
+        run: uv run --locked python scripts/fetch_portrait_art.py portrait-art
