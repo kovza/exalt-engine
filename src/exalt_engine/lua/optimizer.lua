@@ -1370,8 +1370,10 @@ local function supportSetup(ctx, b)
 		-- damage, but without it the skill's number can't be trusted
 		-- and so does a support Path of Building counts without its limit, when the build asked for it
 		-- (the optimizer never adds one: see limitedSupportReason)
+		-- and so does a support that grants the main skill itself (Impending Doom's Doom Blast...)
 		local keep = (ctx.isResourceSource and ctx.isResourceSource(gem))
 			or (ctx.limitedSupportReason and ctx.limitedSupportReason(gem.gemData))
+			or gem == mainSkill.activeEffect.srcInstance
 		if i > 1 and isSupport(gem.gemData) and not keep then
 			positions[#positions + 1] = i
 		end
@@ -2657,6 +2659,27 @@ function M.optimize(b, options, ctx)
 			xml = xml,
 		}
 	end
+	-- The main skill stays the build's own, by name: a version whose main skill changed (a group moved
+	-- under it) is no answer for this build, so it is left out. An imported build's is the one its code
+	-- has (ctx.mainSkillName), others' the input's.
+	local mainSkill, changedMain = ctx.mainSkillName or input.mainSkill, nil
+	if mainSkill then
+		local kept = {}
+		for _, variant in ipairs(variants) do
+			local got = variant.result and variant.result.mainSkill
+			if got == mainSkill then
+				kept[#kept + 1] = variant
+			else
+				changedMain = changedMain or (got and tostring(got) or "no skill")
+			end
+		end
+		if #kept == 0 and changedMain then
+			error("the optimizer kept no version of this build: in each, the new gear or supports made Path of "
+				.. "Building score " .. changedMain .. " as the main skill instead of " .. mainSkill
+				.. ". The build itself is unchanged", 0)
+		end
+		variants = kept
+	end
 	-- the most damaging one, as scored: the damage search's answer, which the fix's cost is measured against
 	local top
 	for _, variant in ipairs(variants) do
@@ -2683,6 +2706,7 @@ function M.optimize(b, options, ctx)
 		input = input,
 		invalid_mods = invalidMods,
 		variants = variants,
+		main_skill_changed = changedMain and true or nil, -- some versions were left out for it
 		conditions = conditions,
 		sustain = sustain,
 		evaluations = tracker.evaluations,
