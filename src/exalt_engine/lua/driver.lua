@@ -1736,11 +1736,14 @@ end
 -- The driver payload view of the loaded XML build (see above).
 local function xmlPayload()
 	local spec = build.spec
+	-- an item that grants the main skill stays as it is: a new item in its slot would take the skill away
+	local main = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local keepSlot = main and type(main.source) == "string" and main.source:match("^Item:") and main.slot
 	local items = {}
 	for _, name in ipairs(sortedSlotNames()) do
 		local slot = build.itemsTab.slots[name]
 		local item = slot.selItemId and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
-		if item and XML_EDITABLE_SLOTS[name] and item.rarity == "RARE" and item.baseName then
+		if item and XML_EDITABLE_SLOTS[name] and name ~= keepSlot and item.rarity == "RARE" and item.baseName then
 			local raw = table.concat({ "Rarity: RARE", cleanName(item.title), item.baseName, "Implicits: 0" }, "\n")
 			items[#items + 1] = { raw = raw, slot = name, label = item.name }
 		end
@@ -1785,6 +1788,13 @@ local function makeXmlAssemble(req, state)
 	return function(p)
 		local warnings = {}
 		loadXml(req.xml, req.name, req.config, req.reset_config, warnings)
+		-- The payload's skill groups, in the order the XML loads them. A new item in a slot takes away the
+		-- skill group the old item granted (Path of Building removes it), and every group after it moves up
+		-- one: the payload's groups are matched to these, not to a position in the live list.
+		local loaded = {}
+		for i, sg in ipairs(build.skillsTab.socketGroupList) do
+			loaded[i] = sg
+		end
 		midRollUniques()
 		-- Rares from the payload replace what the build has in their slots.
 		local placed, report = {}, {}
@@ -1824,20 +1834,25 @@ local function makeXmlAssemble(req, state)
 			report[#report + 1] = { name = entry.item.name, slot = equippedIn }
 			state.lastItems[#state.lastItems + 1] = { index = entry.index, item = entry.item, slot = equippedIn }
 		end
-		-- Gems the payload changes (the optimizer only changes the main group's supports).
+		-- Gems the payload changes (the optimizer only changes the main group's supports), in the group
+		-- they belong to: a group an item granted may be gone now.
+		local live = {}
+		for _, sg in ipairs(build.skillsTab.socketGroupList) do
+			live[sg] = true
+		end
 		for i, group in ipairs(p.skills or {}) do
-			local sg = build.skillsTab.socketGroupList[i]
+			local sg = live[loaded[i]] and loaded[i] or nil
 			local changed = false
 			for k, gem in ipairs(sg and group.gems or {}) do
-				local live = sg.gemList[k]
-				if live and type(gem.name) == "string" and gem.name ~= gemName(live) then
+				local liveGem = sg.gemList[k]
+				if liveGem and type(gem.name) == "string" and gem.name ~= gemName(liveGem) then
 					local gemData = findGem(gem.name)
 					if not gemData then
 						table.insert(warnings, "unknown gem '" .. gem.name .. "'")
 					else
-						live.gemId, live.skillId, live.nameSpec = gemData.id, nil, gemData.name
-						live.level, live.quality = tonumber(gem.level) or 1, tonumber(gem.quality) or 0
-						live.enabled, live.corrupted, live.corruptLevel = true, false, 0
+						liveGem.gemId, liveGem.skillId, liveGem.nameSpec = gemData.id, nil, gemData.name
+						liveGem.level, liveGem.quality = tonumber(gem.level) or 1, tonumber(gem.quality) or 0
+						liveGem.enabled, liveGem.corrupted, liveGem.corruptLevel = true, false, 0
 						changed = true
 					end
 				end
@@ -1847,8 +1862,15 @@ local function makeXmlAssemble(req, state)
 				build.buildFlag = true
 			end
 		end
-		state.lastMainGroupIndex = build.mainSocketGroup
 		frame()
+		-- the main group's place in the payload, not in the live list
+		local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		state.lastMainGroupIndex = nil
+		for i, sg in ipairs(loaded) do
+			if sg == mainGroup then
+				state.lastMainGroupIndex = i
+			end
+		end
 		local result = collectStats()
 		result.warnings = warnings
 		result.items = report
@@ -1864,6 +1886,10 @@ function ops.optimize_xml(req)
 		error("missing 'xml'", 0)
 	end
 	loadXml(req.xml, req.name, req.config, req.reset_config, {})
+	-- the main skill as the code has it: the optimizer's first build already has bare bases for its rares
+	local env = build.calcsTab.mainEnv
+	local loadedMain = env and env.player and env.player.mainSkill and env.player.mainSkill.activeEffect
+		and env.player.mainSkill.activeEffect.grantedEffect.name
 	local payload = xmlPayload()
 	payload.config = type(req.config) == "table" and req.config or {}
 	local state = { lastItems = {} }
@@ -1873,6 +1899,7 @@ function ops.optimize_xml(req)
 	end
 	xctx.assemble = makeXmlAssemble(req, state)
 	xctx.pickAttributes = false -- the imported tree, attribute picks included, is kept as it is
+	xctx.mainSkillName = loadedMain
 	xctx.lastItems = function()
 		return state.lastItems
 	end

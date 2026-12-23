@@ -6,6 +6,7 @@ Tests that run Path of Building are skipped if it isn't set up, like tests/test_
 import copy
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -832,6 +833,67 @@ def test_the_optimizer_never_adds_a_support_whose_limit_pob_doesnt_count():
     best = asked["variants"][0]
     assert "Hit and Run" in best["main_supports"]
     assert [u["gem"] for u in best["result"]["limitedSupports"]] == ["Hit and Run"]
+
+
+# -- skill groups an item grants (imported builds) ----------------------------------------
+
+
+def _granted_group_xml(main: str) -> str:
+    """The Deadeye with its body armour (a rare the optimizer re-rolls) granting Sigil of Power, whose group
+    comes before Lightning Arrow's, as a Path of Building code saves it. `main`: which one is the main skill."""
+    xml = engine.score(example("candidate-build-deadeye").to_driver())["xml"]
+    xml = engine.score_xml(xml.replace("+90 to maximum Life\n", "+90 to maximum Life\nGrants Skill: Level 18 Sigil of Power\n", 1))["xml"]
+    skills = re.search(r'<SkillSet id="1">(.*?)</SkillSet>', xml, re.S).group(1)
+    blocks = re.findall(r"\s*<Skill .*?</Skill>", skills, re.S)
+    granted = [b for b in blocks if 'source="Item:' in b]
+    rest = [b for b in blocks if b not in granted]
+    assert len(granted) == 1 and "Sigil of Power" in granted[0] and "Lightning Arrow" in rest[1]
+    xml = xml.replace(skills, "".join([rest[0], *granted, *rest[1:]]) + "\n\t\t")
+    index = 2 if main == "Sigil of Power" else 3
+    return re.sub(r'mainSocketGroup="\d+"', f'mainSocketGroup="{index}"', xml, count=1)
+
+
+@needs_pob
+def test_a_group_an_item_grants_before_the_main_one_doesnt_change_the_main_skill():
+    # A new body armour takes away the group the old one granted, and Lightning Arrow's group moves up one. It
+    # used to get the Sigil group's gems (Comet became Sigil of Power and scored 0, in a real build).
+    xml = _granted_group_xml("Lightning Arrow")
+    assert engine.score_xml(xml)["mainSkill"] == "Lightning Arrow"
+    result = engine.optimize_xml(xml, {"top_n": 2, "max_evaluations": 150})
+    assert result["variants"] and not result.get("main_skill_changed")
+    for variant in result["variants"]:
+        assert variant["result"]["mainSkill"] == "Lightning Arrow" and variant["objective"] > 0
+        assert "Body Armour" in {i.get("slot") for i in variant["items"]}  # re-rolled
+        assert len(variant["main_supports"]) == 4  # Lightning Arrow's supports, tuned
+        again = engine.score_xml(variant["xml"])
+        assert again["mainSkill"] == "Lightning Arrow"
+        assert again["stats"]["CombinedDPS"] == pytest.approx(variant["objective"], rel=1e-3)
+
+
+@needs_pob
+def test_the_item_that_grants_the_main_skill_is_kept():
+    # a new item in its slot would take the main skill away
+    result = engine.optimize_xml(_granted_group_xml("Sigil of Power"), {"top_n": 2, "max_evaluations": 100})
+    assert result["variants"]
+    for variant in result["variants"]:
+        assert variant["result"]["mainSkill"] == "Sigil of Power"
+        assert "Body Armour" not in {i.get("slot") for i in variant["items"]}
+
+
+@needs_pob
+def test_a_support_that_grants_the_main_skill_stays():
+    # Doom Blast comes from Impending Doom: trading the support away would make the curse the main skill
+    data = json.loads((EXAMPLES / "candidate-build.json").read_text())
+    data["main_skill"] = {"name": "Despair", "level": 20, "quality": 0,
+                          "supports": ["Impending Doom", "Elemental Focus", "Controlled Destruction"]}
+    xml = engine.score(CandidateBuild.model_validate(data).to_driver())["xml"]
+    group = re.search(r'<Skill [^>]*>(?:(?!</Skill>).)*nameSpec="Despair".*?</Skill>', xml, re.S).group(0)
+    xml = xml.replace(group, re.sub(r'mainActiveSkill="[^"]*"', 'mainActiveSkill="2"', group, count=1))
+    assert engine.score_xml(xml)["mainSkill"] == "Doom Blast"
+    result = engine.optimize_xml(xml, {"top_n": 3, "max_evaluations": 200})
+    assert len(result["variants"]) == 3 and not result.get("main_skill_changed")
+    for variant in result["variants"]:
+        assert variant["result"]["mainSkill"] == "Doom Blast" and variant["main_supports"][0] == "Impending Doom"
 
 
 # -- mana sustain -------------------------------------------------------------------

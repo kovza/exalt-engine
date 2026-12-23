@@ -1470,6 +1470,9 @@ async def _optimized(
             "The optimizer found no change that pays for its mana (cheaper supports, mana regeneration, leech, "
             "maximum mana or flask charges on its rares): at best it stayed "
             f"{_finite(sustain.get('deficit_after')) or 0:,.1f} a second short")
+    if opt.get("main_skill_changed"):
+        summary["warnings"].append("Some versions the optimizer made were left out: their gear or supports changed "
+                                   "the main skill Path of Building scores")
     return {
         "build": best_build,
         "summary": summary,
