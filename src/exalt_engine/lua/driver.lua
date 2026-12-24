@@ -362,6 +362,88 @@ local function chooseVariants(spec, pending, warnings)
 	return keep
 end
 
+-- The tree jewels an imported build keeps because its passives need them (build_format.py: PATH_JEWELS). Their
+-- one line is all they do. Kept here for the build being assembled only: the optimizer assembles the same
+-- payload many times, so nothing is written to it.
+local PATH_JEWELS = {
+	["From Nothing"] = { base = "Diamond", radius = true,
+		line = "Passives in radius of %s can be Allocated without being connected to your tree" },
+	["Split Personality"] = { base = "Ruby", line = "Can Allocate Passive Skills from the %s's starting point" },
+}
+local pathJewels = {}
+
+local function readPathJewels(spec, list, warnings)
+	pathJewels = {}
+	local seen, taken = {}, {}
+	for _, j in ipairs(type(list) == "table" and list or {}) do
+		local kind = PATH_JEWELS[j.jewel]
+		local unique = kind and findUnique(j.jewel)
+		local known = false -- one of the item's own versions (not PoB's "Everything" test version)
+		for _, variant in ipairs(unique and unique.variantList or {}) do
+			known = known or (variant == j.of and not variant:find("Test Variant", 1, true))
+		end
+		local socket = tonumber(j.socket)
+		if not known or seen[j.jewel] or not socket or taken[socket] or not build.itemsTab.sockets[socket] then
+			table.insert(warnings, string.format("the tree jewel %s (%s) isn't counted: a character can't have it there",
+				tostring(j.jewel), tostring(j.of)))
+		else
+			seen[j.jewel], taken[socket] = true, true
+			local item = new("Item"):Item(table.concat({ "Rarity: UNIQUE", j.jewel, kind.base, "Limited to: 1",
+				kind.radius and "Radius: Small\nImplicits: 0" or "Implicits: 0", string.format(kind.line, j.of),
+				"Corrupted" }, "\n"))
+			item:BuildModList()
+			pathJewels[#pathJewels + 1] = { jewel = j.jewel, of = j.of, socket = socket, equipped = false, item = item }
+		end
+	end
+end
+
+-- Put in each path jewel whose socket the tree has by now; true when one went in (paths have changed).
+local function equipPathJewels(spec)
+	local any = false
+	for _, j in ipairs(pathJewels) do
+		local node = spec.nodes[j.socket]
+		if not j.equipped and node and node.alloc then
+			build.itemsTab:AddItem(j.item, true)
+			build.itemsTab.sockets[j.socket]:SetSelItemId(j.item.id)
+			build.itemsTab:PopulateSlots()
+			spec:BuildAllDependsAndPaths()
+			j.equipped, any = true, true
+		end
+	end
+	return any
+end
+
+-- The passives a path jewel will open once its socket, still to be bought, is taken ({ [node id] = true }): no
+-- path is bought to them before that.
+local function openedLater(spec, pending)
+	local opened
+	for _, j in ipairs(pathJewels) do
+		local socket = spec.nodes[j.socket]
+		local radius = not j.equipped and j.item.jewelRadiusIndex
+		local keystone = radius and spec.tree.keystoneMap[j.of]
+		if keystone and keystone.nodesInRadius and socket and not socket.alloc and socket.path then
+			for _, candidates in ipairs(pending) do
+				if candidates[1] == socket then
+					opened = opened or {}
+					for id, node in pairs(keystone.nodesInRadius[radius] or {}) do
+						-- (PoB never lets a jewel open a socket or an ascendancy passive)
+						opened[id] = id ~= j.socket and node.type ~= "Socket" and not node.ascendancyName or nil
+					end
+				end
+			end
+		end
+	end
+	return opened or {}
+end
+
+local function countNodes(nodes)
+	local n = 0
+	for _ in pairs(nodes) do
+		n = n + 1
+	end
+	return n
+end
+
 local function allocatePassives(spec, refs, warnings)
 	local pending = {} -- each entry: list of candidate nodes for one requested name/id
 	for _, ref in ipairs(refs or {}) do
@@ -383,13 +465,18 @@ local function allocatePassives(spec, refs, warnings)
 	local allocated = {}
 	while #pending > 0 do
 		local bestIdx, bestNode, bestLen
+		local later = openedLater(spec, pending)
 		for i, candidates in ipairs(pending) do
 			for _, node in ipairs(candidates) do
 				local len = node.alloc and 0 or (node.path and #node.path)
-				if len and (not bestLen or len < bestLen) then
+				if len and not (len > 1 and later[node.id]) and (not bestLen or len < bestLen) then
 					bestIdx, bestNode, bestLen = i, node, len
 				end
 			end
+		end
+		-- before buying a path (or giving up), use a path jewel whose socket is taken: it can make one unneeded
+		if (not bestIdx or bestLen > 1) and equipPathJewels(spec) then
+			goto continue
 		end
 		if not bestIdx then
 			for _, candidates in ipairs(pending) do
@@ -402,15 +489,19 @@ local function allocatePassives(spec, refs, warnings)
 		end
 		table.remove(pending, bestIdx)
 		if not bestNode.alloc then
+			local before = countNodes(spec.allocNodes)
 			spec:AllocNode(bestNode)
 			if bestNode.alloc then
-				table.insert(allocated, { id = bestNode.id, name = bestNode.dn, type = bestNode.type, cost = bestLen })
+				table.insert(allocated, { id = bestNode.id, name = bestNode.dn, type = bestNode.type,
+					-- what was really bought: a path jewel's passive is taken without the path PoB lists for it
+					cost = countNodes(spec.allocNodes) - before })
 			else
 				-- PoB refused the path (a weapon set's can't start in the other set or cross a keystone or socket)
 				table.insert(warnings, string.format("passive '%s' cannot be reached for its weapon set (no path of "
 					.. "passives leads to it)", tostring(bestNode.dn or bestNode.id)))
 			end
 		end
+		::continue::
 	end
 	return allocated
 end
@@ -1602,7 +1693,9 @@ local function assemble(b)
 	addItems(b.items, warnings)
 	frame()
 	addSkills(b.skills, warnings)
+	readPathJewels(spec, b.path_jewels, warnings)
 	local allocated = allocateBySet(spec, b, warnings)
+	equipPathJewels(spec) -- one no path needed yet: its socket is taken, so it's in the build all the same
 	local items = placeItems(warnings)
 	applyRunes(b.runes, warnings, false)
 	noteDefaultChoices(spec, warnings)
@@ -1623,6 +1716,10 @@ local function assemble(b)
 	result.warnings = warnings
 	result.items = items
 	result.pathedTargets = allocated
+	for _, j in ipairs(pathJewels) do
+		result.pathJewels = result.pathJewels or {}
+		table.insert(result.pathJewels, { jewel = j.jewel, of = j.of, socket = j.socket, equipped = j.equipped })
+	end
 	return result
 end
 

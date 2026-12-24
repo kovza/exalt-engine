@@ -25,6 +25,7 @@ LEAGUE_POINT_NOTE = (
     "Assumes: the league's bonus passive point, as its tree uses one point more than levels and quests give. It's "
     "claimed at the Site of the Chosen, once someone in the league has sacrificed a level 100 character; without "
     "it, remove one passive")
+PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
 # Problems the optimizer can't fix (it changes rares and supports, never passives, weapons or gem levels).
@@ -46,6 +47,30 @@ def _n(v: Any) -> int | None:
     return round(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def path_jewel_note(jewel: dict[str, Any]) -> str:
+    """What a build with one of the two path jewels (build_format.PATH_JEWELS) assumes."""
+    name, of = jewel.get("jewel"), jewel.get("of")
+    if name == "Split Personality":
+        what = f"which lets passives be taken from the {of}'s starting point too"
+    else:
+        what = (f"which lets passives around the {of} keystone be taken without a path to them (each still costs a "
+                f"point, and {of} itself needs a path)")
+    return f"{PATH_JEWEL_NOTE}{name} jewel ({of}) in its passive tree, {what}"
+
+
+def path_jewel_unused(jewel: dict[str, Any]) -> str:
+    """Why a path jewel the build came with does nothing: the passives it opened each need a path."""
+    return (f"its {jewel.get('jewel')} jewel ({jewel.get('of')}) isn't used, as the build doesn't take the jewel's "
+            f"socket (passive {jewel.get('socket')}); without it, the passives it opened each need a path")
+
+
+def needed_jewels(warnings: list[str] | None) -> list[str]:
+    """The path jewels a scored build uses, by name, from its warnings."""
+    from .build_format import PATH_JEWELS
+
+    return [j for j in PATH_JEWELS if any(w.startswith(f"{PATH_JEWEL_NOTE}{j} jewel (") for w in warnings or [])]
+
+
 def uses_league_point(summary: dict[str, Any]) -> bool:
     """Whether the build's tree needs the league's bonus point (and is within its points with it)."""
     used, available = _n(summary.get("passive_points_used")), _n(summary.get("passive_points_available"))
@@ -65,7 +90,7 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
         out.append({"kind": "passive_points", "text": (
             f"the passive tree uses {used} points (counting the paths to the chosen nodes), but a level {level} "
             f"character has {available}: remove {used - available} ({used - available - LEAGUE_POINT} with the "
-            "league's bonus point)")})
+            "league's bonus point)" + "".join(f"; {t}" for t in summary.get("path_jewels_unused") or []))})
     sets, set_max = summary.get("weapon_set_points_used"), _n(summary.get("weapon_set_points_available"))
     for n, raw_used in enumerate(sets if isinstance(sets, list) else [], start=1):
         used_in_set = _n(raw_used)

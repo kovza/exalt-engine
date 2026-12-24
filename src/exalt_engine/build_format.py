@@ -36,8 +36,16 @@ MAX_SET_PASSIVES = 60
 # Import-only fields: what an imported build's two weapon sets use (Path of Building's "Full DPS" adds the
 # skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
-IMPORT_ONLY_FIELDS = ("set1_passives", "set2_passives")
+IMPORT_ONLY_FIELDS = ("set1_passives", "set2_passives", "path_jewels")
 IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets")
+
+# The unique tree jewels an import keeps: they only change which passives can be taken without a path (no other
+# stat), and are "Limited to: 1" each. The classes whose start Split Personality comes with.
+PATH_JEWELS = ("From Nothing", "Split Personality")
+SPLIT_PERSONALITY_CLASSES = ("Mercenary", "Ranger", "Shadow", "Sorceress", "Templar", "Warrior")
+# Starts the importer's warning about such a jewel it can't keep; a tuning run repeats it when the tree is over
+# its points
+PATH_JEWEL_LOST = "a tree jewel this build needs for some of its passives isn't kept"
 
 # What gems reach in play (beyond that only "+levels" mods); tuning runs refuse more
 GEM_LEVEL_IN_PLAY = 20
@@ -186,6 +194,27 @@ class ItemSpec(BaseModel):
         return {"raw": "\n".join(lines), "slot": self.slot, "label": self.name or self.base}
 
 
+class PathJewel(BaseModel):
+    """A unique tree jewel that lets passives be taken without a path to them, in its socket on the tree."""
+
+    model_config = ConfigDict(extra="forbid")
+    jewel: Literal["From Nothing", "Split Personality"]
+    of: str = Field(min_length=1, max_length=60, description="From Nothing's keystone, or the class whose "
+                    "starting point Split Personality opens.")
+    socket: int = Field(ge=0, description="Node id of the jewel socket it is in (one of `passives`).")
+
+    @field_validator("of")
+    @classmethod
+    def _of(cls, v: str) -> str:
+        return _single_line(v, "path jewel")
+
+    @model_validator(mode="after")
+    def _known_class(self) -> "PathJewel":
+        if self.jewel == "Split Personality" and self.of not in SPLIT_PERSONALITY_CLASSES:
+            raise ValueError(f"Split Personality is for one of {', '.join(SPLIT_PERSONALITY_CLASSES)}, not '{self.of}'")
+        return self  # (From Nothing's keystone is checked by the driver, against Path of Building's own list)
+
+
 class CandidateBuild(BaseModel):
     """A build idea to test. Names must match PoB/game names exactly (use the search tools)."""
 
@@ -231,6 +260,20 @@ class CandidateBuild(BaseModel):
         default_factory=list, max_length=MAX_SET_PASSIVES,
         description="Set by the importer only: weapon set 2's own passives (they count only in set 2); node ids, or "
         "'<passive>: <option>' for a choice passive.")
+    path_jewels: list[PathJewel] = Field(
+        default_factory=list, max_length=len(PATH_JEWELS),
+        description="Set by the importer only: the build's From Nothing and Split Personality jewels, which let it "
+        "take passives without a path to them. Each still costs a point, and the jewel's socket must stay in "
+        "`passives`.")
+
+    @field_validator("path_jewels")
+    @classmethod
+    def _one_of_each(cls, v: list[PathJewel]) -> list[PathJewel]:
+        if len({j.jewel for j in v}) < len(v):
+            raise ValueError("a character can use only one of each path jewel")
+        if len({j.socket for j in v}) < len(v):
+            raise ValueError("each path jewel needs a socket of its own")
+        return v
 
     @field_validator("attribute_split")
     @classmethod
@@ -305,6 +348,7 @@ class CandidateBuild(BaseModel):
             **({"runes": {k: list(v) for k, v in self.runes.items()}} if self.runes else {}),
             **({"set1_passives": list(self.set1_passives)} if self.set1_passives else {}),
             **({"set2_passives": list(self.set2_passives)} if self.set2_passives else {}),
+            **({"path_jewels": [j.model_dump() for j in self.path_jewels]} if self.path_jewels else {}),
         }
 
     def two_sets(self) -> bool:
@@ -312,11 +356,13 @@ class CandidateBuild(BaseModel):
         used only in set 2 (the main skill is set 1's)."""
         return any(g.full_dps and g.weapon_sets == [2] for g in self.other_skills)
 
-    def without_import_only(self) -> "CandidateBuild":
-        """The build without the fields only the importer sets (a build written by hand never has them)."""
+    def without_import_only(self, keep_path_jewels: bool = False) -> "CandidateBuild":
+        """The build without the fields only the importer sets (a build written by hand never has them).
+        keep_path_jewels: only the weapon-set data goes (an imported build's tree still needs its jewels)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            data.pop(key, None)
+            if not (keep_path_jewels and key == "path_jewels"):
+                data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:
                 group.pop(key, None)
