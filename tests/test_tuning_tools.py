@@ -2355,7 +2355,7 @@ def test_a_run_keeps_the_starters_path_jewels_all_the_way(meta, monkeypatch, mod
     assert own["path_jewels"] == [JEWEL]
     call("add_concept", {"run_id": run_id, "name": "Original", "idea": "i", "build": own, "original": True})
     plain = {k: v for k, v in own.items() if k != "path_jewels"}
-    out = call("add_concept", {"run_id": run_id, "name": "Better", "idea": "i", "build": {**plain, "why": "1200"}})
+    call("add_concept", {"run_id": run_id, "name": "Better", "idea": "i", "build": {**plain, "why": "1200"}})
     close_pass({"run_id": run_id})
     call("tune_concept", {"run_id": run_id, "concept_id": "c2", "build": {**plain, "why": "1300"},
                           "what_changed": "supports"})
