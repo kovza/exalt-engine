@@ -208,6 +208,31 @@ local function totemShare(env, output)
 	return math.min(1, (finite(output.Repeats) or 1) / seconds / placed)
 end
 
+-- Skills whose text says "Modifiers to cast speed also affect this skill's cost" (the stat
+-- cast_speed_modifiers_apply_to_over_time_cost, which PoB shows but doesn't count), by granted effect id. Only
+-- those whose number needs it: without it cast speed would look free.
+M.CAST_SPEED_COST = { FlameblastPlayer = true }
+
+-- What PoB's cost a second is multiplied by for them: the skill's cast speed modifiers, rounded as PoB does.
+-- (Action speed isn't a cast speed modifier.)
+local function castSpeedCost(env)
+	local skill = env.player.mainSkill
+	local effect = skill and skill.activeEffect and skill.activeEffect.grantedEffect
+	if not (effect and M.CAST_SPEED_COST[effect.id] and skill.skillModList) then
+		return 1
+	end
+	local mods, cfg = skill.skillModList, skill.skillCfg
+	return math.max(0, round((1 + mods:Sum("INC", cfg, "Speed") / 100) * mods:More(cfg, "Speed"), 2))
+end
+
+-- The share of the time a full-channel skill is channelling: its cost is per second of channelling, and the
+-- release after it isn't that. (That the release costs nothing is our assumption: no source says.)
+local function channelShare(output)
+	local full = type(output.ExaltPerUse) == "table" and output.ExaltPerUse.fullChannel
+	local time, release = full and finite(full.channelTime), full and finite(full.release)
+	return time and release and time > 0 and time / (time + release) or 1
+end
+
 -- The sustain check for an environment PoB has just calculated, or nil when the main skill costs nothing a
 -- second. Mana is the check; a cost the skill pays in life instead (Lifetap) is checked the same way against
 -- life regeneration and leech, so moving the cost can't hide it. With Eldritch Battery PoB moves the mana cost
@@ -222,6 +247,10 @@ function M.compute(env)
 	end
 	local ok, share = pcall(totemShare, env, output)
 	share = ok and share or 1
+	local speedOk, speedCost = pcall(castSpeedCost, env)
+	speedCost = speedOk and finite(speedCost) or 1
+	local channelling = channelShare(output)
+	share = share * speedCost * channelling
 	local cost = (finite(output.ManaPerSecondCost) or 0) * share
 	local lifeCost = (finite(output.LifePerSecondCost) or 0) * share
 	local esCost = (finite(output.ESPerSecondCost) or 0) * share
@@ -231,7 +260,9 @@ function M.compute(env)
 	local battery = esCost > 0 and env.player.modDB:Flag(nil, "EnergyShieldProtectsMana")
 	local rate = type(output.ExaltPerUse) == "table" and finite(output.ExaltPerUse.rate) or nil
 	local s = { costPerSecond = cost, costPerUse = finite(output.ManaCost),
-		pool = finite(output.ManaCostPayablePool) or finite(output.Mana), deficit = 0, manaDeficit = 0 }
+		pool = finite(output.ManaCostPayablePool) or finite(output.Mana), deficit = 0, manaDeficit = 0,
+		castSpeedCost = speedCost ~= 1 and speedCost or nil,
+		channelShare = channelling ~= 1 and channelling or nil }
 	if battery then
 		-- Eldritch Battery: one check for both pools
 		s.costPerSecond = cost + esCost

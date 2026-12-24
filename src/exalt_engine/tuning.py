@@ -49,7 +49,7 @@ import re
 import secrets
 import tempfile
 import threading
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -126,6 +126,9 @@ class Attempt:
     # an imported build's score with its own runes and soul cores, before the optimizer filled its sockets by
     # the rule every build follows (lua/runes.lua); `score` is under that rule
     as_imported: float | None = None
+    # improve: the user's own build as they gave it, kept because re-tuning it only made it weaker
+    # ({re_tuned: the re-tuned build's score, and its stats, unverified and sustain_fix}); `score` is then its own
+    kept_own: dict[str, Any] | None = None
 
 
 @dataclass
@@ -170,6 +173,7 @@ class Run:
     concepts: list[Concept] = field(default_factory=list)
     log: list[str] = field(default_factory=list)
     survivable: dict[str, Any] | None = None
+    original_code: str | None = None  # improve: the code the user pasted, to score their build as it is
     starter_build: dict[str, Any] | None = None  # refine-meta: the popular build the run starts from
     tries: dict[str, int] = field(default_factory=dict)  # refused tries in a row: "add:<name>" or a concept id
     pending_errors: list[str] = field(default_factory=list)  # refused tries of the new concept being added
@@ -207,19 +211,53 @@ class Run:
         for c in self.concepts:
             if c.status == DROPPED or c.alternative:
                 continue
-            a = c.best
-            if a and a.score > 0 and (best is None or _rank(a) > _rank(best[1])):
+            a = self.best_of(c)
+            if a and a.score > 0 and self.may_replace_own(a) and (best is None or self.order(a) > self.order(best[1])):
                 best = (c, a)
         return best
+
+    def best_of(self, c: Concept) -> Attempt | None:
+        """A concept's best round in this run. One that may be the answer comes first, so a round too weak to
+        replace the user's own build never hides a stronger one of the same concept."""
+        good = [a for a in c.attempts if not a.broken]
+        return max(good, key=self.order) if good else None
+
+    def order(self, a: Attempt) -> tuple[bool, bool, float]:
+        """How this run ranks a build: whether it may be the answer, whether it's ranked by a number with its mana
+        paid for, and that number. Beside the user's own build (improve, kept as they gave it) whose mana doesn't
+        last, the optimizer's rule for its own versions holds: one that pays for its mana may cost at most
+        MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, which must beat
+        theirs."""
+        base = self.baseline()
+        own = base.best if base is not None and base.status != DROPPED else None
+        if own is None or own is a or not own.kept_own or own.score <= 0 or counted(own) is not None:
+            return (True, *_rank(a))
+        lasting, strongest = by_mana(a)
+        if lasting and round(1 - lasting / own.score, 3) <= MANA_LOSS_LIMIT:  # (rounded as the optimizer does)
+            return (True, True, lasting)
+        if (strongest or 0) > own.score:
+            return (True, False, strongest)
+        return (False, *_rank(a))
+
+    def ratio(self, a: Attempt, to: Attempt) -> tuple[float | None, str]:
+        """a's score as a share of to's, and what that compares when it isn't the two scores shown: with the mana of
+        both paid for when this run ranks both that way."""
+        if self.order(a)[1] and self.order(to)[1]:
+            return ratio(a, to), ratio_note(a, to)
+        return (a.score / to.score if to.score > 0 else None), ""
+
+    def may_replace_own(self, a: Attempt) -> bool:
+        """Whether a build may be the answer over the user's own (see order)."""
+        return self.order(a)[0]
 
     def leader(self) -> Concept | None:
         """The concept that leads the run among those that can be tuned (a refine-meta original can't be)."""
         best: tuple[Concept, Attempt] | None = None
         for c in self.concepts:
-            a = c.best
+            a = self.best_of(c)
             if c.status == DROPPED or c.alternative or c.baseline or a is None or a.score <= 0:
                 continue
-            if best is None or _rank(a) > _rank(best[1]):
+            if best is None or self.order(a) > self.order(best[1]):
                 best = (c, a)
         return best[0] if best else None
 
@@ -227,11 +265,11 @@ class Run:
         """Unverified builds that score above the answer (default: the best build): shown beside it, never
         instead of it."""
         best = answer or self.best()
-        if best is None or counted(best[1]) is None:
+        if best is None or not self.order(best[1])[1]:
             return []
-        rows = [(c, c.best) for c in self.concepts
-                if c is not best[0] and not c.alternative and c.status != DROPPED and c.best is not None
-                and c.best.unverified and c.best.score > best[1].score]
+        rows = [(c, a) for c in self.concepts
+                if c is not best[0] and not c.alternative and c.status != DROPPED
+                and (a := self.best_of(c)) is not None and a.unverified and a.score > best[1].score]
         return sorted(rows, key=lambda r: -r[1].score)
 
     # -- step 1: first pass ---------------------------------------------------
@@ -387,7 +425,8 @@ class Run:
                 c.attempts[0].verdict = c.reason
             elif c.baseline and c.status == SCORED:
                 c.status = BASELINE
-                c.reason = "the original: scored once (re-tuned like-for-like), not tuned; the yardstick for the variations"
+                how = "as you gave it" if c.attempts[0].kept_own else "re-tuned like-for-like"
+                c.reason = f"the original: scored once ({how}), not tuned; the yardstick for the variations"
                 c.attempts[0].verdict = c.reason
         base = self.baseline()
         scored = [c for c in self.concepts if c.status == SCORED]
@@ -400,11 +439,18 @@ class Run:
                             + (" (tuning_report lists the alternatives that did)." if alts else ".")}
         # the bar is the best fully counted first pass: an unverified number (e.g. a skill whose charge cost
         # isn't counted) mustn't push honest concepts under it
-        yard = scored + ([base] if base and base.status == BASELINE else [])
-        bar = [c for c in yard if counted(c.attempts[0]) is not None]
-        first = {c.id: rank_score(c.attempts[0]) for c in yard}
-        top = max(first[c.id] for c in (bar or yard))
-        leaders = {c.skills.get("boss") for c in yard if first[c.id] == top}
+        yard = {c.id: c.attempts[0] for c in scored}
+        # (variations follow the engine's gear rules, so an original kept with its own gear is measured by its
+        # re-tuned copy here: its better gear mustn't end the run before anything is tuned)
+        yard_base = _re_tuned(base.attempts[0]) if base and base.status == BASELINE else None
+        if yard_base is not None:
+            yard[base.id] = yard_base
+        bar = [i for i, a in yard.items() if counted(a) is not None]
+        first = {i: rank_score(a) for i, a in yard.items()}
+        top = max(first[i] for i in (bar or yard))
+        whose = ("your own build's re-tuned" if base and yard_base and yard_base is not base.attempts[0] and top == first[base.id]
+                 else "the best concept's")
+        leaders = {c.skills.get("boss") for c in self.concepts if first.get(c.id) == top}
         survivors, understated, unpaid = [], [], []
         for c in scored:
             if (first[c.id] < DROP_BELOW * top and understated_lines(c.attempts[0])
@@ -416,7 +462,7 @@ class Run:
                 unpaid.append(c)
             elif first[c.id] < DROP_BELOW * top:
                 c.status = DROPPED
-                c.reason = (f"dropped: first pass {_fmt(first[c.id])} is under half of the best concept's "
+                c.reason = (f"dropped: first pass {_fmt(first[c.id])} is under half of {whose} "
                             f"{_fmt(top)} ({first[c.id] / top:.0%})")
                 c.attempts[0].verdict = c.reason
             else:
@@ -436,14 +482,14 @@ class Run:
             c.attempts[0].verdict = c.reason
         for c in sorted(understated, key=lambda c: (-first[c.id], self.concepts.index(c))):
             c.status = RESERVE
-            c.reason = (f"in reserve, not dropped: first pass {_fmt(first[c.id])} is under half of the best concept's "
+            c.reason = (f"in reserve, not dropped: first pass {_fmt(first[c.id])} is under half of {whose} "
                         f"{_fmt(top)} ({first[c.id] / top:.0%}), but Path of Building doesn't count part of its main "
                         "skill's own damage, so it's likely understated")
             c.attempts[0].verdict = c.reason
         for c in sorted(unpaid, key=lambda c: (-first[c.id], self.concepts.index(c))):
             c.status = RESERVE
             c.reason = (f"in reserve, not dropped: first pass {_fmt(c.first_score)}, but {_fmt(first[c.id])} with its "
-                        f"mana paid for, under half of the best concept's {_fmt(top)} ({first[c.id] / top:.0%})")
+                        f"mana paid for, under half of {whose} {_fmt(top)} ({first[c.id] / top:.0%})")
             c.attempts[0].verdict = c.reason
         self.phase = TUNING
         self.thin = working < MIN_WORKING
@@ -472,16 +518,20 @@ class Run:
     def record_round(self, concept_id: str, attempt: Attempt) -> dict[str, Any]:
         c = self.check_can_tune(concept_id)
         _guard(attempt)
-        before = c.best
-        best_before = rank_score(before) if before else 0.0
-        if before is not None and counted(before) is None and counted(attempt) is not None and not attempt.broken:
-            best_before = 0.0  # its first fully counted build: progress, whatever the number
+        before = self.best_of(c)
+        order, order_before = self.order(attempt), self.order(before) if before else None
+        best_before = order_before[2] if order_before else 0.0
         self.tries.pop(c.id, None)
         c.rounds_used += 1
         self.budget_left -= 1
         self.calls += 1
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
+        now_best = self.best_of(c) is attempt
+        if now_best and order_before and order[:2] != order_before[:2]:
+            # its first fully counted build, or its first that may replace the user's own: progress, whatever the
+            # number
+            best_before = 0.0
         promoted = None
         gain = None
 
@@ -501,18 +551,25 @@ class Run:
                 verdict = f"keep going: this round broke the build ({attempt.broken}); best so far unchanged"
         else:
             c.broken_streak = 0
-            gain = (rank_score(attempt) - best_before) / best_before if best_before > 0 else None
-            unverified_now = before is not None and counted(before) is not None and counted(attempt) is None
-            if unverified_now:
-                # a bigger number that isn't fully counted is no gain over a fully counted build
+            gain = (order[2] - best_before) / best_before if best_before > 0 else None
+            too_weak = bool(order_before) and order_before[0] and not order[0]
+            unverified_now = bool(order_before) and not now_best and not too_weak and order_before[1] and not order[1]
+            if unverified_now or too_weak:
+                # a bigger number that isn't fully counted is no gain over a fully counted build, nor is one of a
+                # build that can't be the answer
                 gain = min(gain, 0.0) if gain is not None else None
             flat = gain is not None and gain < MIN_GAIN
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
-            why = (f"this round's build is unverified ({attempt.unverified}), so it doesn't count against the fully "
-                   f"counted best so far {_fmt(best_before)}" if unverified_now else
+            why = ("this round's build can't replace your own build (its mana lasts, but for over "
+                   f"{MANA_LOSS_LIMIT:.0%} less damage, or it's weaker and its mana may not last), so it doesn't "
+                   f"count against the best so far {_fmt(best_before)}"
+                   if too_weak and not other_reason(attempt.unverified) else
+                   f"this round's build is unverified ({attempt.unverified}), so it doesn't count against the "
+                   f"{'fully counted ' if order_before[1] else ''}best so far {_fmt(best_before)}"
+                   if unverified_now or too_weak else
                    f"gain under {MIN_GAIN:.0%} ({_pct(gain)} vs best so far {_fmt(best_before)})")
-            unchanged = "; best so far unchanged" if unverified_now or (gain is not None and gain <= 0) else ""
+            unchanged = "; best so far unchanged" if unverified_now or too_weak or (gain is not None and gain <= 0) else ""
             if (flat and leads and c.flat_streak < FLAT_ROUNDS_TO_STOP and c.rounds_used < ROUNDS_PER_CONCEPT
                     and self.budget_left > 0):
                 # one direction that didn't pay off shouldn't end the run's best concept untried
@@ -537,8 +594,9 @@ class Run:
         attempt.verdict = verdict
         self._log(f"{c.id} round {attempt.round}: {_fmt(attempt.score)} -> {verdict}")
         self._maybe_finish()
+        best = self.best_of(c)
         out = {"concept_id": c.id, "round": attempt.round, "score": attempt.score, "gain": gain,
-               "best_so_far": c.best.score if c.best else 0.0, "verdict": verdict,
+               "best_so_far": best.score if best else 0.0, "verdict": verdict,
                "budget_left": self.budget_left, "phase": self.phase, "next": self._next_hint()}
         if promoted:
             out["promoted"] = f"{promoted.id} ({promoted.name}) moved from reserve to tuning"
@@ -572,20 +630,20 @@ class Run:
             a = c.best
             if not c.alternative or c.status == DROPPED or a is None:
                 continue
-            times = ratio(a, best[1]) if best else None
+            times, note = self.ratio(a, best[1]) if best else (None, "")
             # an alternative's clear skill is the requested one: use the run's spelling of it
             pairing = f"{skill} for clearing with {c.skills.get('boss')} for bosses"
             row = {"concept_id": c.id, "concept": c.name, "skills": c.skills, "score": a.score,
                    "vs_result": _times(times) if times is not None else None,
                    # an unverified number is offered only when there's no answer to compare
-                   "offered": times is None or (times >= OFFER_ABOVE and counted(a) is not None),
+                   "offered": times is None or (times >= OFFER_ABOVE and self.order(a)[1]),
                    **({"unverified": a.unverified} if a.unverified else {})}
             if times is None:
                 row["offer"] = f"{pairing}: no build that scores {skill} worked; this one does {_fmt(a.score)}"
             elif row["offered"]:
                 row["offer"] = (f"{pairing}: {_times(times)} the boss damage of the best {skill} build"
-                                f"{ratio_note(a, best[1])}")
-            elif counted(a) is None:
+                                f"{note}")
+            elif not self.order(a)[1]:
                 row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
             else:
                 row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
@@ -595,7 +653,7 @@ class Run:
     def standings(self) -> list[dict[str, Any]]:
         rows = []
         for c in self.concepts:
-            best = c.best
+            best = self.best_of(c)
             rows.append({
                 "concept_id": c.id, "name": c.name, "status": c.status, "reason": c.reason,
                 "skills": c.skills, **({"alternative": True} if c.alternative else {}),
@@ -615,7 +673,7 @@ class Run:
         reserves = [c for c in self.concepts if c.status == RESERVE]
         if not reserves:
             return None
-        pick = max(reserves, key=lambda c: (*_rank(c.attempts[0]), -self.concepts.index(c)))
+        pick = max(reserves, key=lambda c: (*self.order(c.attempts[0]), -self.concepts.index(c)))
         pick.status, pick.reason = KEPT, "kept for tuning (promoted from reserve)"
         self._log(f"{pick.id} promoted from reserve")
         return pick
@@ -744,6 +802,10 @@ def _guard(attempt: Attempt) -> None:
 # The main skill's own lines Path of Building doesn't count that would add damage ("150% more damage per
 # stage"): its number is likely understated. A line that lowers damage, or hurts the user, doesn't count.
 _MORE_DAMAGE = re.compile(r"\b(more|increased|additional)\b.*\bdamage\b|\bdamage\b.*\bper\b", re.I)
+# The most damage paying for a build's mana may cost before the stronger version is the answer: the optimizer's
+# own limit (lua/optimizer.lua SUSTAIN_MAX_LOSS; a test keeps the two the same).
+MANA_LOSS_LIMIT = 0.3
+
 _LESS_DAMAGE = re.compile(r"\b(less|reduced|lower|takes?|taken|penetrates?)\b", re.I)
 
 
@@ -767,6 +829,8 @@ def by_mana(a: Any) -> tuple[float | None, float | None]:
     mana costs damage (sustain_fix, whose other_unverified says so for the version that isn't the answer)."""
     why, fix, score = (getattr(a, k, None) for k in ("unverified", "sustain_fix", "score"))
     own = None if other_reason(why) else score
+    if getattr(a, "kept_own", None):  # the user's own build: the fix's other number is the re-tuned build's
+        return (None if why else own), own
     fix = fix if isinstance(fix, dict) else {}
     before, after = (x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
                      and not fix.get("other_unverified") else None
@@ -776,6 +840,19 @@ def by_mana(a: Any) -> tuple[float | None, float | None]:
     if why:
         return None, own
     return own, max(before or 0, own or 0) or None  # (paying for its mana can even gain damage)
+
+
+def _re_tuned(a: Attempt) -> Attempt | None:
+    """An original as the engine re-tuned it, when the user's own build was kept instead or stands in for its other
+    version (improve); None when that copy couldn't be used. Any other build as it is."""
+    if a.kept_own:
+        if a.kept_own.get("unplayable"):
+            return None
+        return replace(a, score=a.kept_own.get("re_tuned") or 0.0, unverified=a.kept_own.get("unverified"),
+                       sustain_fix=a.kept_own.get("sustain_fix"), kept_own=None)
+    if isinstance(a.sustain_fix, dict) and "re_tuned_fix" in a.sustain_fix:
+        return replace(a, sustain_fix=a.sustain_fix["re_tuned_fix"])
+    return a
 
 
 def counted(a: Attempt) -> float | None:

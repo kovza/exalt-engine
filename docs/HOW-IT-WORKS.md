@@ -203,7 +203,7 @@ the stages take isn't in Path of Building's data. The build is also tagged **lik
 so a cut never drops it for being under half the leader: it goes to reserve.
 
 Path of Building shows a few skills' damage per use rather than per second (Worldcutter, Leap Slam,
-Geyser, channelled releases such as Flameblast, some traps), and a per-use number can't be ranked
+Geyser, channelled skills such as Flameblast, some traps), and a per-use number can't be ranked
 against per-second ones. Where the skill's use rate has been checked by hand, Boss DPS is made per
 second: damage per use x uses a second (from its attack or cast time; Worldcutter's from its own
 2.666 s swing, which Path of Building's main hand ignores), plus damage over time once, as Path of
@@ -212,6 +212,20 @@ and the math. Where the rate isn't known (a Channel, a trap's cooldown, a trigge
 stays per use and the build is **unverified**. This is sustained damage against one boss: it assumes
 the skill is used back to back, with its damage over time always up. Builds saved, and runs started,
 before this say their numbers may be per use.
+
+Flameblast is scored as full 10-stage Channels back to back, never interrupted: Path of Building's hit,
+Channel time and burning at 10 stages, with 0.6 s added to every use for its release. That time is in the
+game's data but Path of Building doesn't count it, so adding it is Exalt Engine's own assumption (it lowers
+the number). The card tags it **Full channels** and shows other numbers beside it: the same build releasing
+at one stage every time (and at two or more, when its shortest Channel reaches them), and Path of Building's
+own damage per use. Its mana cost goes up with cast speed, as its text says, which Path of Building leaves out
+too; the release is assumed to cost none. On a totem or with a cooldown its timing isn't known, so it's
+unverified, as other Channelled skills still are, and its number is worked out at 10 stages all the same.
+
+An **Improve** run that starts from your code also scores that code exactly as it is, by the same rules.
+When the re-tuned version is weaker, your own build stays the original, unchanged, and is the answer unless a
+variation beats it. The mana rule above applies here too: if your build's mana doesn't last, a version whose
+mana does is the answer when it's at most 30% weaker.
 
 The card is one self-contained page (`src/exalt_engine/build_card.html`) that loads nothing from
 the internet, so it works under the strict rules AI apps set for these cards. Its class or

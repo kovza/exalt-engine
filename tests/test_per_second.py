@@ -125,7 +125,7 @@ def test_a_missing_or_broken_rate_is_unverified_never_inf_or_nan():
 def test_a_skill_without_a_checked_rate_says_why():
     out = run_lua("""
 		local out = { CombinedDPS = 7, Speed = 1, TotalDPS = 7 }
-		print(M.convert(out, skill("FlameblastPlayer"), {}).reason)
+		print(M.convert(out, skill("BladeVortexPlayer"), {}).reason)
 		print(M.convert(out, skill("SomeNewSkillPlayer"), {}).reason)
 	""").splitlines()
     assert "Channelled" in out[0]
@@ -191,6 +191,111 @@ def test_the_hook_swings_at_the_skills_own_attack_time_and_puts_the_weapon_back(
 		assert(not ok and tostring(err):find("boom") and player.weaponData1.AttackRate == 1.3)
 		print("ok")
 	""") == "ok"
+
+
+CHANNEL = """
+	-- 0.2 s a stage, 10 stages, 0.6 s of release: 2.6 s a use, 100 damage a use and 40 of burning a second
+	local function channelled(extra)
+		local s = skill("FlameblastPlayer", { channelTimeMultiplier = 10, hitTimeMultiplier = 10, minChannelTime = 0.49 })
+		for k, v in pairs(extra or {}) do s.skillData[k] = v end
+		return s
+	end
+	local function out(hitTime, extra)
+		local o = { CombinedDPS = 100, AverageDamage = 100, Speed = 5, Time = 0.2, HitTime = hitTime,
+			HitSpeed = 1 / hitTime, TotalDPS = 100 / hitTime, TotalDotDPS = 40 }
+		for k, v in pairs(extra or {}) do o[k] = v end
+		return o
+	end
+"""
+
+
+@needs_lua
+def test_a_full_channel_counts_its_release_or_is_unverified():
+    assert run_lua(CHANNEL + """
+		local info = M.convert(out(2.6), channelled(), {})
+		assert(info.reason == nil and near(info.rate, 1 / 2.6) and near(info.converted, 100 / 2.6 + 40))
+		local full = info.fullChannel
+		assert(full.stages == 10 and full.release == 0.6 and near(full.channelTime, 2))
+		-- Path of Building's own timing (no release) gives a higher number, so it's never used instead
+		local own = M.convert(out(2), channelled(), {})
+		assert(own.converted == nil and own.reason:find("release"))
+		-- another hit rate than its hit time's (a cooldown), a totem's, or a Channel that isn't full
+		assert(M.convert(out(2.6, { HitSpeed = 1 }), channelled(), {}).converted == nil)
+		-- (where Path of Building keeps a skill's flags)
+		local totem = channelled(); totem.activeEffect.statSet = { skillFlags = { totem = true } }
+		assert(M.convert(out(2.6), totem, {}).reason:find("Channel it yourself"))
+		-- with a cooldown Path of Building shows it per second, at the cooldown for every stage
+		local cooled = channelled(); cooled.skillData.showAverage = nil
+		local slow = M.convert(out(100.6, { Cooldown = 10 }), cooled, {})
+		assert(slow.converted == nil and slow.mistimed and slow.reason:find("cooldown"))
+		local short = channelled({ channelTimeMultiplier = 1 })
+		assert(M.convert(out(1.09), short, {}).reason:find("full Channel"))
+		-- (one stage is only scored to show beside the full channel: the minimum channel time applies)
+		M.comparing = true
+		assert(near(M.convert(out(1.09), short, {}).rate, 1 / 1.09))
+		print("ok")
+	""") == "ok"
+
+
+@needs_lua
+def test_the_hook_puts_the_release_into_path_of_buildings_hit_time():
+    assert run_lua("""
+		local calcs = {}
+		-- PoB's own steps: the skill's function sets the stages, then hit time = time x stages, at least the minimum
+		calcs.offence = function(env, actor, activeSkill)
+			assert(actor.breakdown == nil, "the breakdown would write the stages out")
+			activeSkill.activeEffect.grantedEffect.preDamageFunc(activeSkill, {})
+			if activeSkill.fail then error("boom") end
+			local data = activeSkill.skillData
+			local hitTime = math.max(0.2 * data.hitTimeMultiplier, data.minChannelTime)
+			actor.output = { CombinedDPS = 100, AverageDamage = 100, Speed = 5, Time = 0.2, HitTime = hitTime,
+				HitSpeed = 1 / hitTime, TotalDPS = 100 / hitTime }
+		end
+		M.install(calcs)
+		local main = skill("FlameblastPlayer", { minChannelTime = 0.49 })
+		local function stages(activeSkill)
+			activeSkill.skillData.channelTimeMultiplier, activeSkill.skillData.hitTimeMultiplier = 10, 10
+		end
+		local effect = main.activeEffect.grantedEffect
+		effect.preDamageFunc = stages
+		local breakdown = {}
+		local player = { mainSkill = main, breakdown = breakdown }
+		calcs.offence({ player = player }, player, main)
+		assert(near(player.output.HitTime, 2.6) and near(player.output.CombinedDPS, 100 / 2.6))
+		-- everything is put back, after an error too
+		local function back()
+			return effect.preDamageFunc == stages and main.skillData.hitTimeMultiplier == 10 and player.breakdown == breakdown
+		end
+		assert(back())
+		main.fail = true
+		assert(not pcall(calcs.offence, { player = player }, player, main) and back())
+		print("ok")
+	""") == "ok"
+
+
+@needs_lua
+def test_builds_are_set_to_full_channels_and_their_own_stages_kept():
+    assert run_lua("""
+		local function gem(id, stages) return { gemData = { grantedEffect = { id = id } }, skillStageCount = stages } end
+		local flame, set, other = gem("FlameblastPlayer"), gem("FlameblastPlayer", 4), gem("SparkPlayer")
+		local build = { skillsTab = { socketGroupList = { { gemList = { flame, other } }, { gemList = { set } } } } }
+		assert(M.useFullChannels(build) == true and M.useFullChannels(build) == false)
+		assert(flame.skillStageCount == 10 and flame.skillStageCountCalcs == 10 and set.skillStageCount == 10)
+		assert(other.skillStageCount == nil and M.ownStages(flame) == 1 and M.ownStages(set) == 4)
+		print("ok")
+	""") == "ok"
+
+
+@needs_pob
+def test_flameblasts_game_data_is_what_the_full_channel_assumes():
+    # a Path of Building update that changes any of these needs the full channel (and the mana cost) looked at again
+    text = (SKILLS_DIR / "act_int.lua").read_text(encoding="utf-8")
+    block = text[text.index('skills["FlameblastPlayer"]'):]
+    block = block[:block.index("\n}\n")]
+    assert '{ "flameblast_maximum_stages", 10 }' in block
+    assert '{ "channel_skill_end_animation_duration_override_ms", 600 }' in block
+    assert '"cast_speed_modifiers_apply_to_over_time_cost"' in block
+    assert "skillData.hitTimeMultiplier = activeSkill.skillData.channelTimeMultiplier" in block
 
 
 def _module_ids(name: str) -> set[str]:
