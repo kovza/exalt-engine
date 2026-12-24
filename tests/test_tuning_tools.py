@@ -3,6 +3,7 @@
 The fake reads the score a build should get from its `why` field, so each test controls the numbers.
 """
 
+import asyncio
 import json
 import re
 from datetime import datetime, timezone
@@ -14,7 +15,7 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from exalt_engine import metagame, server, tuning
+from exalt_engine import metagame, pobcode, server, tuning
 from exalt_engine.build_format import CandidateBuild
 
 BASE = {
@@ -33,8 +34,10 @@ def build(name, score, **kw):
     return {**BASE, "name": name, "why": str(score), **kw}
 
 
-async def fake_optimized(b: CandidateBuild, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
-    CALLS.append({"label": label, "constraints": constraints, "name": b.name, "locked_mods": locked_mods})
+async def fake_optimized(b: CandidateBuild, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True,
+                         own_code=None):
+    CALLS.append({"label": label, "constraints": constraints, "name": b.name, "locked_mods": locked_mods,
+                  "own_code": own_code})
     if b.why == "crash":
         raise ToolError("PoB exploded")
     score = float(b.why)
@@ -1382,11 +1385,16 @@ def test_why_the_answer_was_picked():
     from types import SimpleNamespace
 
     class R:
+        concepts = []
+
         def __init__(self, rivals):
             self.rivals = rivals
 
         def unverified_rivals(self, answer):
             return self.rivals
+
+        def order(self, a):
+            return True, tuning.counted(a) is not None, 0.0
 
     counted, unverified = SimpleNamespace(unverified=None), SimpleNamespace(unverified="x")
     assert server._picked_because(R([]), (None, counted, "cheaper")) == "cheaper uniques, within 5% of the best"
@@ -1443,8 +1451,8 @@ def test_a_converted_skill_shows_its_per_use_number_and_the_math():
 
 
 def test_a_per_use_skill_without_a_rate_is_unverified():
-    assert server._per_use_verdict({"name": "Flameblast", "reason": "it is Channelled"}) == (
-        "Path of Building shows Flameblast's damage per use, not per second, and its use rate isn't known (it is "
+    assert server._per_use_verdict({"name": "Incinerate", "reason": "it is Channelled"}) == (
+        "Path of Building shows Incinerate's damage per use, not per second, and its use rate isn't known (it is "
         "Channelled), so its Boss DPS is damage per use and can't be compared with damage per second")
     assert server._per_use_verdict({"name": "Leap Slam", "converted": 8.0}) is None
     assert server._per_use_verdict(None) is None and server._per_use_verdict({"name": "x"}) is None
@@ -1783,6 +1791,290 @@ def test_improve_never_replaces_the_users_build_with_a_worse_one():
     assert "original_build_id" not in result["vs_original"]  # nothing to compare it with
 
 
+def _made(score, lasts=True, fix=None, name="tuned"):
+    """What _optimized has made: a build with its number, whose mana lasts or not."""
+    why = None if lasts else f"{tuning.CANT_SUSTAIN}: short"
+    summary = {"stats": {"combined_dps": score}, "warnings": [], "playability": {"problems": []},
+               **({} if lasts else {"cannot_sustain": why, "unverified": why})}
+    return {"build": CandidateBuild.model_validate(build(name, score)), "summary": summary, "score": score,
+            "pob_code": f"code-{name}", "changes": ["x"], "runners_up": [], "conditions": [], "sustain_fix": fix,
+            "as_imported": 1.0, "xml": f"<{name}/>"}
+
+
+def test_improve_keeps_the_users_own_build_when_the_retune_is_weaker(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    own = lambda *a: _made(*a, name="mine")  # noqa: E731
+    pick = server._with_own_build
+    # weaker or equal: theirs, unchanged, and what the re-tune scored
+    for retuned in (900, 1000):
+        out = pick(_made(retuned), own(1000))
+        assert (out["build"].name, out["score"], out["changes"]) == ("mine", 1000, [])
+        assert out["kept_own"]["re_tuned"] == retuned and out["kept_own"]["stats"] == {"combined_dps": retuned} and out["as_imported"] is None and out["sustain_fix"] is None
+        attempt = server._attempt(out)
+        assert "your own build, its gear, gems and tree unchanged, scored against this run's boss: 1,000" in server._kept_own_text(attempt)
+    better = _made(1100)
+    assert pick(better, own(1000)) is better
+    # the mana rule is the optimizer's: a version that pays for its mana wins unless that costs over 30%
+    paid = pick(_made(750), own(1000, False))
+    assert paid["build"].name == "tuned" and "kept_own" not in paid
+    assert paid["sustain_fix"]["cost_pct"] == 25 and paid["sustain_fix"]["other_version"]["score"] == 1000
+    assert "your own build, as it came" in paid["sustain_fix"]["other_version"]["what"]
+    kept = pick(_made(650), own(1000, False))
+    assert kept["build"].name == "mine" and kept["sustain_fix"]["over_limit"] is True
+    assert kept["sustain_fix"]["other_version"]["pob_code"] == "code-tuned"
+    # neither lasts: the stronger one
+    assert pick(_made(900, False), own(1000, False))["build"].name == "mine"
+    # theirs lasts and the re-tune doesn't
+    lasting = server._attempt(pick(_made(1200, False), own(1000)))
+    assert lasting.build["name"] == "mine" and "scored 1,200, but its mana may not last" in server._kept_own_text(lasting)
+    # only Spirit may be short on theirs: any other playability problem and it isn't used, which is said
+    unplayable = own(1000)
+    unplayable["summary"]["playability"]["problems"] = [{"kind": "attributes", "text": "it needs 157 intelligence"}]
+    out = pick(_made(900), unplayable)
+    assert out["build"].name == "tuned" and "157 intelligence" in out["summary"]["warnings"][-1]
+    # a number of theirs that isn't comparable never replaces a comparable one
+    unsure = own(1000)
+    unsure["summary"]["unverified"] = "it spends charges"
+    assert pick(_made(900), unsure)["build"].name == "tuned"
+    lua = (Path(server.__file__).parent / "lua" / "optimizer.lua").read_text()
+    assert f"M.SUSTAIN_MAX_LOSS = {server.MANA_LOSS_LIMIT}\n" in lua
+
+
+def test_improve_scores_the_code_as_the_user_gave_it():
+    out, own = _own_run()
+    call("add_concept", {"run_id": out["run_id"], "name": "Mine", "idea": "i", "build": {**own, "why": "1000"},
+                         "original": True})
+    call("add_concept", {"run_id": out["run_id"], "name": "B", "idea": "i",
+                         "build": _var(own, "900", "Lightning Attunement")})
+    assert [c["own_code"] for c in CALLS] == [SAMPLE_CODE.strip(), None]
+    assert "original_code" not in json.dumps(out)
+
+
+def test_improve_from_a_stored_code_scores_that_code_too():
+    # the Start wizard passes the user's code by its id
+    bid = server._builds().put(EXAMPLE_CODE)
+    out = call("start_tuning_run", {"mode": "improve", "build_id": bid})
+    assert server._runs().load(out["run_id"]).original_code == EXAMPLE_CODE.strip()
+
+
+def test_a_kept_original_doesnt_raise_the_first_pass_cut():
+    # its own gear is outside the engine's gear rules: a variation is cut against the re-tuned original
+    run = tuning.Run.new({"mode": "improve"})
+    attempt = lambda s, **kw: tuning.Attempt(round=0, score=s, stats={}, **kw)  # noqa: E731
+    run.add_concept("Mine", "i", {"boss": "Spark"}, attempt(5000, kept_own={"re_tuned": 1000}), baseline=True)
+    for name in ("A", "B"):
+        run.add_concept(name, "i", {"boss": "Spark"}, attempt(900))
+    run.close_first_pass()
+    assert [c.status for c in run.concepts] == ["baseline", "kept", "kept"]
+    assert run.best()[0].name == "Mine"
+    assert tuning.Run.from_json(run.to_json()).concepts[0].attempts[0].kept_own == {"re_tuned": 1000}
+
+
+def test_a_much_weaker_variation_never_replaces_the_users_own_build():
+    # theirs (13.5M) can't pay for its mana; variations that can must be within the mana rule's 30% of it
+    def run_with(*scores, retuned_fix=None):
+        run = tuning.Run.new({"mode": "improve"})
+        why = f"{tuning.CANT_SUSTAIN}: short"
+        run.add_concept("Mine", "i", {"boss": "Spark"}, tuning.Attempt(
+            round=0, score=13_500_000, stats={}, unverified=why, kept_own={"re_tuned": 6_090_000},
+            sustain_fix=retuned_fix), baseline=True)
+        for i, (s, lasts) in enumerate(scores):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, tuning.Attempt(
+                round=0, score=s, stats={}, unverified=None if lasts else why))
+        run.close_first_pass()
+        return run
+
+    fix = {"over_limit": True, "damage_before": 13_500_000, "damage_after": 6_090_000}
+    for f in (None, fix):
+        run = run_with((6_500_000, True), retuned_fix=f)
+        assert run.best()[0].name == "Mine"
+        assert run_with((10_000_000, True), retuned_fix=f).best()[0].name == "V0"
+        assert run_with((14_000_000, False), retuned_fix=f).best()[0].name == "V0"
+        assert run_with((13_000_000, False), retuned_fix=f).best()[0].name == "Mine"
+        # a weak version whose mana lasts doesn't hide a stronger one
+        hidden = run_with((6_500_000, True), (14_000_000, False), retuned_fix=f)
+        assert hidden.best()[0].name == "V1"
+        assert "whose mana lasts deals over 30% less" in server._picked_because(hidden, (*hidden.best(), None))
+        # a number that isn't comparable for another reason never replaces theirs
+        hidden.concepts[2].attempts[0].unverified = "it spends charges"
+        assert hidden.best()[0].name == "Mine"
+    # nor does a stronger one lose for having a weak version that pays for its mana
+    both = run_with((15_000_000, False))
+    both.concepts[1].attempts[0].sustain_fix = {"over_limit": True, "damage_before": 15e6, "damage_after": 9e6}
+    assert both.best()[0].name == "V0"
+    assert "your own build" in server._picked_because(run, (*run.best(), None))
+    # and the gain is against their build, never against its re-tuned copy
+    this, that, compared = server._like_for_like(run.concepts[1].best, run.concepts[0].best)
+    assert (this, that) == (6_500_000, 13_500_000) and "most damaging" in compared
+
+
+def test_a_weaker_round_never_hides_a_concepts_stronger_one_behind_the_users_build():
+    why = f"{tuning.CANT_SUSTAIN}: short"
+
+    def made(score, lasts):
+        return tuning.Attempt(round=0, score=score, stats={}, unverified=None if lasts else why)
+
+    def run_with(score, lasts):
+        run = tuning.Run.new({"mode": "improve"})
+        mine = made(13_500_000, False)
+        mine.kept_own = {"re_tuned": 6_090_000}
+        run.add_concept("Mine", "i", {"boss": "Spark"}, mine, baseline=True)
+        run.add_concept("V", "i", {"boss": "Spark"}, made(score, lasts))
+        run.add_concept("W", "i", {"boss": "Spark"}, made(6_400_000, True))
+        run.close_first_pass()
+        run.concepts[1].status = tuning.KEPT
+        return run
+
+    # a round whose mana lasts, but that's too weak to replace theirs: the stronger first pass stays the answer
+    run = run_with(14_500_000, False)
+    assert run.leader().name == "V"  # not W, which can't be the answer
+    out = run.record_round("c2", made(6_500_000, True))
+    assert out["best_so_far"] == 14_500_000 and out["gain"] < 0 and "best so far unchanged" in out["verdict"]
+    concept, best = run.best()
+    assert (concept.name, best.score) == ("V", 14_500_000)
+    assert next(r for r in run.standings() if r["concept_id"] == "c2")["best_so_far"] == 14_500_000
+    assert "over 30% less" in server._none_counted(run)
+    # one that costs at most 30% of theirs does replace it: progress, whatever the number
+    out = run.record_round("c2", made(10_000_000, True))
+    assert out["best_so_far"] == 10_000_000 and out["gain"] is None and run.best()[1].score == 10_000_000
+    # and a first pass that can't be the answer gives way to a round that can
+    run = run_with(6_500_000, True)
+    assert run.best()[0].name == "Mine"
+    out = run.record_round("c2", made(14_500_000, False))
+    assert out["best_so_far"] == 14_500_000 and out["gain"] is None and out["verdict"] == "keep going"
+    assert run.best()[1].score == 14_500_000
+
+    # a build whose version that pays for its mana is too weak counts by its most damaging one
+    def over(score, paid):
+        a = made(score, False)
+        a.sustain_fix = {"over_limit": True, "damage_before": score, "damage_after": paid}
+        return a
+
+    run = run_with(9_000_000, True)
+    out = run.record_round("c2", over(14_500_000, 6_000_000))
+    assert out["verdict"] == "keep going" and out["best_so_far"] == run.best()[1].score == 14_500_000
+    out = run.record_round("c2", made(8_000_000, True))  # more than the 6M, but it can't be the answer
+    assert out["gain"] == 0 or out["gain"] < 0
+    assert "can't replace your own build" in out["verdict"] and out["best_so_far"] == 14_500_000
+    out = run.record_round("c2", made(20_000_000, False))  # not hidden by the 6M
+    assert out["best_so_far"] == run.best()[1].score == 20_000_000 and out["gain"] > 0.3
+    run = run_with(14_000_000, False)
+    run.concepts[1].attempts[0] = over(14_000_000, 3_000_000)
+    run.concepts[2].attempts[0] = made(20_000_000, False)
+    assert run.best()[0].name == "W"
+    run.concepts[2].attempts[0] = made(1_000, False)
+    answer = (*run.best(), None)
+    assert answer[0].name == "V" and "over 30% less" in server._picked_because(run, answer)
+    assert "3,000,000" not in server._why_unverified_won(answer[1], run)
+    # what the report says beside it goes by the same numbers
+    spends = made(20_000_000, False)
+    spends.unverified = "it spends charges"
+    run.concepts[2].attempts[0] = spends
+    assert run.best()[0].name == "V" and run.unverified_rivals() == []
+    assert "isn't comparable" in server._run_hint(run, spends)
+    assert "can't replace" not in server._run_hint(run, spends) and "replaces the user's own" not in server._run_hint(run, spends)
+    run.concepts[2].attempts[0] = over(13_600_000, 9_000_000)
+    assert server._standing(run, run.concepts[2], run.concepts[2].attempts[0], answer) == (
+        "Runner-up: 97% of the answer's Boss DPS")
+    assert "at most 30% less" in server._run_hint(run, run.concepts[2].attempts[0])
+    # an alternative isn't offered on a number whose mana isn't paid for
+    run.concepts[1].attempts[0] = made(10_000_000, True)
+    run.concepts[2].alternative, run.concepts[2].attempts[0] = True, over(20_000_000, 3_000_000)
+    row = run.alternatives()[0]
+    assert not row["offered"] and "its mana may not sustain" in row["note"]
+    run.concepts[2].attempts[0] = made(20_000_000, True)
+    assert run.alternatives()[0]["offered"]
+    # a stronger round that isn't comparable for another reason is told that reason
+    run = run_with(14_500_000, False)
+    verdict = run.record_round("c2", spends)["verdict"]
+    assert "it spends charges" in verdict and "can't replace" not in verdict
+    # theirs beside a re-tuned version whose mana lasts: never "none has mana that lasts"
+    run = run_with(6_500_000, False)
+    run.concepts[2].attempts[0] = made(1_000, False)
+    mine = run.concepts[0].attempts[0]
+    assert "none has mana that lasts" in server._why_unverified_won(mine, run)
+    mine.sustain_fix = {"over_limit": True, "damage_before": 13_500_000, "damage_after": 6_090_000}
+    assert "over 30% less" in server._why_unverified_won(mine, run)
+
+
+def test_improve_keeps_a_playable_own_build_over_an_unplayable_retune(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    # stronger, or weaker with mana that lasts: neither can be used, nor can its other version
+    fix = {"damage_before": 3000, "damage_after": 2000, "other_version": {"score": 3000, "sustains": True}}
+    for score, own in ((2000, _made(1000, name="mine")), (750, _made(1000, False, name="mine"))):
+        retuned = _made(score, fix=fix)
+        retuned["summary"]["playability"]["problems"] = [{"kind": "attributes", "text": "it needs 157 intelligence"}]
+        attempt = server._attempt(server._with_own_build(retuned, own))
+        assert attempt.broken is None and attempt.build["name"] == "mine" and attempt.score == 1000
+        assert "it wasn't playable (" in server._kept_own_text(attempt) and "157" in server._kept_own_text(attempt)
+        # it sets no bar for the variations, and its row doesn't say it was re-tuned
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, attempt, baseline=True)
+        run.add_concept("V", "i", {"boss": "Spark"}, tuning.Attempt(round=0, score=100, stats={}))
+        run.close_first_pass()  # offers a top-up first
+        run.close_first_pass()
+        assert run.concepts[1].status == tuning.KEPT
+        assert run.concepts[0].reason.startswith("the original: scored once (as you gave it)")
+
+
+def test_the_users_own_build_never_sets_the_first_pass_bar_with_its_own_gear():
+    why = f"{tuning.CANT_SUSTAIN}: short"
+    fix = {"over_limit": True, "damage_before": 12e6, "damage_after": 5e6}
+
+    def closed(mine, *scores):
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, mine, baseline=True)
+        for i, s in enumerate(scores):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, tuning.Attempt(round=0, score=s, stats={}))
+        run.close_first_pass()
+        return run
+
+    # theirs lasts; the re-tuned copy's mana doesn't, and its version that pays for it is the bar
+    kept = tuning.Attempt(round=0, score=10e6, stats={}, kept_own={"re_tuned": 12e6, "unverified": why, "sustain_fix": fix})
+    run = closed(kept, 4.9e6, 4.5e6, 2.4e6)
+    assert [c.status for c in run.concepts[1:3]] == [tuning.KEPT] * 2
+    # the drop says whose number the bar is
+    assert run.concepts[3].status == tuning.DROPPED and "your own build's re-tuned 5,000,000" in run.concepts[3].reason
+    # the same when theirs is only shown beside the re-tuned one
+    beside = tuning.Attempt(round=0, score=20e6, stats={}, unverified=why, sustain_fix={
+        "over_limit": True, "damage_before": 20e6, "damage_after": 10e6,
+        "re_tuned_fix": {"over_limit": True, "damage_before": 20e6, "damage_after": 9e6}})
+    assert closed(beside, 4.9e6, 4.8e6).concepts[1].status == tuning.KEPT
+
+
+def test_the_users_own_build_beside_the_answer_has_one_number(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    out = server._with_own_build(_made(750), _made(1000, False, name="mine"))
+    assert out["as_imported"] is None and out["sustain_fix"]["re_tuned_fix"] is None
+    same = server._with_own_build(_made(1000), _made(1000, False, name="mine"))["sustain_fix"]["summary"]
+    assert "deals as much (1,000)" in same and "less Boss DPS" not in same
+    # the 30% limit is rounded the same way for a variation as for the re-tuned build
+    run = tuning.Run.new({"mode": "improve"})
+    mine = server._attempt(server._with_own_build(_made(500), _made(100_000, False, name="mine")))
+    run.add_concept("Mine", "i", {"boss": "Spark"}, mine, baseline=True)
+    for score, may in ((69_960, True), (69_900, False)):
+        assert run.may_replace_own(tuning.Attempt(round=0, score=score, stats={})) is may
+        assert ("kept_own" not in server._with_own_build(_made(score), _made(100_000, False, name="mine"))) is may
+    hint = server._run_hint(run, mine)
+    assert "another replaces it only if it's stronger" in hint and "can't be the answer" not in hint
+
+
+def test_a_full_channel_says_what_it_assumes():
+    raw = {**CONVERTED, "perUse": {"damage": 100, "rate": 0.4, "source": "full channel", "fullChannel": {
+        "stages": 10, "release": 0.6, "channelTime": 1.9, "oneStage": 12.0, "shortest": 15.0, "shortestStages": 2, "pobPerUse": 20.0, "pobStages": 1}}}
+    split = server._damage_split(raw)
+    assert split["full_channel"]["one_stage"] == 12 and split["full_channel"]["path_of_building"] == {
+        "damage_per_use": 20.0, "stages": 1}
+    tags = server._tags(SimpleNamespace(unverified=None, resource_note=None, main_not_modelled=None, damage_split=split))
+    assert [t["label"] for t in tags] == ["Converted", "Full channels"]
+    assert tags[1]["text"] == (
+        "Assumes full 10-stage Channels back to back (1.90 s each), never interrupted, and 0.6 s for each release, "
+        "which is our assumption (Path of Building doesn't count it). We also assume the release costs no mana. "
+        "Releasing at one stage every time: 12 a second; at the 2 stages Path of Building's shortest Channel "
+        "already reaches: 15 a second; Path of Building's own number: 20 a use at 1 stage, without its burning (the build's code is saved at full stages).")
+    assert server._full_channel(None) is None and server._full_channel({"stages": 10}) is None
+
+
 def test_improve_with_change_anything_lets_the_main_skill_change():
     out, own = _own_run(keep_skill=False)
     assert out["request"]["skill"] is None and out["request"]["original"]["keep_skill"] is False
@@ -2052,12 +2344,13 @@ def test_every_working_concept_gets_its_own_build_but_weak_ones_stay_plain_rows(
 
 
 def test_a_build_scoring_above_the_answer_is_not_called_a_runner_up():
+    run = tuning.Run.new({})
     answer = (SimpleNamespace(), SimpleNamespace(score=1000))
     plain = SimpleNamespace(baseline=False, alternative=False)
-    assert server._standing(plain, SimpleNamespace(score=800), answer) == "Runner-up: 80% of the answer's Boss DPS"
-    assert server._standing(plain, SimpleNamespace(score=1300), answer) == (
+    assert server._standing(run, plain, SimpleNamespace(score=800), answer) == "Runner-up: 80% of the answer's Boss DPS"
+    assert server._standing(run, plain, SimpleNamespace(score=1300), answer) == (
         "Not picked, though it scores higher: 130% of the answer's Boss DPS (its labels say why)")
-    assert server._standing(answer[0], SimpleNamespace(score=1000), answer) is None
+    assert server._standing(run, answer[0], SimpleNamespace(score=1000), answer) is None
 
 
 def test_a_concept_dropped_by_the_ai_or_never_working_gets_no_build():
@@ -2142,7 +2435,8 @@ def test_the_codes_notes_have_no_empty_why_heading():
 
 def _over_limit_engine(monkeypatch, paid):
     """Builds named in `paid` come back as their most damaging version, with this number for the one that pays."""
-    async def optimized(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+    async def optimized(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True,
+                        own_code=None):
         o = await fake_optimized(b, ctx, label, constraints, goal_key, locked_mods)
         if b.name in paid:
             why = server.tuning.CANT_SUSTAIN + ": its main skill costs 500 mana a second"
@@ -2282,3 +2576,58 @@ def test_a_mana_step_cut_short_by_the_clock_says_so(monkeypatch):
                          {**late, "over_limit": True, "loss": 0.4, "max_loss": 0.3})):
         out = _real_optimized(monkeypatch, order, info)
         assert any("may find a version that pays for less damage" in w for w in out["summary"]["warnings"])
+
+
+def _scored(monkeypatch, problems, skill="Spark"):
+    """_as_given with the engine and its summary replaced: what it was sent, and what came of it."""
+    sent = {}
+
+    class Engine:
+        def score_xml(self, xml, config, reset, conditions=False):
+            sent.update(xml=xml, conditions=conditions)
+            return {"xml": "<back/>", "mainSkill": skill, "conditions": [{"key": "conditionMoving", "value": True}]}
+
+    async def run(fn):
+        return fn()
+
+    monkeypatch.setattr(server, "_engine", Engine())
+    monkeypatch.setattr(server, "_run", run)
+    monkeypatch.setattr(server, "_summarise", lambda r: {
+        "stats": {"combined_dps": 1000}, "warnings": [], "playability": {"playable": False, "problems": list(problems)}})
+    b = CandidateBuild.model_validate(build("mine", 1000))
+    return sent, lambda code: asyncio.run(server._as_given(code, b, server.get_goal()))
+
+
+def test_the_users_code_is_scored_as_it_is_and_only_spirit_is_let_through(monkeypatch):
+    spirit = {"kind": "spirit", "text": "39 more spirit"}
+    sent, given = _scored(monkeypatch, [spirit], skill=build("mine", 1000)["main_skill"]["name"])
+    for code in ("<PathOfBuilding2/>", pobcode.encode("<PathOfBuilding2/>")):  # the build itself, or its code
+        own = given(code)
+        assert sent == {"xml": "<PathOfBuilding2/>", "conditions": True}
+        assert own["summary"]["playability"]["problems"] == [] and "39 more spirit" in own["summary"]["warnings"][0]
+        assert own["conditions"] == [{"key": "conditionMoving", "value": True}]
+    _, given = _scored(monkeypatch, [spirit, {"kind": "attributes", "text": "157 intelligence"}],
+                       skill=build("mine", 1000)["main_skill"]["name"])
+    assert len(given("<PathOfBuilding2/>")["summary"]["playability"]["problems"]) == 2
+    _, given = _scored(monkeypatch, [], skill="Another Skill")
+    skipped = given("<PathOfBuilding2/>")
+    assert "Another Skill" in skipped
+    # a comparison that can't be made is said
+    out = server._with_own_build(_made(900), skipped)
+    assert out["build"].name == "tuned" and "isn't compared with this one: its code" in out["summary"]["warnings"][-1]
+
+
+def test_a_sturdier_version_of_a_kept_build_is_compared_with_its_retuned_copy():
+    out, own = _own_run()
+    run_id = out["run_id"]
+    call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": {**own, "why": "1000"}, "original": True})
+    run = server._runs().load(run_id)
+    first = run.concepts[0].attempts[0]
+    first.kept_own = {"re_tuned": 1000, "stats": dict(first.stats), "unverified": None, "sustain_fix": None}
+    first.score, first.stats = 5000, {**first.stats, "combined_dps": 5000}
+    server._runs().save(run)
+    sturdy = call("make_survivable", {"run_id": run_id, "concept_id": run.concepts[0].id})
+    assert sturdy["glass_cannon"]["score"] == 1000 and "5,000" in sturdy["compared_with"]
+    assert "5,000" in call("tuning_report", {"run_id": run_id})["survivable"]["compared_with"]
+    # the user's own build in the run is untouched
+    assert server._runs().load(run_id).concepts[0].attempts[0].score == 5000

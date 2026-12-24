@@ -36,7 +36,8 @@ ENEMY_STAT_KEYS = frozenset({
 #   5: every socket filled by one rule (lua/runes.lua: common runes at the best tier), an imported build's own
 #      runes and soul cores replaced
 #   6: a totem's mana cost counted for keeping it up, not for placing totems nonstop; when paying for mana costs
-#      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains
+#      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains;
+#      Flameblast scored as full 10-stage channels
 SCORE_VERSION = 6
 
 

@@ -300,10 +300,14 @@ class PobEngine:
             self._tree_nodes = frozenset(int(i) for i in result.get("ids") or [])
         return self._tree_nodes
 
-    def score_xml(self, xml: str, config: dict | None = None, reset_config: list[str] | None = None) -> dict:
+    def score_xml(self, xml: str, config: dict | None = None, reset_config: list[str] | None = None,
+                  conditions: bool = False) -> dict:
         """Score a PoB XML build. `config` is set over the build's own Configuration tab after the
-        keys in `reset_config` are cleared to PoB's defaults (e.g. a goal fixing the enemy)."""
+        keys in `reset_config` are cleared to PoB's defaults (e.g. a goal fixing the enemy).
+        `conditions` also lists what the build's own Configuration tab assumes, as `score` does."""
         payload: dict = {"xml": xml}
+        if conditions:
+            payload["conditions"] = True
         if config:
             payload["config"] = config
         if reset_config:

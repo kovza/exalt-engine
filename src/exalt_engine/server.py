@@ -19,7 +19,7 @@ import secrets
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal
@@ -61,7 +61,8 @@ run starts and with the result), not only in the data. When presenting a result,
 assumptions (what its Boss DPS assumes or leaves out), unverified and unverified_rivals (higher numbers that
 aren't comparable: show them beside the result, never as the winner), damage_split (what Boss DPS is made of;
 converted: a skill PoB shows per use made per second, damage per use x uses a second; per_use: the number is still
-damage per use), score_note (scored the old way),
+damage per use; full_channel: the number assumes full Channels back to back: always say so, with its one-stage and
+Path of Building numbers), score_note (scored the old way),
 each concept's tags and the answer's picked_because, not_modelled (other gems' parts PoB doesn't count), untested_in_play, verify and chosen_for_cost notes,
 sustain_fix (what paying for its main skill's mana cost cost in damage: say it with the number), other_version (the
 same build before or after paying for its mana, when that costs over 10%: show both numbers and the loss), and say
@@ -334,6 +335,10 @@ def _damage_split(raw: Any) -> dict[str, Any] | None:
             out["converted"]["hits_per_use"] = round(mult, 3)
         out["note"] = (f"made per second from {damage:,.0f} damage per use x {rate:.2f} uses a second"
                        + (f" x {mult:.3g} (hits per use Path of Building counts)" if mult and mult > 0 else ""))
+        channel = _full_channel(conv.get("fullChannel"))
+        if channel:
+            out["full_channel"] = channel
+            out["note"] += "; " + channel["text"]
     stages = raw.get("stages") if isinstance(raw.get("stages"), dict) else None
     count, more, up_to = ((_finite(stages.get("count")), _finite(stages.get("perStage")), _finite(stages.get("upTo")))
                           if stages else (None, None, None))
@@ -362,8 +367,46 @@ def _damage_split(raw: Any) -> dict[str, Any] | None:
     return out
 
 
+def _full_channel(raw: Any) -> dict[str, Any] | None:
+    """What a channelled skill's number assumes (lua/per_second.lua FULL_CHANNEL): full channels back to back, with
+    the time its release takes counted by our own rule. The same build at one stage a use, and what Path of
+    Building itself shows for it, go beside the number."""
+    if not isinstance(raw, dict):
+        return None
+    stages, release, time = _finite(raw.get("stages")), _finite(raw.get("release")), _finite(raw.get("channelTime"))
+    if not stages or release is None or time is None:
+        return None
+    out: dict[str, Any] = {"stages": int(stages), "channel_seconds": round(time, 2), "release_seconds": release}
+    text = (f"assumes full {int(stages)}-stage Channels back to back ({time:.2f} s each), never interrupted, and "
+            f"{release:g} s for each release, which is our assumption (Path of Building doesn't count it). We also assume the release costs no mana")
+    beside = []
+    one, shown, own = _finite(raw.get("oneStage")), _finite(raw.get("pobPerUse")), _finite(raw.get("pobStages"))
+    if one is not None:
+        out["one_stage"] = round(one, 1)
+        beside.append(f"releasing at one stage every time: {one:,.0f} a second")
+    early, early_stages = _finite(raw.get("shortest")), _finite(raw.get("shortestStages"))
+    if early is not None and early_stages:
+        out["shortest_channel"] = {"stages": int(early_stages), "damage_per_second": round(early, 1)}
+        beside.append(f"at the {int(early_stages)} stages Path of Building's shortest Channel already reaches: "
+                      f"{early:,.0f} a second")
+    if shown is not None and own:
+        out["path_of_building"] = {"damage_per_use": round(shown, 1), "stages": int(own)}
+        beside.append(f"Path of Building's own number: {shown:,.0f} a use at {int(own)} stage{'' if own == 1 else 's'}, "
+                      "without its burning (the build's code is saved at full stages)")
+    out["text"] = text + (". " + "; ".join(beside)[:1].upper() + "; ".join(beside)[1:] if beside else "")
+    return out
+
+
 def _finite(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+_MISTIMED = "Path of Building's timing for "
+
+
+def _unverified_text(why: str) -> str:
+    """An unverified number's warning (one Path of Building times wrongly can be too low as well as too high)."""
+    return f"Unverified: {why}. Its real damage could be {'very different' if _MISTIMED in why else 'much lower'}."
 
 
 def _per_use_verdict(info: Any) -> str | None:
@@ -372,8 +415,13 @@ def _per_use_verdict(info: Any) -> str | None:
     if not isinstance(info, dict) or info.get("converted") is not None or not info.get("reason"):
         return None
     name = str(info.get("name") or "the main skill")
+    stages = _finite(info.get("atStages"))
+    at = f" at {stages:.0f} stages" if stages else ""
+    if info.get("mistimed"):
+        return (f"{_MISTIMED}{name} can't be used ({info['reason']}), so its Boss DPS{at and f' (worked out{at})'} can't "
+                "be compared with other builds")
     return (f"Path of Building shows {name}'s damage per use, not per second, and its use rate isn't known "
-            f"({info['reason']}), so its Boss DPS is damage per use and can't be compared with damage per second")
+            f"({info['reason']}), so its Boss DPS is damage per use{at} and can't be compared with damage per second")
 
 
 def _limited_verdict(raw: Any) -> str | None:
@@ -444,6 +492,8 @@ def _sustain_verdict(raw: Any) -> str | None:
         per_use, pool = _finite(raw.get("costPerUse")), _finite(raw.get("pool"))
         use = f" ({per_use:,.0f} a use, from {pool:,.0f} mana)" if per_use and pool and not battery else ""
         paid = " (energy shield first, with Eldritch Battery)" if battery else ""
+        if _finite(raw.get("channelShare")):
+            paid += " (counted by Exalt Engine: more with cast speed, none during the release)"
         clauses.append(f"costs {cost:,.1f} mana a second{use}{paid} and gets back {income:,.1f} "
                        f"({'; '.join(got) or 'nothing'})")
         shares.append(income / cost)
@@ -1406,12 +1456,14 @@ async def _optimized(
     goal_key: str | None = None,
     locked_mods: dict[str, list[str]] | None = None,
     own_runes: bool = True,
+    own_code: str | None = None,
 ) -> dict[str, Any]:
     """Optimize a build (realistic rares, supports), then score the winner through the normal path.
 
     Returns the winning CandidateBuild and its summary, PoB code, score and the runners-up.
     Re-scoring the winner the normal way means every number the loop compares is one that
-    score_build would reproduce.
+    score_build would reproduce. own_code (the code an improve run was given): that build, scored as its own code has it (the build format
+    can't hold its jewels, item quality and more), is one of the versions to choose from (see _with_own_build).
     """
     from .optimize import optimize_build as run_optimizer
 
@@ -1517,7 +1569,7 @@ async def _optimized(
     if opt.get("main_skill_changed"):
         summary["warnings"].append("Some versions the optimizer made were left out: their gear or supports changed "
                                    "the main skill Path of Building scores")
-    return {
+    out = {
         "build": best_build,
         "summary": summary,
         "score": score,
@@ -1534,7 +1586,112 @@ async def _optimized(
                    "stopped_early": opt.get("stopped_early"), "timed_out": opt.get("timed_out"),
                    **({"sustain": sustain} if sustain and sustain.get("needed") else {})},
     }
+    return _with_own_build(out, await _as_given(own_code, build, goal)) if own_code else out
 
+
+async def _as_given(code: str, build: CandidateBuild, goal: Any) -> dict[str, Any] | str:
+    """The user's own code scored as it is, against the goal's enemy and by the same rules as every other build
+    (or why it can't be: the re-tuned build then stands alone)."""
+    from .benchmark import reset_keys
+
+    try:
+        source = code if code.lstrip().startswith("<") else pobcode.decode(code)
+        result = await _run(lambda: _engine.score_xml(source, goal.config, reset_keys(goal), conditions=True))
+    except (ToolError, pobcode.PobCodeError):
+        logging.getLogger(__name__).warning("the user's own code couldn't be scored as it is", exc_info=True)
+        return "Path of Building couldn't score it"
+    xml = result.pop("xml", None)
+    if not xml or _skill_key(result.get("mainSkill")) != _skill_key(build.main_skill.name):
+        return f"its code is set to score {result.get('mainSkill') or 'no skill'}, not {build.main_skill.name}"
+    summary = _summarise(result)
+    problems = _problems(summary)
+    if problems and all(p.get("kind") == "spirit" for p in summary["playability"]["problems"]):
+        # Path of Building can count Spirit short: they play it, so that alone is said, not a reason to refuse it
+        summary.setdefault("warnings", []).append(f"Path of Building's check of your own build: "
+                                                  f"{playability.sentence(problems)}")
+        summary["playability"] = {**summary["playability"], "problems": []}
+    return {"build": build, "summary": summary, "score": goal.score(summary), "xml": xml,
+            "conditions": result.get("conditions") or []}
+
+
+def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str) -> dict[str, Any]:
+    """The re-tuned build beside the user's own, as it came: never answer with a weaker build than the one they
+    gave. Both follow the rule the optimizer ranks its own versions by (lua/optimizer.lua): the strongest version
+    whose mana lasts, unless that costs more than MANA_LOSS_LIMIT of the strongest one's damage; then the strongest,
+    with the other beside it. Returns o when the user's own build is neither."""
+    summary = {} if isinstance(own, str) else own["summary"]
+    skipped = own if isinstance(own, str) else (_broken_reason(summary, own["build"], own["score"])
+                                                or tuning.other_reason(summary.get("unverified")))
+    if skipped:
+        o["summary"].setdefault("warnings", []).append(
+            f"Your own build as its code has it isn't compared with this one: {skipped}")
+        return o
+    fix = o.get("sustain_fix") or {}
+    other = fix.get("other_version") if isinstance(fix.get("other_version"), dict) else None
+    mine = {"own": True, "score": own["score"], "lasts": "cannot_sustain" not in summary}
+    versions = [{"answer": True, "score": o["score"], "lasts": "cannot_sustain" not in o["summary"]}]
+    unplayable = _broken_reason(o["summary"], o["build"], o["score"])
+    if unplayable or tuning.other_reason(o["summary"].get("unverified")):
+        versions = []  # (its number isn't comparable)
+    if not unplayable and other and not other.get("unverified"):
+        versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains"))})
+    # (an equal score stays with the user's own build)
+    ranked = sorted([mine, *versions], key=lambda v: (-v["score"], "own" not in v))
+    strongest, lasting = ranked[0], next((v for v in ranked if v["lasts"]), None)
+    paid = lasting is not None and (strongest["score"] <= 0 or round(1 - lasting["score"] / strongest["score"], 3)
+                                    <= MANA_LOSS_LIMIT)
+    pick, beside = (lasting, strongest) if paid else (strongest, lasting)
+    if beside is pick:
+        beside = None
+    if (mine is not pick and mine is not beside) or "other" in pick:
+        return o
+    out = dict(o)
+    if mine is pick:
+        out.update(build=own["build"], summary=summary, score=own["score"],
+                   pob_code=pobcode.encode(_inject_notes(own["xml"], own["build"])), changes=[],
+                   conditions=own["conditions"], runners_up=[], sustain_fix=None, socket_problems=[],
+                   as_imported=None, constraint_report=None, constraints_met=None)
+        fix = {k: v for k, v in (o.get("sustain_fix") or {}).items() if k != "other_version"}
+        out["kept_own"] = {"re_tuned": None, "stats": {}, "unplayable": unplayable} if unplayable else {
+                           "re_tuned": round(o["score"], 1), "stats": o["summary"].get("stats") or {},
+                           "unverified": o["summary"].get("unverified"), "sustain_fix": fix or None}
+    if beside is None:
+        return out
+    out["as_imported"] = None  # (the engine's copy of their build before re-tuning: theirs has its own number here)
+    if mine is beside:
+        # (the engine's format can't hold all of it, so only its code is kept: no build beside it)
+        code, built = pobcode.encode(_inject_notes(own["xml"], own["build"])), None
+    elif "answer" in beside:
+        code, built = o["pob_code"], o["build"].model_dump(by_alias=True, mode="json", exclude_defaults=True)
+    else:
+        code, built = other.get("pob_code"), other.get("build")
+    before, after = (strongest["score"], lasting["score"])
+    cost = round((before - after) / before * 100, 1) if before > 0 else 0.0
+    def called(v: dict[str, Any]) -> str:
+        return "your own build" if v is mine else "another re-tuned version" if "other" in v else "the re-tuned build"
+
+    yours, lasts = called(strongest), called(lasting)
+    out["sustain_fix"] = {
+        "damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost, "changes": [],
+        **({} if paid else {"over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100}),
+        # what the re-tuned build's own two versions were: the bar for the variations (tuning._re_tuned)
+        **({"re_tuned_fix": {k: v for k, v in fix.items() if k != "other_version"} or None} if mine is beside else {}),
+        "summary": (f"{yours[:1].upper()}{yours[1:]} deals " + (
+                        f"as much ({before:,.0f})" if cost == 0 else f"more ({before:,.0f})")
+                    + f", but its mana may not sustain by Path of Building's numbers; {lasts} pays for its mana"
+                    + ("" if cost == 0 else f", for {cost:g}% less Boss DPS ({after:,.0f})")
+                    + ("" if paid else f", more than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first")),
+        "other_version": {
+            "what": ("your own build, as it came" if mine is beside else called(beside)) + (
+                ", which pays for its mana" if beside["lasts"] else
+                ": its mana may not sustain by Path of Building's numbers"),
+            "sustains": beside["lasts"], "score": round(beside["score"], 1),
+            "vs_this": f"{beside['score'] / pick['score'] - 1:+.1%}" if pick["score"] > 0 else None,
+            "pob_code": code, "build": built}}
+    return out
+
+
+MANA_LOSS_LIMIT = tuning.MANA_LOSS_LIMIT
 
 # When paying for its mana costs a build more than this share of its damage (percent), both versions are shown.
 SHOW_BOTH_ABOVE = 10.0
@@ -1549,7 +1706,7 @@ def _other_version(variant: dict[str, Any], score: float, shown: float, sustains
         "sustains": sustains, "score": round(score, 1),
         "vs_this": f"{score / shown - 1:+.1%}" if shown > 0 else None}
     if unverified:  # for another reason than its mana
-        out["unverified"] = f"Unverified: {unverified}. Its real damage could be much lower."
+        out["unverified"] = _unverified_text(unverified)
     try:
         built = CandidateBuild.model_validate(variant["build"])
         out["pob_code"] = pobcode.encode(_inject_notes(variant["xml"], built))
@@ -1675,6 +1832,21 @@ def _as_imported_text(before: float, after: float, fix: dict[str, Any] | None = 
             f"{after:,.0f} for this one, which pays for its mana {tail}")
 
 
+def _kept_own_text(a: Any) -> str:
+    """Said with an improve run's original that is the user's own build: the re-tuned one didn't beat it."""
+    re_tuned = _finite((a.kept_own or {}).get("re_tuned")) or 0
+    doubt = (a.kept_own or {}).get("unverified")
+    why = ("" if re_tuned <= a.score or not doubt else
+           ", but that number is unverified" if tuning.other_reason(doubt) else ", but its mana may not last")
+    unplayable = (a.kept_own or {}).get("unplayable")
+    result = f"wasn't playable ({unplayable})" if unplayable else f"scored {re_tuned:,.0f}{why}"
+    return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
+            f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
+            "it can't be improved: single changes to it, such as other supports, weren't tried, and versions made here "
+            "leave out its tree jewels, item quality and other things the engine's build format can't hold, and can't "
+            "roll desecrated, fractured or crafted mods. The build listed beside its code leaves those out too.")
+
+
 def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
     build: CandidateBuild = o["build"]
     broken = _broken_reason(o["summary"], build, o["score"])
@@ -1702,6 +1874,7 @@ def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
         choice_passives=list(o["summary"].get("choice_passives") or []),
         choices=list(o["summary"].get("choices") or []),
         as_imported=o.get("as_imported"),
+        kept_own=None if broken else o.get("kept_own"),
     )
 
 
@@ -1740,7 +1913,7 @@ def _round_locks(previous: dict[str, Any] | None, proposed: CandidateBuild) -> d
 async def _broken_attempt(
     build: CandidateBuild, label: str, ctx: Context | None, proposal: str = "",
     locked_mods: dict[str, list[str]] | None = None, goal_key: str | None = None, fair_test: bool = True,
-    own_runes: bool = True,
+    own_runes: bool = True, own_code: str | None = None,
 ) -> Attempt:
     """Check, optimize and score. A build that can't be used becomes a broken attempt with the reason
     (the run refuses it for free, up to the try limit). Path of Building stopping (crash, timeout) is
@@ -1761,7 +1934,8 @@ async def _broken_attempt(
     unfilled: list[str] = []
     for last in (False, True):  # at most two optimizer runs in all
         try:
-            o = await _optimized(build, ctx, label, locked_mods=locked_mods, own_runes=own_runes)
+            o = await _optimized(build, ctx, label, locked_mods=locked_mods, own_runes=own_runes,
+                                 **({"own_code": own_code} if own_code else {}))
             if not o.get("socket_problems"):
                 return _attempt(o, proposal)
             unfilled = o["socket_problems"]
@@ -1843,23 +2017,25 @@ def _answer(run: Run, avail: metagame.Availability) -> tuple[Any, Any, str | Non
         return (*best, None)  # the user's own build leads: they have its items, so a cheaper, weaker one never wins
     # improve: nothing that scores at or below the user's own build replaces it, however cheap
     base = run.baseline() if improve else None
-    floor = tuning.rank_score(base.best) if base and base.best else None
-    if floor is not None and tuning.counted(base.best) is None and tuning.counted(top_a) is not None:
-        floor = None  # an unverified number is no floor for fully counted ones
-    top_score = tuning.rank_score(top_a)
+    top_order = run.order(top_a)
+    base_order = run.order(base.best) if base and base.best else None
+    # (an unverified number is no floor for fully counted ones)
+    floor = base_order[2] if base_order and base_order[:2] == top_order[:2] else None
+    top_score = top_order[2]
     for c in run.concepts:
-        a = c.best
+        a = run.best_of(c)
         if c is top_c or c.alternative or c.status == tuning.DROPPED or a is None or (improve and c.baseline):
             continue
-        if floor is not None and tuning.rank_score(a) <= floor:
+        order = run.order(a)
+        if floor is not None and order[2] <= floor:
             continue
-        # never trade a fully counted answer for an unverified one
-        if tuning.counted(a) is None and tuning.counted(top_a) is not None:
+        # never trade a fully counted answer for an unverified one, or for one that can't replace the user's own
+        if order[:2] != top_order[:2]:
             continue
-        if tuning.rank_score(a) < top_score * (1 - metagame.TIE_WITHIN):
+        if order[2] < top_score * (1 - metagame.TIE_WITHIN):
             continue
-        tb = metagame.cost_tiebreak({"score": tuning.rank_score(pick[1]), "uniques": _uniques_in(pick[1].build)},
-                                    {"score": tuning.rank_score(a), "uniques": _uniques_in(a.build)}, avail.snapshot)
+        tb = metagame.cost_tiebreak({"score": run.order(pick[1])[2], "uniques": _uniques_in(pick[1].build)},
+                                    {"score": order[2], "uniques": _uniques_in(a.build)}, avail.snapshot)
         if tb and tb["cheaper"] == "b":
             pick = (c, a)
             note = (f"chosen over {top_c.name} ({top_score:,.0f}): within {metagame.TIE_WITHIN:.0%} of its damage "
@@ -2120,6 +2296,9 @@ async def start_tuning_run(
                                      .model_dump(by_alias=True, mode="json"))
     elif own is not None:
         run.starter_build = _compact(own.build)
+        if own.source == "code":  # (a code by its id too: the Start wizard and a kept original give one)
+            run.original_code = (pob_code or "").strip() or (
+                await anyio.to_thread.run_sync(_builds().get, build_id) if build_id else None)
     store = _runs()
     await _runs_call(store.cleanup)
     await _runs_call(store.save, run)
@@ -2161,8 +2340,9 @@ async def start_tuning_run(
                           "keep_skill": keep_skill}
         change = ("keep its main skill and change what helps it: supports, passives, gear, ascendancy nodes"
                   if keep_skill else "change whatever helps, the main skill too")
-        out["next"] = ("Add starter.build unchanged with add_concept(original=true): the user's build, re-tuned "
-                       "like-for-like, is the yardstick and is not tuned. Then add 3-4 variations of it that "
+        out["next"] = ("Add starter.build unchanged with add_concept(original=true): the user's build is the "
+                       "yardstick and is not tuned (re-tuned like-for-like, or, from a pasted code, as they gave it "
+                       "when that is the better one). Then add 3-4 variations of it that "
                        f"{change}, and tune them. The report shows the user's build beside the best one; if no "
                        "variation beats it, their build stays the answer.")
     return out
@@ -2285,7 +2465,8 @@ async def add_concept(
         _check_realistic(build, run.goal)
         _check_off_meta(run, build)
         # the original is the starter as its player built it: what it tests is theirs to decide
-        attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original)
+        attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original,
+                                        own_code=run.original_code if own else None)
         if attempt.broken:
             tries_left = run.refuse_new(name, attempt.broken)
             if tries_left:
@@ -2301,16 +2482,32 @@ async def add_concept(
     verdict["warnings"] = attempt.warnings[:15]
     verdict["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
-        verdict["unverified"] = _unverified_hint(attempt.unverified, tuning.counted(attempt))
+        verdict["unverified"] = _run_hint(run, attempt)
     if attempt.build and not attempt.broken:
         verdict["build"] = _compact(attempt.build)
     return verdict
 
 
-def _unverified_hint(why: str, paid: float | None = None) -> str:
-    """paid: the Boss DPS of its version that pays for its mana, which it's ranked by, when there is one."""
-    head = f"{why}. " + (f"It's compared by its version that pays for its mana ({paid:,.0f} Boss DPS). " if paid else
-                         "Its number isn't comparable, so it can't be the answer while a fully counted build exists. ")
+def _run_hint(run: Run, a: Any) -> str:
+    """_unverified_hint, with how this run ranks the build."""
+    base = run.baseline()
+    own = base.best if base is not None and base.status != tuning.DROPPED else None
+    paid = tuning.counted(a)
+    if own is None or not own.kept_own or tuning.counted(own) is not None or all(run.order(a)[:2]) or (
+            tuning.other_reason(a.unverified)):
+        return _unverified_hint(a.unverified, paid)
+    limit = f"its mana lasts and it deals at most {MANA_LOSS_LIMIT:.0%} less"
+    return _unverified_hint(a.unverified, how=(
+        f"It's the user's own build, as they gave it: another replaces it only if it's stronger, or if {limit}. "
+        if own is a else f"It replaces the user's own build only if it's stronger, or if {limit}. "))
+
+
+def _unverified_hint(why: str, paid: float | None = None, how: str | None = None) -> str:
+    """paid: the Boss DPS of its version that pays for its mana, which it's ranked by, when there is one. how: what
+    to say about its ranking instead."""
+    head = f"{why}. " + (how or (
+        f"It's compared by its version that pays for its mana ({paid:,.0f} Boss DPS). " if paid else
+        "Its number isn't comparable, so it can't be the answer while a fully counted build exists. "))
     parts = [p for p in why.split("; also, ") if p.strip()]
     sustain = any(tuning.is_sustain(p) for p in parts)
     other = any(not tuning.is_sustain(p) for p in parts)
@@ -2499,6 +2696,7 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
             if own:
                 what = " ".join(x for x in (own.get("skill"), own.get("ascendancy")) if x)
                 label = (f"the {what} build you chose to tune (re-tuned like-for-like)" if own.get("source") == "run"
+                         else f"your {what} build (as you gave it)" if first.kept_own
                          else f"your {what} build (re-tuned like-for-like)")
             else:
                 label = f"{start['skill']} {start['ascendancy']} (popular build, re-tuned like-for-like)"
@@ -2594,7 +2792,8 @@ async def tune_concept(
         _check_realistic(build, run.goal)
         _check_off_meta(run, build)
         build = _with_starter_sets(run, build)
-        previous = concept.best.build if concept.best else None
+        so_far = run.best_of(concept)
+        previous = so_far.build if so_far else None
         build, filled = _with_best_gear(previous, build)
         lost = None if no_weapon else _lost_weapon(previous, build)
         if lost:  # a weapon left out by mistake scores as a weak build, not as the idea: refused before scoring
@@ -2626,8 +2825,8 @@ async def tune_concept(
     out["warnings"] = attempt.warnings[:15]
     out["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
-        out["unverified"] = _unverified_hint(attempt.unverified, tuning.counted(attempt))
-    best = run.concept(concept_id).best
+        out["unverified"] = _run_hint(run, attempt)
+    best = run.best_of(run.concept(concept_id))
     if best and best.build and run.concept(concept_id).status == tuning.KEPT:
         out["best_build"] = _compact(best.build)  # continue from this, not necessarily from this round
     return out
@@ -2730,9 +2929,9 @@ async def tuning_report(
     if concept_id:
         choice_note = None
         c = run.concept(concept_id) if any(x.id == concept_id for x in run.concepts) else None
-        if c is None or c.best is None:
+        if c is None or run.best_of(c) is None:
             raise ToolError(f"concept {concept_id!r} has no working build in this run")
-        best = (c, c.best)
+        best = (c, run.best_of(c))
     out: dict[str, Any] = {
         "run_id": run.id, "phase": run.phase, "goal": get_goal(run.goal).info(), "request": run.request,
         **({"score_note": _OLD_RUN} if run.score_version < SCORE_VERSION else {}),
@@ -2760,7 +2959,7 @@ async def tuning_report(
         }
         untuned = _untuned_note(run, c, a)
         picked = _picked_because(run, answer) if answer and a is answer[1] else None  # the run's answer, however asked
-        _share(result, a.pob_code, ctx, card=True, build=a.build)
+        _share(result, a.pob_code, ctx, card=True, build=None if a.kept_own else a.build)
         if c.baseline:
             result["baseline"] = True  # the run's starting build: shown, but not offered to tune again
         if untuned:
@@ -2785,18 +2984,20 @@ async def tuning_report(
             other = _show_other_version(a.sustain_fix)
             if other:
                 result["other_version"] = other
-        if a.build and a.build.get("runes"):
+        if a.build and a.build.get("runes") and not a.kept_own:
             result["runes_note"] = RUNES_NOTE
+        if a.kept_own:
+            result["kept_own"] = _kept_own_text(a)
         if a.as_imported is not None:
             result["as_imported"] = _as_imported_text(a.as_imported, a.score, a.sustain_fix)
         if a.unverified:
-            result["unverified"] = f"Unverified: {a.unverified}. Its real damage could be much lower." + (
-                "" if concept_id else _why_unverified_won(a))
+            result["unverified"] = _unverified_text(a.unverified) + (
+                "" if concept_id else _why_unverified_won(a, run))
         if choice_note:
             result["chosen_for_cost"] = choice_note
         _annotate_result(result, run, c, a, avail)
         out["result"] = result
-        standing = _standing(c, a, answer) if concept_id else None
+        standing = _standing(run, c, a, answer) if concept_id else None
         if standing:
             result["standing"] = standing
         # the local viewer shows what the card says about this build (stored after the notes above are made)
@@ -2805,14 +3006,14 @@ async def tuning_report(
             standing=standing,
             verify=result.get("verify"), chosen_for_cost=result.get("chosen_for_cost"),
             unverified=a.unverified and picked and (
-                f"Unverified: {a.unverified}. Its real damage could be much lower." + _why_unverified_won(a))))
+                _unverified_text(a.unverified) + _why_unverified_won(a, run))))
         out["runners_up"] = sorted(
-            ({"concept_id": x.id, "concept": x.name, "status": x.status, "score": x.best.score,
-              "vs_best": f"{tuning.ratio(x.best, a) or 0:.0%}{tuning.ratio_note(x.best, a)}",
-              **_paid_score(x.best), "stats": _headline(x.best.stats),
-              **({"unverified": x.best.unverified} if x.best.unverified else {}),
-              **({"cannot_sustain": x.best.cannot_sustain} if x.best.cannot_sustain else {})}
-             for x in run.concepts if x is not c and x.status != tuning.DROPPED and not x.alternative and x.best),
+            ({"concept_id": x.id, "concept": x.name, "status": x.status, "score": b.score,
+              "vs_best": "{:.0%}{}".format((r := run.ratio(b, a))[0] or 0, r[1]),
+              **_paid_score(b), "stats": _headline(b.stats),
+              **({"unverified": b.unverified} if b.unverified else {}),
+              **({"cannot_sustain": b.cannot_sustain} if b.cannot_sustain else {})}
+             for x in run.concepts if x is not c and x.status != tuning.DROPPED and not x.alternative and (b := run.best_of(x))),
             key=lambda r: -r["score"],
         )
     rivals = run.unverified_rivals(answer[:2]) if answer and not concept_id else []
@@ -2851,22 +3052,23 @@ async def tuning_report(
         c = run.concept(row["concept_id"])
         # the card's rows say what each concept is: its boss skill first ("Worldcutter: Slicing Winds crit")
         row["name"] = _lead_with_skill(str(row.get("name") or ""), str(c.skills.get("boss") or ""))
-        tags = _tags(c.best) if c.best and not c.best.broken else []
+        own = run.best_of(c)
+        tags = _tags(own) if own else []
         if tags:
             row["tags"] = tags
         if real is not None and row["concept_id"] == real.id:
             row["picked_because"] = _picked_because(run, answer)
         if _openable(c):
             # its own build by id, with what the card and viewer say about it (the shown build has its notes)
-            own = c.best
             bid = _stored_id(own.pob_code)
             if bid:
                 row["build_id"] = bid
-                _keep_build(bid, own.build)
+                if not own.kept_own:  # (its code has more than the engine's format holds)
+                    _keep_build(bid, own.build)
                 # (the shown build and the run's answer have their own, fuller notes: never overwrite them)
                 if not (best and c is best[0]) and not (answer and c is answer[0]):
                     _keep_notes(bid, _attempt_notes(own, untuned_note=_untuned_note(run, c, own) or None,
-                                                    standing=_standing(c, own, answer)))
+                                                    standing=_standing(run, c, own, answer)))
     if run.survivable:
         out["survivable"] = {k: v for k, v in run.survivable.items() if k not in ("build", "pob_code")}
     return out
@@ -2883,13 +3085,13 @@ def _openable(c: Any) -> bool:
             and c.status != tuning.DROPPED)
 
 
-def _standing(c: Any, a: Any, answer: Any) -> str | None:
+def _standing(run: Run, c: Any, a: Any, answer: Any) -> str | None:
     """Where a concept's build stands beside the run's answer, in a line ("Runner-up: 90% of the answer's
     Boss DPS"); None for the answer itself."""
     if not answer or c is answer[0]:
         return None
-    part = tuning.ratio(a, answer[1])
-    share = f": {part:.0%} of the answer's Boss DPS{tuning.ratio_note(a, answer[1])}" if part is not None else ""
+    part, compared = run.ratio(a, answer[1])
+    share = f": {part:.0%} of the answer's Boss DPS{compared}" if part is not None else ""
     if c.baseline:
         return f"The original (the yardstick){share}"
     if c.alternative:
@@ -2935,6 +3137,7 @@ def _tags(a: Any) -> list[dict[str, str]]:
     if isinstance(conv, dict) and conv.get("per_use") is not None and conv.get("uses_per_second"):
         own = conv.get("own_attack_time")
         why = {"attack time": "from its attack time", "cast time": "from its cast time",
+               "full channel": "a full Channel and its release",
                "own attack time": (f"from its own {own:g} s attack time" if isinstance(own, (int, float)) else
                                    "from its own attack time") + ", sped up by attack speed"}
         source = why.get(str(conv.get("rate_from")), "from its use rate")
@@ -2944,6 +3147,10 @@ def _tags(a: Any) -> list[dict[str, str]]:
             f"Path of Building shows this skill per use. Boss DPS here is per second: {conv['per_use']:,.0f} "
             f"damage per use x {conv['uses_per_second']:.2f} uses a second ({source}){hits}, plus damage over "
             "time.")})
+    channel = (getattr(a, "damage_split", None) or {}).get("full_channel")
+    if isinstance(channel, dict) and channel.get("text"):
+        text = str(channel["text"])
+        tags.append({"label": "Full channels", "kind": "info", "text": f"{text[:1].upper()}{text[1:]}."})
     return tags
 
 
@@ -2977,7 +3184,7 @@ def _viewer_notes(*, unverified: str | None, main: dict[str, Any] | None, resour
     notes = {"tags": _tags(a), "damage_split": damage_split, **extra,
              "assumptions": _assumptions(enabled or [], main, resource_note, warnings)}
     if unverified and not notes.get("unverified"):
-        notes["unverified"] = f"Unverified: {unverified}. Its real damage could be much lower."
+        notes["unverified"] = _unverified_text(unverified)
     if problems:
         notes = {"problems": problems, "assumptions": notes["assumptions"]}
     return {k: v for k, v in notes.items() if v not in (None, "", [], {})}
@@ -3022,17 +3229,38 @@ def _paid_score(a: Any) -> dict[str, Any]:
     return {"score_with_mana_paid": paid} if paid else {}
 
 
-def _why_unverified_won(a: Any) -> str:
-    paid = tuning.counted(a)
+_NONE_COUNTED = "none was fully counted"
+
+
+def _none_counted(run: Run) -> str:
+    """Why no fully counted build is the answer: there was none, or the user's own build ruled them out."""
+    ruled_out = any(not a.broken and a.score > 0 and tuning.counted(a) is not None and not all(run.order(a)[:2])
+                    # (or the user's own build is kept beside its re-tuned version whose mana lasts)
+                    or bool(a.kept_own and a.unverified and a.sustain_fix)
+                    for c in run.concepts if not c.alternative and c.status != tuning.DROPPED for a in c.attempts)
+    return (f"every version whose mana lasts deals over {MANA_LOSS_LIMIT:.0%} less than your own build"
+            if ruled_out else _NONE_COUNTED)
+
+
+def _why_unverified_won(a: Any, run: Run) -> str:
+    if getattr(a, "kept_own", None):
+        if _none_counted(run) == _NONE_COUNTED:
+            return " It is your own build, as you gave it: no version here beat it, and none has mana that lasts."
+        return (" It is your own build, as you gave it: any version here whose mana lasts deals over "
+                f"{MANA_LOSS_LIMIT:.0%} less.")
+    paid = tuning.counted(a) if run.order(a)[1] else None
     return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
-            " No fully counted build was found, so this is the best of the unverified ones.")
+            " No fully counted build was found, so this is the best of the unverified ones."
+            if (why := _none_counted(run)) == _NONE_COUNTED else f" It is the best of the unverified builds: {why}.")
 
 
 def _picked_because(run: Run, answer: Any) -> str:
     """Why the run's answer was picked, in a few words (shown on its row)."""
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
-            "best of the unverified builds (none was fully counted)"
-            if answer[1].unverified and tuning.counted(answer[1]) is None else
+            "your own build, as you gave it: no version here beat it by the rule for mana that may not last"
+            if getattr(answer[1], "kept_own", None) and answer[1].unverified else
+            f"best of the unverified builds ({_none_counted(run)})"
+            if answer[1].unverified and not run.order(answer[1])[1] else
             "highest Boss DPS with its mana paid for" if answer[1].unverified else
             "best fully counted build" if run.unverified_rivals(answer[:2]) else
             "highest Boss DPS")
@@ -3185,13 +3413,25 @@ async def make_survivable(
         best = answer[:2] if answer else None
         if concept_id:
             pick = next((x for x in run.concepts if x.id == concept_id), None)
-            if pick is None or pick.best is None:
+            if pick is None or run.best_of(pick) is None:
                 raise ToolError(f"concept {concept_id!r} has no working build in this run")
-            best = (pick, pick.best)
+            best = (pick, run.best_of(pick))
         if best is None:
             raise ToolError("this run has no working build yet")
         c, a = best
         base_build = CandidateBuild.model_validate(a.build)
+        own_note = None
+        if a.kept_own and a.kept_own.get("unplayable"):  # no re-tuned copy to compare with
+            own_note = ("the user's own build as they gave it, with tree jewels, item quality and other things the "
+                        "sturdier version leaves out")
+        elif a.kept_own:
+            own_note = ("the re-tuned version of the user's own build, which is what was made sturdier; their own build "
+                        f"as they gave it scores {a.score:,.0f}, with tree jewels, item quality and other things this "
+                        "version leaves out")
+            # the user's own build, kept as they gave it: a sturdier version starts from the engine's copy of it,
+            # so it's compared with that copy re-tuned, not with what the copy can't hold
+            a = replace(a, score=a.kept_own.get("re_tuned") or 0.0, stats=a.kept_own.get("stats") or {},
+                        unverified=a.kept_own.get("unverified"), sustain_fix=a.kept_own.get("sustain_fix"), kept_own=None)
         stats = a.stats
         es_build = (stats.get("energy_shield") or 0) > (stats.get("life") or 0)
         if min_life is None and min_energy_shield is None:
@@ -3226,8 +3466,9 @@ async def make_survivable(
             "score": o["score"], "stats": _headline(new), "trade": trade, "pob_code": o["pob_code"],
             "build": o["build"].model_dump(by_alias=True, mode="json", exclude_defaults=True),
             "chaos_res": new.get("chaos_res"),
-            **({"unverified": f"Unverified: {o['summary']['unverified']}. Its real damage could be much lower."}
+            **({"unverified": _unverified_text(o['summary']['unverified'])}
                if o["summary"].get("unverified") else {}),
+            **({"compared_with": own_note} if own_note else {}),
             **({"sustain_fix": o["sustain_fix"]["summary"]} if (o.get("sustain_fix") or {}).get("summary") else {}),
         }
         run.survivable = survivable

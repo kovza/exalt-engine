@@ -48,6 +48,19 @@ M.RATES = {
 	WhirlingAssaultPlayer = "attack time",
 	GeyserPlayer = "cast time",
 	WorldcutterPlayer = "own attack time",
+	FlameblastPlayer = "full channel",
+}
+
+-- Channelled skills that release one hit, scored as full channels back to back, by granted effect id. Every
+-- build with one is set to `stages` (PoB's own stage count; see M.useFullChannels), so PoB works out the hit,
+-- the channel time and the ailments at a full channel.
+-- release: seconds each use takes after the channel, which PoB's hit time leaves out. Flameblast's is 0.6 s,
+-- the game data's channel_skill_end_animation_duration_override_ms; that it's added to every use, and that cast
+-- speed doesn't shorten it, is our assumption. It goes into PoB's hit time itself (see M.install), as the chance
+-- to ignite and how much of the time the enemy burns depend on how often it hits. When it can't be put there the
+-- skill is unverified: PoB's own timing gives a higher number.
+M.FULL_CHANNEL = {
+	FlameblastPlayer = { stages = 10, release = 0.6 },
 }
 
 -- Skills with stages that Path of Building scores at one stage, by granted effect id, checked by hand
@@ -72,7 +85,6 @@ M.NO_RATE = {
 	BladeVortexPlayer = CHANNEL,
 	BearRampagePlayer = CHANNEL,
 	CandlemakersIncineratePlayer = CHANNEL,
-	FlameblastPlayer = CHANNEL,
 	GatheringStormPlayer = CHANNEL,
 	IncineratePlayer = CHANNEL,
 	KineticOverloadPlayer = CHANNEL,
@@ -119,16 +131,47 @@ local function finite(x)
 	return type(x) == "number" and x == x and x ~= math.huge and x ~= -math.huge
 end
 
+-- Why a full-channel skill's timing can't be used, or nil. Its hit time must be PoB's channel time at full
+-- stages with the release added, and nothing else.
+local function channelProblem(full, output, activeSkill, flags)
+	local skillData = activeSkill.skillData
+	if flags.totem or flags.trap or flags.mine or skillData.triggered then
+		return "its timing is only known when you Channel it yourself"
+	end
+	local stages, time, hitTime = skillData.channelTimeMultiplier, output.Time, output.HitTime
+	if not (finite(stages) and stages > 0 and finite(time) and time > 0 and finite(hitTime) and finite(output.HitSpeed)) then
+		return "Path of Building gives it no Channel time"
+	end
+	if stages ~= full.stages and not M.comparing then
+		return "it isn't at a full Channel"
+	end
+	local expected = math.max(time * stages, skillData.minChannelTime or 0) + full.release
+	if math.abs(hitTime - expected) > 1e-6 or math.abs(output.HitSpeed * hitTime - 1) > 1e-6 then
+		return "its release couldn't be counted in Path of Building's timing"
+	end
+	return nil
+end
+
 -- What the main skill's number is, worked out from its PoB output; nil for a skill PoB shows per second.
 -- ownTime: the skill's own attack time in seconds when the hook had PoB use it (see M.install).
 function M.convert(output, activeSkill, actor, ownTime)
 	local skillData = activeSkill and activeSkill.skillData
-	if not (skillData and skillData.showAverage) then
+	if not skillData then
 		return nil
 	end
 	local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 	local id = effect and effect.id
 	local name = effect and effect.name
+	if not skillData.showAverage then
+		if id and M.FULL_CHANNEL[id] then
+			-- with a cooldown (from a support such as Hourglass) PoB shows it per second, but takes the cooldown
+			-- as the time each stage needs: neither that number nor a full channel's can be used
+			return { id = id, name = name, mistimed = true, atStages = M.FULL_CHANNEL[id].stages, reason = (finite(output.Cooldown) and output.Cooldown > 0)
+				and "it has a cooldown, which Path of Building counts once for every stage"
+				or "Path of Building doesn't time its Channel" }
+		end
+		return nil
+	end
 	local perUse = output.CombinedDPS
 	local speed = output.HitSpeed or output.Speed
 	local info = {
@@ -146,7 +189,9 @@ function M.convert(output, activeSkill, actor, ownTime)
 		impalePerUse = finite(output.ImpaleDPS) and output.ImpaleDPS or nil,
 		dot = finite(output.TotalDotDPS) and output.TotalDotDPS or nil,
 	}
-	local flags = activeSkill.skillFlags or {}
+	-- (PoB 0.27 keeps a skill's flags with its stat set)
+	local statSet = activeSkill.activeEffect and activeSkill.activeEffect.statSet
+	local flags = statSet and statSet.skillFlags or activeSkill.skillFlags or {}
 	info.trap = flags.trap or nil
 	info.mine = flags.mine or nil
 	info.totem = flags.totem or nil
@@ -173,6 +218,16 @@ function M.convert(output, activeSkill, actor, ownTime)
 			return info
 		end
 		info.ownAttackTime = ownTime
+	end
+	if source == "full channel" then
+		local full = M.FULL_CHANNEL[id]
+		info.reason = channelProblem(full, output, activeSkill, flags)
+		if info.reason then
+			info.atStages = full.stages -- (M.useFullChannels set them: the number shown is still at full stages)
+			return info
+		end
+		info.fullChannel = { stages = skillData.channelTimeMultiplier, release = full.release,
+			channelTime = output.HitTime - full.release, minimum = skillData.minChannelTime }
 	end
 	if info.averageDamage and info.averageDamage > 0 then
 		-- hits per use PoB counts beyond one (DpsMultiplier, quantity): per use x rate x this = hit damage
@@ -205,6 +260,40 @@ function M.convert(output, activeSkill, actor, ownTime)
 	return info
 end
 
+-- Set every full-channel skill in the build to its full stages, PoB's own setting on the gem. Returns whether
+-- anything changed (the build then has to be calculated again). The build's own setting is kept for
+-- M.ownStages.
+local ownStages = setmetatable({}, { __mode = "k" })
+function M.useFullChannels(build)
+	local changed = false
+	for _, group in ipairs(build.skillsTab and build.skillsTab.socketGroupList or {}) do
+		for _, gem in ipairs(group.gemList or {}) do
+			local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+			local full = effect and M.FULL_CHANNEL[effect.id]
+			if full and (gem.skillStageCount ~= full.stages or gem.skillStageCountCalcs ~= full.stages) then
+				ownStages[gem] = ownStages[gem] or gem.skillStageCount or 1
+				gem.skillStageCount, gem.skillStageCountCalcs = full.stages, full.stages
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
+-- The stages a gem had before M.useFullChannels (1 when it had none set).
+function M.ownStages(gem)
+	return ownStages[gem] or gem.skillStageCount or 1
+end
+
+-- PoB works out a channel's hit time as time per stage x stages, at least the minimum channel time. This stands
+-- in for its "stages", so that product also has the release in it.
+local function stagesWithRelease(stages, minimum, release)
+	return setmetatable({}, { __mul = function(a, b)
+		local time = type(a) == "number" and a or b
+		return math.max(time * stages, minimum or 0) + release
+	end })
+end
+
 -- Hook PoB's offence calculation once: the main skill's CombinedDPS becomes per second where it can be.
 function M.install(calcs)
 	if calcs.exaltPerSecond then
@@ -215,6 +304,7 @@ function M.install(calcs)
 	calcs.offence = function(env, actor, activeSkill, ...)
 		local main = actor and env and actor == env.player and activeSkill and activeSkill == actor.mainSkill
 		local ownTime, weapon, weaponRate, stages = nil, nil, nil, nil
+		local channel, preDamage, breakdown
 		if main then
 			local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 			stages = effect and M.STAGES[effect.id] or nil
@@ -226,10 +316,30 @@ function M.install(calcs)
 				ownTime, weaponRate = attackTime / 1000, weapon.AttackRate
 				weapon.AttackRate = 1000 / attackTime
 			end
+			local full = effect and M.FULL_CHANNEL[effect.id]
+			if full and type(effect.preDamageFunc) == "function" then
+				-- PoB's written breakdown needs the stages as a plain number, and nothing here reads it
+				breakdown, actor.breakdown = actor.breakdown, nil
+				channel, preDamage = effect, effect.preDamageFunc
+				effect.preDamageFunc = function(skill, ...)
+					preDamage(skill, ...)
+					local skillData = skill.skillData
+					if skill == activeSkill and finite(skillData.hitTimeMultiplier) then
+						skillData.hitTimeMultiplier = stagesWithRelease(skillData.hitTimeMultiplier,
+							skillData.minChannelTime, full.release)
+					end
+				end
+			end
 		end
 		local ok, r = pcall(offence, env, actor, activeSkill, ...)
 		if weaponRate then
 			weapon.AttackRate = weaponRate
+		end
+		if channel then
+			channel.preDamageFunc, actor.breakdown = preDamage, breakdown
+			if type(activeSkill.skillData.hitTimeMultiplier) == "table" then
+				activeSkill.skillData.hitTimeMultiplier = activeSkill.skillData.channelTimeMultiplier
+			end
 		end
 		if not ok then
 			error(r, 0)

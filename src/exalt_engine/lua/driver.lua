@@ -1310,7 +1310,7 @@ local function collectManaSustain(out)
 	local flask = s.flask
 	return { costPerSecond = s.costPerSecond, regen = s.regen, leech = s.leech, income = s.income,
 		deficit = s.deficit, manaDeficit = s.manaDeficit, costPerUse = s.costPerUse, pool = s.pool, life = s.life,
-		energyShield = s.energyShield, battery = s.battery,
+		energyShield = s.energyShield, battery = s.battery, castSpeedCost = s.castSpeedCost, channelShare = s.channelShare,
 		flask = flask and { name = flask.name, default = flask.default, perUse = flask.perUse,
 			chargesPerUse = flask.chargesPerUse, chargesPerSecond = flask.chargesPerSecond,
 			perSecond = flask.perSecond, full = flask.full, blocked = flask.blocked, stripped = flask.stripped,
@@ -1425,6 +1425,7 @@ local function damageSplit(out)
 		perUse = converted and {
 			damage = converted.perUse, rate = converted.rate, source = converted.source,
 			ownAttackTime = converted.ownAttackTime, multiplier = converted.multiplier,
+			fullChannel = converted.fullChannel,
 		} or nil,
 		stages = type(out.ExaltPerUse) == "table" and out.ExaltPerUse.stages or nil,
 		skillDot = v("TotalDot"),
@@ -1608,6 +1609,7 @@ local function assemble(b)
 	applyAttributePreference(spec, b.attribute_preference, b.attribute_split)
 	spec:AddUndoState()
 	applyConfig(b.config, warnings)
+	perSecond.useFullChannels(build)
 	build.buildFlag = true
 	frame()
 	local result = collectStats()
@@ -1645,9 +1647,62 @@ local ctx = {
 	limitedSupportReason = limitedSupportReason,
 }
 
+-- A full-channel skill's number (per_second.lua) assumes full channels back to back, so two others go beside
+-- it: the same build releasing at one stage every time (scored by the same rule), and at the most stages its
+-- shortest possible Channel reaches when that's more than one; and what Path of Building
+-- itself shows, the damage of one use at the stages the build came with. Calculates the build again for each
+-- and then puts it back, so only a build being scored gets them, not the optimizer's trials.
+local function addChannelNumbers(info)
+	if not (type(info) == "table" and info.converted and info.fullChannel) then
+		return
+	end
+	local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local gem
+	for _, g in ipairs(group and group.gemList or {}) do
+		local effect = g.gemData and g.gemData.grantedEffect or g.grantedEffect
+		if effect and effect.id == info.id then
+			gem = g
+			break
+		end
+	end
+	if not gem then
+		return
+	end
+	local full, fullCalcs = gem.skillStageCount, gem.skillStageCountCalcs
+	local function at(stages)
+		gem.skillStageCount = stages
+		build.buildFlag = true
+		frame()
+		local other = (build.calcsTab.mainOutput or {}).ExaltPerUse
+		return type(other) == "table" and other or {}
+	end
+	local own = perSecond.ownStages(gem)
+	perSecond.comparing = true
+	local ok, err = pcall(function()
+		local one = at(1)
+		info.fullChannel.oneStage = one.converted
+		-- (PoB's minimum channel time, whatever the stages)
+		local shortest = info.fullChannel.minimum and info.time
+			and math.min(info.fullChannel.stages, math.floor(info.fullChannel.minimum / info.time + 1e-9)) or 1
+		if shortest > 1 and shortest < info.fullChannel.stages then
+			info.fullChannel.shortestStages, info.fullChannel.shortest = shortest, at(shortest).converted
+		end
+		info.fullChannel.pobStages = own
+		info.fullChannel.pobPerUse = (own == full and info or own == 1 and one or at(own)).perUse
+	end)
+	perSecond.comparing = nil
+	gem.skillStageCount, gem.skillStageCountCalcs = full, fullCalcs
+	build.buildFlag = true
+	frame()
+	if not ok then
+		error(err, 0)
+	end
+end
+
 function ops.score(req)
 	local b = req.build or error("missing 'build'", 0)
 	local result = assemble(b)
+	pcall(addChannelNumbers, result.perUse) -- (without them the number itself still stands)
 	result.xml = build:SaveDB("exalt-engine")
 	result.conditions = optimizer.conditions(b.config, ctx)
 	return result
@@ -1712,6 +1767,9 @@ local function loadXml(xml, name, config, reset, warnings)
 	if type(config) == "table" then
 		applyConfig(config, warnings)
 	end
+	if perSecond.useFullChannels(build) then
+		build.buildFlag = true
+	end
 	frame()
 end
 
@@ -1720,8 +1778,19 @@ function ops.score_xml(req)
 	local warnings = {}
 	loadXml(xml, req.name, req.config, req.reset_config, warnings)
 	local result = collectStats()
+	pcall(addChannelNumbers, result.perUse)
 	result.warnings = warnings
 	result.xml = build:SaveDB("exalt-engine")
+	if req.conditions then
+		-- what the build's own Configuration tab assumes (the goal's own settings aside)
+		local own = {}
+		for key, value in pairs(build.configTab.input) do
+			if type(req.config) ~= "table" or req.config[key] == nil then
+				own[key] = value
+			end
+		end
+		result.conditions = optimizer.conditions(own, ctx)
+	end
 	return result
 end
 

@@ -481,13 +481,13 @@ def test_boss_dps_is_split_into_its_parts():
 
 
 def test_a_per_use_skill_with_no_known_use_rate_stays_per_use():
-    # Flameblast's damage is one release after a Channel PoB doesn't time: no use rate, so Boss DPS stays
-    # damage per use (hit and impale only: PoB leaves damage over time out of it) and the build is unverified.
+    # Volcano's damage comes out of a Channel PoB doesn't time: no use rate, so Boss DPS stays damage per
+    # use (hit and impale only: PoB leaves damage over time out of it) and the build is unverified.
     from exalt_engine import server
 
-    r = score({"name": "x", "class": "Duelist", "level": 90, "main_skill": {"name": "Flameblast"}})
+    r = score({"name": "x", "class": "Duelist", "level": 90, "main_skill": {"name": "Volcano"}})
     info = r["perUse"]
-    assert info["id"] == "FlameblastPlayer" and "Channelled" in info["reason"] and "converted" not in info
+    assert info["id"] == "VolcanoPlayer" and "Channelled" in info["reason"] and "converted" not in info
     raw = r["damageSplit"]
     assert raw["hitIsAverage"] is True and raw["hit"] > 0 and "perUse" not in raw
     assert not {"skillDot", "bleed", "ignite", "poison", "otherDot"} & set(raw)
@@ -495,7 +495,80 @@ def test_a_per_use_skill_with_no_known_use_rate_stays_per_use():
     assert parts == pytest.approx(r["stats"]["CombinedDPS"], rel=1e-3)
     summary = server._summarise(r)
     assert summary["damage_split"]["per_use"] is True and "converted" not in summary["damage_split"]
-    assert "Flameblast's damage per use" in summary["unverified"] and "Channelled" in summary["unverified"]
+    assert "Volcano's damage per use" in summary["unverified"] and "Channelled" in summary["unverified"]
+
+
+FLAMEBLAST = {"name": "x", "class": "Sorceress", "level": 90, "main_skill": {"name": "Flameblast"}}
+
+
+def test_flameblast_is_scored_as_full_channels_with_the_release():
+    from exalt_engine import server
+
+    r = score(FLAMEBLAST)
+    info, raw = r["perUse"], r["damageSplit"]
+    full = info["fullChannel"]
+    assert full["stages"] == 10 and full["release"] == 0.6
+    # 10 stages at its cast time, then the release, all in the hit time that ailments use
+    assert full["channelTime"] == pytest.approx(10 * info["time"]) and info["rate"] == pytest.approx(
+        1 / (full["channelTime"] + 0.6))
+    assert raw["hit"] == pytest.approx(info["perUse"] * info["rate"], rel=1e-3)
+    assert r["stats"]["CombinedDPS"] == pytest.approx(raw["hit"] + (raw["ignite"] or 0), rel=1e-3)
+    # beside it: one stage every time, and Path of Building's own number (a use at the one stage it assumes)
+    assert 0 < full["oneStage"] < info["converted"]
+    assert full["pobStages"] == 1 and full["pobPerUse"] == pytest.approx(info["perUse"] * 1.75 / 8.5, rel=1e-3)
+    summary = server._summarise(r)
+    said = summary["damage_split"]["full_channel"]
+    assert said["one_stage"] == pytest.approx(full["oneStage"], abs=0.1) and "our assumption" in said["text"]
+    assert "use rate" not in (summary.get("unverified") or "")
+    # the code Path of Building gets is at the full channel, and scores the same; its own stage count is said
+    again = engine.score_xml(r["xml"])
+    assert 'skillStageCount="10"' in r["xml"]
+    assert again["stats"]["CombinedDPS"] == pytest.approx(r["stats"]["CombinedDPS"], rel=1e-6)
+    three = engine.score_xml(r["xml"].replace('skillStageCount="10"', 'skillStageCount="3"'))
+    assert three["perUse"]["fullChannel"]["pobStages"] == 3
+    assert three["perUse"]["fullChannel"]["pobPerUse"] == pytest.approx(info["perUse"] * 3.25 / 8.5, rel=1e-3)
+    assert three["stats"]["CombinedDPS"] == pytest.approx(r["stats"]["CombinedDPS"], rel=1e-6)
+
+
+@pytest.mark.parametrize(("support", "says"), [("Spell Totem", "when you Channel it yourself"),
+                                                ("Hourglass", "it has a cooldown")])
+def test_flameblast_that_isnt_channelled_back_to_back_is_unverified(support, says):
+    from exalt_engine import server
+
+    r = score({**FLAMEBLAST, "main_skill": {"name": "Flameblast", "supports": [support]}})
+    assert says in r["perUse"]["reason"] and "converted" not in r["perUse"]
+    summary = server._summarise(r)
+    assert ("very different" in server._unverified_text(summary["unverified"])) == (support == "Hourglass")
+    assert "at 10 stages" in summary["unverified"]  # what the number shown is worked out at
+    assert says in summary["unverified"] and "full_channel" not in (summary.get("damage_split") or {})
+
+
+def test_a_scored_code_can_list_what_its_own_configuration_assumes():
+    r = score(FLAMEBLAST)
+    xml = r["xml"]
+    assert "conditions" not in engine.score_xml(xml)
+    withered = engine.score_xml(xml, {"multiplierWitheredStackCount": 10})["xml"]
+    listed = engine.score_xml(withered, {"enemyIsBoss": "Pinnacle"}, conditions=True)["conditions"]
+    assert {c["key"]: c["value"] for c in listed}["multiplierWitheredStackCount"] == 10
+    assert "enemyIsBoss" not in {c["key"] for c in listed}
+
+
+def test_cast_speed_raises_flameblasts_mana_cost():
+    ring = {"base": "Gold Ring", "slot": "Ring 1", "mods": ["20% increased Cast Speed"]}
+    plain, fast = score(FLAMEBLAST), score({**FLAMEBLAST, "items": [ring]})
+
+    def share(r):
+        channel = r["perUse"]["fullChannel"]["channelTime"]
+        return channel / (channel + 0.6)
+
+    assert fast["perUse"]["fullChannel"]["channelTime"] == pytest.approx(
+        plain["perUse"]["fullChannel"]["channelTime"] / 1.2, rel=1e-3)
+    assert fast["manaSustain"]["costPerSecond"] == pytest.approx(
+        1.2 * plain["manaSustain"]["costPerSecond"] * share(fast) / share(plain), rel=1e-3)
+    # (the release isn't channelling, so it costs nothing)
+    assert fast["manaSustain"]["channelShare"] == pytest.approx(share(fast), rel=1e-6)
+    # another skill's cost isn't touched
+    assert "castSpeedCost" not in score({**SPARK, "items": [ring]})["manaSustain"]
 
 
 SWORD = [{"base": "Corroded Longsword", "slot": "Weapon 1"}]
