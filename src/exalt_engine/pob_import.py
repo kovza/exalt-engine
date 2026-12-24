@@ -818,7 +818,7 @@ class _Importer:
             of = next((c for c in SPLIT_PERSONALITY_CLASSES if len(hits) == 1 and c.lower() == hits[0].lower()), None)
         if of and not any(j["jewel"] == name for j in found):
             found.append({"jewel": name, "of": of, "socket": node})
-            self.warn(f"its {name} jewel ({of}) is kept, only for the passives it lets the build take without a path")
+            self.warn(f"its {name} jewel ({of}) is kept, only for the passives it opens")
             return True
         if name or _NO_PATH_NEEDED.search(text):
             self.warn(f"{PATH_JEWEL_LOST}: {item.name[:60]} lets passives be taken without a path to them, but it "

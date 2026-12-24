@@ -31,7 +31,8 @@
     "runes": null,
     "why": "42000",
     "set1_passives": [],
-    "set2_passives": []
+    "set2_passives": [],
+    "path_jewels": []
   },
   "summary": {
     "class": "Sorceress",

@@ -984,6 +984,11 @@ def test_the_driver_takes_only_path_jewels_a_character_can_have():
     # without its socket the jewel does nothing, and the result says so
     none = engine.score({**payload, "passives": ["Event Horizon"], "path_jewels": [jewel]})
     assert none["pathJewels"][0]["equipped"] is False and "From Nothing" not in none["xml"]
+    # no path is bought to the jewel's passives before its socket is taken, however far the socket is
+    ring = {**payload, "passives": ["Event Horizon", "Chakra of Thought", 34483], "path_jewels": [jewel]}
+    for cls, points in (("Monk", 28), ("Sorceress", 36), ("Druid", 37), ("Mercenary", 22)):
+        got = engine.score({**ring, "class": cls})
+        assert got["passivePointsUsed"] == points == sum(t["cost"] for t in got["pathedTargets"]), cls
     # both jewels at once
     both = engine.score({**payload, "passives": [34483, 11753], "path_jewels": [
         jewel, {"jewel": "Split Personality", "of": "Shadow", "socket": 11753}]})

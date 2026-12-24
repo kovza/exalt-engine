@@ -2039,8 +2039,12 @@ def _answer(run: Run, avail: metagame.Availability) -> tuple[Any, Any, str | Non
             continue
         if order[2] < top_score * (1 - metagame.TIE_WITHIN):
             continue
-        tb = metagame.cost_tiebreak({"score": run.order(pick[1])[2], "uniques": _uniques_in(pick[1].build)},
-                                    {"score": order[2], "uniques": _uniques_in(a.build)}, avail.snapshot)
+        # a tree jewel only one of the two needs is part of its price (one both need changes nothing); in
+        # improve it is the user's own, so it costs nothing
+        mine, its = (set() if improve else set(playability.needed_jewels(x.warnings)) for x in (pick[1], a))
+        tb = metagame.cost_tiebreak(
+            {"score": run.order(pick[1])[2], "uniques": _uniques_in(pick[1].build) + sorted(mine - its)},
+            {"score": order[2], "uniques": _uniques_in(a.build) + sorted(its - mine)}, avail.snapshot)
         if tb and tb["cheaper"] == "b":
             pick = (c, a)
             note = (f"chosen over {top_c.name} ({top_score:,.0f}): within {metagame.TIE_WITHIN:.0%} of its damage "
@@ -2447,6 +2451,7 @@ async def add_concept(
     original: Annotated[bool, Field(description="refine-meta and improve only: this is the starter build (the popular one, or the user's own), unchanged (the yardstick; scored once, not tuned).")] = False,
 ) -> dict:
     """First pass for one concept: optimize it (rares, supports) and score it (about 10-15 s)."""
+    sent = build
     async with _run_lock(run_id):
         store = _runs()
         run = await _runs_call(store.load, run_id)
@@ -2476,7 +2481,7 @@ async def add_concept(
         # the original is the starter as its player built it: what it tests is theirs to decide
         attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original,
                                         own_code=run.original_code if own else None)
-        if _with_lost_jewel(run, attempt).broken:
+        if _with_lost_jewel(run, attempt, sent).broken:
             tries_left = run.refuse_new(name, attempt.broken)
             if tries_left:
                 await _runs_call(store.save, run)
@@ -2584,9 +2589,13 @@ def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
     return build.model_copy(update={"path_jewels": jewels})
 
 
-def _with_lost_jewel(run: Run, attempt: Attempt) -> Attempt:
-    """A tree refused for its points, in a run whose starter had a jewel that can't be kept: say that's why."""
+def _with_lost_jewel(run: Run, attempt: Attempt, sent: CandidateBuild) -> Attempt:
+    """A tree refused for its points because a jewel its passives need isn't in it: one the importer can't keep,
+    or one the build was sent with in a run that didn't start from it. Say that's why."""
     lost = run.request.get("path_jewel_lost")
+    if sent.path_jewels and not (attempt.build or {}).get("path_jewels"):
+        lost = (f"it was sent with a {sent.path_jewels[0].jewel} jewel, which is left out here: a run keeps one only "
+                "when it starts from the build that has it (improving that build)")
     if lost and attempt.broken and "the passive tree uses" in attempt.broken:
         attempt.broken = f"{attempt.broken}; {lost}"
     return attempt
@@ -2813,6 +2822,7 @@ async def tune_concept(
     after a round without a real gain ("keep going: ... one more try"): change direction, not a small tweak. A build that can't be used is refused
     with the exact error, without using the round: fix it and send it again (the third refusal in a row stops it).
     """
+    sent = build
     async with _run_lock(run_id):
         store = _runs()
         run = await _runs_call(store.load, run_id)
@@ -2841,7 +2851,7 @@ async def tune_concept(
         attempt = await _broken_attempt(build, f"round {concept.rounds_used + 1}: {concept.name}", ctx,
                                         what_changed.strip(), locked_mods=_round_locks(previous, build),
                                         goal_key=run.goal, own_runes=False)  # a round's build is the engine's
-        if _with_lost_jewel(run, attempt).broken:
+        if _with_lost_jewel(run, attempt, sent).broken:
             refused = run.refuse_round(concept_id, attempt.broken)
             await _runs_call(store.save, run)
             if refused["tries_left"]:

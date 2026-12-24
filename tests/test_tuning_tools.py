@@ -2388,6 +2388,57 @@ def test_a_refusal_says_when_a_jewel_that_cannot_be_kept_is_why(monkeypatch):
     text = call("add_concept", {**args, "build": own, "original": True}, error=True)
     assert reason in text and "Controlled Metamorphosis" in text
     assert "Metamorphosis" not in call("add_concept", {**args, "build": {**own, "why": "2"}}, error=True)
+    # a run that didn't start from the build leaves its jewel out, and says so
+    text = call("add_concept", {**args, "run_id": start(), "build": JEWELLED}, error=True)
+    assert reason in text and "sent with a From Nothing jewel" in text
+
+
+def test_a_jewel_only_one_build_needs_counts_in_its_price(meta, monkeypatch):
+    # as dear as Astramentis, which costs more than Adonia's Ego: with its jewel, Second isn't the cheaper one
+    price = next(u["price"] for u in meta.snapshot["uniques"] if u["name"] == "Astramentis")
+    monkeypatch.setitem(meta.snapshot, "uniques", [*meta.snapshot["uniques"], {"name": "From Nothing", "price": price}])
+    note = server.playability.path_jewel_note(JEWEL)
+
+    def answer(*jewelled):
+        async def optimized(b, ctx, label, **kw):
+            o = await fake_optimized(b, ctx, label, **kw)
+            o["summary"]["warnings"] = [note] if b.name in jewelled else []
+            return o
+
+        monkeypatch.setattr(server, "_optimized", optimized)
+        run_id = call("start_tuning_run", {"class_name": "Sorceress", "mode": "open"})["run_id"]
+        for name, score, unique in (("Top", 1000, "Astramentis"), ("Second", 970, "Adonia's Ego")):
+            call("add_concept", {"run_id": run_id, "name": name, "idea": "i",
+                                 "build": build(name, score, items=[{"unique": unique}])})
+        return call("tuning_report", {"run_id": run_id})["result"]["concept"]
+
+    assert answer() == "Second"  # the cheaper unique wins within 5%
+    assert answer("Second") == "Top"
+    assert answer("Top", "Second") == "Second"  # both need it: the price of neither changes
+
+
+def test_improve_never_swaps_the_best_build_to_save_on_the_users_own_jewel(meta, monkeypatch):
+    price = next(u["price"] for u in meta.snapshot["uniques"] if u["name"] == "Astramentis")
+    monkeypatch.setitem(meta.snapshot, "uniques", [*meta.snapshot["uniques"], {"name": "From Nothing", "price": price}])
+    from exalt_engine import pob_import
+
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: SimpleNamespace(
+        build={**JEWELLED, "why": "900"}, warnings=[]))
+
+    async def optimized(b, ctx, label, **kw):
+        o = await fake_optimized(b, ctx, label, **kw)
+        o["summary"]["warnings"] = [server.playability.path_jewel_note(JEWEL)] if 34483 in b.passives else []
+        return o
+
+    monkeypatch.setattr(server, "_optimized", optimized)
+    out = call("start_tuning_run", {"mode": "improve", "pob_code": "code"})
+    own, run_id = out["starter"]["build"], out["run_id"]
+    call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": own, "original": True})
+    call("add_concept", {"run_id": run_id, "name": "Kept", "idea": "i", "build": {**own, "why": "1000"}})
+    call("add_concept", {"run_id": run_id, "name": "Dropped", "idea": "i",
+                         "build": {**own, "why": "960", "passives": [111, 222]}})
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    assert result["concept"] == "Kept" and "chosen_for_cost" not in result
 
 
 def test_a_scored_build_says_which_path_jewel_it_has_or_lacks():

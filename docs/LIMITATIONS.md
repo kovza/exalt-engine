@@ -10,9 +10,10 @@ check a build in Path of Building before you spend currency on it.
 - Pathing is greedy shortest-path, not optimal point usage, and there are no jewels, except two an
   imported build keeps because some of its passives need them: From Nothing and Split Personality, which
   let passives be taken without a path to them and do nothing else. Tuning such a build keeps them in every
-  version whose tree still has their sockets; a build made from scratch never gets one. Controlled
-  Metamorphosis does the same but changes resistances too, and isn't kept: a build that needs it can go over
-  its passive points here, and the refusal says so. Builds are
+  version whose tree still has their sockets (for passives listed by name, Split Personality's can still be
+  given a longer path than they need, when the jewel's socket is further away); a run's builds made from
+  scratch never have one. Controlled Metamorphosis does the same but changes resistances too, and isn't kept: a build that needs it can go over
+  its passive points here. The import says so first, and a tuning run's refusal repeats it. Builds are
   ranked on one weapon set: Boss DPS is the main skill alone, in the set it is used in. An imported
   build saved on weapon set 2 is scored with its set-2 weapons (set 1's are kept as swap gear).
   Weapon-set passives are kept per set only for an imported build that includes a skill of its other set in
