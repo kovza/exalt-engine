@@ -646,6 +646,30 @@ def test_supports_whose_limit_pob_doesnt_count_make_the_number_unverified():
     assert "limitedSupports" not in plain
 
 
+def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():
+    # Path of Building charges a totem skill as if totems were placed nonstop (a Shaman's Sunder: 813 mana a second).
+    # One totem is placed again each time it runs out, as the hit damage shown is one totem's.
+    import xml.etree.ElementTree as ET
+
+    warrior = {"name": "x", "class": "Warrior", "ascendancy": "Titan", "level": 90,
+               "items": [{"base": "Massive Greathammer", "slot": "Weapon 1"}]}
+    own = score({**warrior, "main_skill": {"name": "Shockwave Totem"}})["manaSustain"]
+    assert own["costPerSecond"] == pytest.approx(own["costPerUse"] / 12, rel=0.01)  # it lasts 12 s
+    # a totem gem that holds another skill: Path of Building leaves its 8 s off the skill it holds
+    alone = score({**warrior, "main_skill": {"name": "Sunder"}})
+    root = ET.fromstring(alone["xml"])
+    group = next(g for g in root.iter("Skill") if any(x.get("nameSpec") == "Sunder" for x in g))
+    group.insert(0, ET.Element("Gem", {**group.find("Gem").attrib, "nameSpec": "Ancestral Warrior Totem",
+                                       "skillId": "AncestralWarriorTotemPlayer", "variantId": "AncestralWarriorTotem",
+                                       "gemId": "Metadata/Items/Gems/SkillGemAncestralWarriorTotem"}))
+    group.set("mainActiveSkill", "2")
+    held = engine.score_xml(ET.tostring(root, encoding="unicode"))
+    assert held["mainSkill"] == "Sunder"
+    assert held["manaSustain"]["costPerSecond"] == pytest.approx(held["manaSustain"]["costPerUse"] / 8, rel=0.01)
+    # any other skill still pays on every use
+    assert alone["manaSustain"]["costPerSecond"] > alone["manaSustain"]["costPerUse"] / 8 * 2
+
+
 def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
     # A Worldcutter build: 454 mana a swing from 487, 19.5 back a second, 0.36 swings a second (about 162 a second).
     # One mana flask is counted, at the rate its charges come back; with nothing refilling them, it gives nothing.
@@ -657,7 +681,8 @@ def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
            "income": 19.5, "deficit": 142.28}
     summary = server._summarise({"manaSustain": raw})
     assert summary["cannot_sustain"] == (
-        "Can't sustain: its main skill costs 161.8 mana a second (454 a use, from 487 mana) and gets back 19.5 "
+        "Mana may not sustain by Path of Building's numbers: its main skill "
+        "costs 161.8 mana a second (454 a use, from 487 mana) and gets back 19.5 "
         "(regeneration 19.5; one Ultimate Mana Flask (assumed: normal, 20% quality) 0, as nothing in the build "
         "refills its charges in a boss fight), so it can keep that up only about 12% of the time")
     assert summary["unverified"] == summary["cannot_sustain"]  # it can't win outright any more
@@ -665,9 +690,9 @@ def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
                        cannot_sustain=summary["cannot_sustain"])
     # (the reason it's unverified is only that: one tag says it)
     tags = server._tags(a)
-    assert [(t["label"], t["kind"]) for t in tags] == [("Can't sustain", "warn")]
+    assert [(t["label"], t["kind"]) for t in tags] == [("Mana may not sustain", "warn")]
     assert tags[0]["text"].endswith("of the time. So its number is unverified, and it can't win outright.")
-    assert [t["label"] for t in server._summary_notes(summary)["tags"]] == ["Can't sustain"]
+    assert [t["label"] for t in server._summary_notes(summary)["tags"]] == ["Mana may not sustain"]
     # a run scored before this step had the warning without it being a reason: no claim it's unverified
     old = server._tags(tuning.Attempt(round=0, score=1.0, stats={}, cannot_sustain=summary["cannot_sustain"]))
     assert old[0]["text"].endswith("of the time.")
@@ -681,7 +706,7 @@ def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
     # mana that's paid for isn't called short when the life cost is what isn't (deficit is the whole shortfall)
     both = {"costPerSecond": 10.0, "regen": 50.0, "leech": 0, "income": 50.0, "manaDeficit": 0, "deficit": 80.0,
             "life": {"costPerSecond": 100.0, "regen": 20.0, "leech": 0, "income": 20.0, "deficit": 80.0}}
-    assert server._sustain_verdict(both).startswith("Can't sustain: its main skill costs 100.0 life a second")
+    assert "numbers: its main skill costs 100.0 life a second" in server._sustain_verdict(both)
     # the tolerance is per check, in the verdict as in mana_sustain.lua's deficit
     assert server._sustain_verdict({"costPerSecond": 10.0, "income": 9.96, "manaDeficit": 0.04, "deficit": 0,
                                     "life": {"costPerSecond": 5.0, "income": 4.96, "deficit": 0.04}}) is None
@@ -689,14 +714,16 @@ def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
     battery = {"costPerSecond": 120.0, "regen": 30.0, "leech": 0, "income": 70.0, "manaDeficit": 50.0, "deficit": 50.0,
                "battery": {"costPerSecond": 120.0, "regen": 40.0, "leech": 0}}
     assert server._sustain_verdict(battery) == (
-        "Can't sustain: its main skill costs 120.0 mana a second (energy shield first, with Eldritch Battery) and "
+        "Mana may not sustain by Path of Building's numbers: its main skill "
+        "costs 120.0 mana a second (energy shield first, with Eldritch Battery) and "
         "gets back 70.0 (regeneration 30.0; energy shield regeneration 40.0; energy shield recharge not counted, as "
         "being hit stops it), so it can keep that up only about 58% of the time")
     # a cost paid in life instead (Lifetap) is checked the same way
     life = {"costPerSecond": 0, "deficit": 80.0,
             "life": {"costPerSecond": 100.0, "regen": 20.0, "leech": 0, "income": 20.0, "deficit": 80.0}}
     assert server._sustain_verdict(life) == (
-        "Can't sustain: its main skill costs 100.0 life a second (paid instead of mana) and gets back 20.0 "
+        "Mana may not sustain by Path of Building's numbers: its main skill "
+        "costs 100.0 life a second (paid instead of mana) and gets back 20.0 "
         "(regeneration 20.0), so it can keep that up only about 20% of the time")
     r = score({**MASTER_AT_ARMS, "main_skill": {"name": "Charged Slash"}, "items": SWORD})
     bare = r["manaSustain"]

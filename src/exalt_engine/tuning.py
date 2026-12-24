@@ -113,7 +113,8 @@ class Attempt:
     # it's unverified
     cannot_sustain: str | None = None
     # the most damaging build found couldn't sustain and the optimizer paid for it: what that cost
-    # ({summary, damage_before, damage_after, cost_pct, changes...}, server._sustain_fix)
+    # ({summary, damage_before, damage_after, cost_pct, changes...}, server._sustain_fix), or what it would have
+    # cost, when that was too much and this is the most damaging one (over_limit, server._over_limit_fix)
     sustain_fix: dict[str, Any] | None = None
     damage_split: dict[str, Any] | None = None  # what Boss DPS is made of (hit, bleeding... and multipliers)
     # an imported build whose Path of Building Full DPS adds skills of both weapon sets: that estimate
@@ -226,7 +227,7 @@ class Run:
         """Unverified builds that score above the answer (default: the best build): shown beside it, never
         instead of it."""
         best = answer or self.best()
-        if best is None or best[1].unverified:
+        if best is None or counted(best[1]) is None:
             return []
         rows = [(c, c.best) for c in self.concepts
                 if c is not best[0] and not c.alternative and c.status != DROPPED and c.best is not None
@@ -239,9 +240,9 @@ class Run:
         """A run from before per-second scoring would compare new numbers with damage-per-use ones."""
         if self.score_version < SCORE_VERSION:
             raise RunError("this run started before Exalt Engine's current scoring (skills Path of Building shows "
-                           "per use made per second, Worldcutter at one stage, a mana cost it can't keep paying "
-                           "makes a number unverified, runes filled by one rule), so its numbers can't be compared "
-                           "with new ones; start a new run")
+                           "per use made per second, Worldcutter at one stage, a mana cost it may not sustain "
+                           "makes a number unverified, a totem's counted only when it's placed again, runes filled "
+                           "by one rule), so its numbers can't be compared with new ones; start a new run")
 
     def check_can_add(self) -> None:
         self.check_current_scores()
@@ -399,41 +400,50 @@ class Run:
                             + (" (tuning_report lists the alternatives that did)." if alts else ".")}
         # the bar is the best fully counted first pass: an unverified number (e.g. a skill whose charge cost
         # isn't counted) mustn't push honest concepts under it
-        bar = [c for c in scored + ([base] if base and base.status == BASELINE else []) if not c.attempts[0].unverified]
-        top = max(c.first_score for c in (bar or scored + ([base] if base and base.status == BASELINE else [])))
-        leaders = {c.skills.get("boss") for c in scored + ([base] if base and base.status == BASELINE else [])
-                   if c.first_score == top}
-        survivors, understated = [], []
+        yard = scored + ([base] if base and base.status == BASELINE else [])
+        bar = [c for c in yard if counted(c.attempts[0]) is not None]
+        first = {c.id: rank_score(c.attempts[0]) for c in yard}
+        top = max(first[c.id] for c in (bar or yard))
+        leaders = {c.skills.get("boss") for c in yard if first[c.id] == top}
+        survivors, understated, unpaid = [], [], []
         for c in scored:
-            if (c.first_score < DROP_BELOW * top and understated_lines(c.attempts[0])
+            if (first[c.id] < DROP_BELOW * top and understated_lines(c.attempts[0])
                     and c.skills.get("boss") not in leaders):
                 # its number leaves out part of its own skill's damage, so half the leader's isn't a fair bar
                 understated.append(c)
-            elif c.first_score < DROP_BELOW * top:
+            elif first[c.id] < DROP_BELOW * top <= c.first_score:
+                # strong, but not with its mana paid for: that's Path of Building's word, which leaves some mana out
+                unpaid.append(c)
+            elif first[c.id] < DROP_BELOW * top:
                 c.status = DROPPED
-                c.reason = (f"dropped: first pass {_fmt(c.first_score)} is under half of the best concept's "
-                            f"{_fmt(top)} ({c.first_score / top:.0%})")
+                c.reason = (f"dropped: first pass {_fmt(first[c.id])} is under half of the best concept's "
+                            f"{_fmt(top)} ({first[c.id] / top:.0%})")
                 c.attempts[0].verdict = c.reason
             else:
                 survivors.append(c)
-        survivors.sort(key=lambda c: (-c.first_score, self.concepts.index(c)))
+        survivors.sort(key=lambda c: (-first[c.id], self.concepts.index(c)))
         # the best fully counted concept always gets a kept slot: unverified numbers (a skill whose cost isn't
         # counted) mustn't take every slot and use up the rounds, though they may still be tuned into counted ones
-        counted = next((c for c in survivors if not c.attempts[0].unverified), None)
-        if counted is not None:
-            survivors.remove(counted)
-            survivors.insert(0, counted)
+        sure = next((c for c in survivors if counted(c.attempts[0]) is not None), None)
+        if sure is not None:
+            survivors.remove(sure)
+            survivors.insert(0, sure)
         for i, c in enumerate(survivors):
             if i < KEEP:
                 c.status, c.reason = KEPT, "kept for tuning"
             else:
                 c.status, c.reason = RESERVE, "in reserve (replaces a kept concept that collapses)"
             c.attempts[0].verdict = c.reason
-        for c in sorted(understated, key=lambda c: (-c.first_score, self.concepts.index(c))):
+        for c in sorted(understated, key=lambda c: (-first[c.id], self.concepts.index(c))):
             c.status = RESERVE
-            c.reason = (f"in reserve, not dropped: first pass {_fmt(c.first_score)} is under half of the best concept's "
-                        f"{_fmt(top)} ({c.first_score / top:.0%}), but Path of Building doesn't count part of its main "
+            c.reason = (f"in reserve, not dropped: first pass {_fmt(first[c.id])} is under half of the best concept's "
+                        f"{_fmt(top)} ({first[c.id] / top:.0%}), but Path of Building doesn't count part of its main "
                         "skill's own damage, so it's likely understated")
+            c.attempts[0].verdict = c.reason
+        for c in sorted(unpaid, key=lambda c: (-first[c.id], self.concepts.index(c))):
+            c.status = RESERVE
+            c.reason = (f"in reserve, not dropped: first pass {_fmt(c.first_score)}, but {_fmt(first[c.id])} with its "
+                        f"mana paid for, under half of the best concept's {_fmt(top)} ({first[c.id] / top:.0%})")
             c.attempts[0].verdict = c.reason
         self.phase = TUNING
         self.thin = working < MIN_WORKING
@@ -463,8 +473,8 @@ class Run:
         c = self.check_can_tune(concept_id)
         _guard(attempt)
         before = c.best
-        best_before = before.score if before else 0.0
-        if before is not None and before.unverified and not attempt.unverified and not attempt.broken:
+        best_before = rank_score(before) if before else 0.0
+        if before is not None and counted(before) is None and counted(attempt) is not None and not attempt.broken:
             best_before = 0.0  # its first fully counted build: progress, whatever the number
         self.tries.pop(c.id, None)
         c.rounds_used += 1
@@ -491,8 +501,8 @@ class Run:
                 verdict = f"keep going: this round broke the build ({attempt.broken}); best so far unchanged"
         else:
             c.broken_streak = 0
-            gain = (attempt.score - best_before) / best_before if best_before > 0 else None
-            unverified_now = before is not None and not before.unverified and attempt.unverified
+            gain = (rank_score(attempt) - best_before) / best_before if best_before > 0 else None
+            unverified_now = before is not None and counted(before) is not None and counted(attempt) is None
             if unverified_now:
                 # a bigger number that isn't fully counted is no gain over a fully counted build
                 gain = min(gain, 0.0) if gain is not None else None
@@ -556,26 +566,26 @@ class Run:
         """Alternatives (the requested skill only clears), best first, each saying whether it is offered:
         at least OFFER_ABOVE x the answer's score, or any working one when there is no answer."""
         best = self.best()
-        top = best[1].score if best else 0.0
         skill = self.request.get("skill") or "the requested skill"
         rows = []
         for c in self.concepts:
             a = c.best
             if not c.alternative or c.status == DROPPED or a is None:
                 continue
-            ratio = a.score / top if top else None
+            times = ratio(a, best[1]) if best else None
             # an alternative's clear skill is the requested one: use the run's spelling of it
             pairing = f"{skill} for clearing with {c.skills.get('boss')} for bosses"
             row = {"concept_id": c.id, "concept": c.name, "skills": c.skills, "score": a.score,
-                   "vs_result": _times(ratio) if ratio is not None else None,
+                   "vs_result": _times(times) if times is not None else None,
                    # an unverified number is offered only when there's no answer to compare
-                   "offered": ratio is None or (ratio >= OFFER_ABOVE and not a.unverified),
+                   "offered": times is None or (times >= OFFER_ABOVE and counted(a) is not None),
                    **({"unverified": a.unverified} if a.unverified else {})}
-            if ratio is None:
+            if times is None:
                 row["offer"] = f"{pairing}: no build that scores {skill} worked; this one does {_fmt(a.score)}"
             elif row["offered"]:
-                row["offer"] = f"{pairing}: {_times(ratio)} the boss damage of the best {skill} build"
-            elif a.unverified:
+                row["offer"] = (f"{pairing}: {_times(times)} the boss damage of the best {skill} build"
+                                f"{ratio_note(a, best[1])}")
+            elif counted(a) is None:
                 row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
             else:
                 row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
@@ -605,7 +615,7 @@ class Run:
         reserves = [c for c in self.concepts if c.status == RESERVE]
         if not reserves:
             return None
-        pick = max(reserves, key=lambda c: (not c.attempts[0].unverified, c.first_score, -self.concepts.index(c)))
+        pick = max(reserves, key=lambda c: (*_rank(c.attempts[0]), -self.concepts.index(c)))
         pick.status, pick.reason = KEPT, "kept for tuning (promoted from reserve)"
         self._log(f"{pick.id} promoted from reserve")
         return pick
@@ -746,23 +756,75 @@ def understated_lines(a: Attempt) -> list[str]:
     return [x for x in map(str, main.get("lines") or []) if _MORE_DAMAGE.search(x) and not _LESS_DAMAGE.search(x)]
 
 
+def other_reason(why: str | None) -> str | None:
+    """The parts of an unverified chain that aren't the mana verdict, or None."""
+    return "; also, ".join(p.strip() for p in (why or "").split("; also, ") if p.strip() and not is_sustain(p)) or None
+
+
+def by_mana(a: Any) -> tuple[float | None, float | None]:
+    """A build's score (when its mana lasts, at its most damaging): None where there's no such number, or that
+    version is unverified for another reason than its mana. The optimizer makes both versions when paying for
+    mana costs damage (sustain_fix, whose other_unverified says so for the version that isn't the answer)."""
+    why, fix, score = (getattr(a, k, None) for k in ("unverified", "sustain_fix", "score"))
+    own = None if other_reason(why) else score
+    fix = fix if isinstance(fix, dict) else {}
+    before, after = (x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+                     and not fix.get("other_unverified") else None
+                     for x in (fix.get("damage_before"), fix.get("damage_after")))
+    if why and fix.get("over_limit"):
+        return after, own
+    if why:
+        return None, own
+    return own, max(before or 0, own or 0) or None  # (paying for its mana can even gain damage)
+
+
+def counted(a: Attempt) -> float | None:
+    """The score a build is ranked by when its number is fully counted: its own, or, when paying for its mana
+    cost too much for that version to be shown first (sustain_fix over_limit), the one of the version that pays.
+    None for an unverified build with no such version."""
+    return by_mana(a)[0]
+
+
+def rank_score(a: Attempt) -> float:
+    lasts = counted(a)
+    return a.score if lasts is None else lasts
+
+
+def ratio(a: Attempt, to: Attempt) -> float | None:
+    """a's score as a share of to's: with the mana of both paid for when both have that number."""
+    x, y = (rank_score(a), rank_score(to)) if None not in (counted(a), counted(to)) else (a.score, to.score)
+    return x / y if y > 0 else None
+
+
+def ratio_note(a: Attempt, to: Attempt) -> str:
+    """What ratio() compares, when it isn't the two scores shown."""
+    paid = None not in (counted(a), counted(to)) and (rank_score(a) != a.score or rank_score(to) != to.score)
+    return " with the mana of both paid for" if paid else ""
+
+
 def _rank(a: Attempt) -> tuple[bool, float]:
-    """How builds compare across concepts: fully counted before unverified, then by score."""
-    return (not a.unverified, a.score)
+    """How builds compare across concepts: fully counted before unverified, then by score (see counted)."""
+    return (counted(a) is not None, rank_score(a))
 
 
-CANT_SUSTAIN = "Can't sustain"  # how server.py's sustain verdict starts, in an unverified chain
+# How server.py's sustain verdict starts, in an unverified chain. "May": Path of Building leaves some mana out.
+CANT_SUSTAIN = "Mana may not sustain by Path of Building's numbers"
+
+
+def is_sustain(reason: str) -> bool:
+    """Is this part of an unverified chain the mana verdict? (Runs saved before SCORE_VERSION 6 say "Can't sustain".)"""
+    return reason.strip().startswith((CANT_SUSTAIN, "Can't sustain"))
 
 
 def unverified_reason(why: str | None) -> str:
-    """Why a number is unverified, in a few words: a mana (or life) cost it can't keep paying, something about the
+    """Why a number is unverified, in a few words: a mana (or life) cost it may not sustain, something about the
     skill Path of Building doesn't count (a cost, a support's limit, a use rate), or both ("x; also, y" chains,
     server.py _summarise)."""
     parts = [p.strip() for p in (why or "").split("; also, ") if p.strip()]
-    sustain = any(p.startswith(CANT_SUSTAIN) for p in parts)
-    other = any(not p.startswith(CANT_SUSTAIN) for p in parts) or not parts
+    sustain = any(is_sustain(p) for p in parts)
+    other = any(not is_sustain(p) for p in parts) or not parts
     reasons = (["Path of Building doesn't fully count its skill"] if other else []) + (
-        ["it can't keep paying its skill's cost"] if sustain else [])
+        ["its mana may not sustain"] if sustain else [])
     return " and ".join(reasons)
 
 
