@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from exalt_engine import pobcode
-from exalt_engine.build_format import CandidateBuild
+from exalt_engine.build_format import PATH_JEWEL_LOST, CandidateBuild
 from exalt_engine.pob import PobEngine
 from exalt_engine.pob_import import (
     IMPORTED_WHY,
@@ -902,3 +902,89 @@ def test_up_to_the_cap_unknown_nodes_are_left_out_and_more_is_refused():
     with pytest.raises(PobImportError, match="too old to read"):
         import_pob_xml(with_unknown(MAX_UNKNOWN_NODES + 1).replace('treeVersion="1_0"', 'treeVersion="0_3"'),
                        FEATURE_NODES)
+
+
+# -- tree jewels that let passives be taken without a path --------------------------
+
+WRAPPED = "Passives in Radius of Resonance can be Allocated\nwithout being connected to your tree"  # the game's text
+SPLIT_TEXT = "Can Allocate Passive Skills from the Shadow's starting point"
+
+
+def with_tree_jewel(name: str, base: str, text: str, *, socket: int = 61403, head: str = "") -> str:
+    """FEATURES_XML with this jewel in a socket of its tree (61403 is one its tree takes)."""
+    item = f'<Item id="77">\nRarity: UNIQUE\n{name}\n{base}\n{head}Implicits: 0\n{text}\nCorrupted\n</Item>\n'
+    xml = FEATURES_XML.replace('<Socket nodeId="61403" itemId="5"/>', f'<Socket nodeId="{socket}" itemId="77"/>')
+    return xml.replace('<Item id="1">', item + '<Item id="1">', 1)
+
+
+def test_the_two_path_jewels_are_kept():
+    result = import_pob_xml(with_tree_jewel("From Nothing", "Diamond", WRAPPED))
+    assert [j.model_dump() for j in result.candidate().path_jewels] == [
+        {"jewel": "From Nothing", "of": "Resonance", "socket": 61403}]
+    assert warned(result, "From Nothing jewel (Resonance) is kept") and not warned(result, "jewels are not kept")
+    result = import_pob_xml(with_tree_jewel("Split Personality", "Ruby", SPLIT_TEXT))
+    assert [(j.jewel, j.of) for j in result.candidate().path_jewels] == [("Split Personality", "Shadow")]
+    # Path of Building's own text lists every version and says which is chosen
+    versions = "Variant: Blood Magic\nVariant: Resonance\nSelected Variant: 2\n"
+    lines = "\n".join(f"{{variant:{i}}}Passives in radius of {k} can be Allocated without being connected to your tree"
+                      for i, k in ((1, "Blood Magic"), (2, "Resonance")))
+    result = import_pob_xml(with_tree_jewel("From Nothing", "Diamond", lines, head=versions))
+    assert result.candidate().path_jewels[0].of == "Resonance"
+
+
+def test_a_path_jewel_that_cannot_be_kept_is_said_first():
+    ring = "Only affects Passives in Medium Ring\nPassives in Radius can be Allocated without being connected to your tree"
+    both = WRAPPED + "\nPassives in radius of Blood Magic can be Allocated without being connected to your tree"
+    for name, text in (("Controlled Metamorphosis", ring), ("From Nothing", both),
+                       ("From Nothing", WRAPPED.replace("Resonance", "Nowhere"))):
+        result = import_pob_xml(with_tree_jewel(name, "Diamond", text))
+        assert result.candidate().path_jewels == []
+        assert result.warnings[0].startswith(PATH_JEWEL_LOST) and name in result.warnings[0]
+        assert warned(result, "tree jewels are not kept", name)
+
+
+def test_a_path_jewel_in_a_socket_the_tree_does_not_take_does_nothing():
+    result = import_pob_xml(with_tree_jewel("From Nothing", "Diamond", WRAPPED, socket=34483))
+    assert result.candidate().path_jewels == [] and not warned(result, PATH_JEWEL_LOST)
+
+
+@needs_pob
+@pytest.mark.parametrize("jewel, passives, points, without", [
+    ({"jewel": "From Nothing", "of": "Resonance", "socket": 34483}, [34483, "Event Horizon", "Chakra of Thought"], 22, 46),
+    ({"jewel": "Split Personality", "of": "Shadow", "socket": 11753}, [11753, "Flow Like Water"], 17, 33)])
+def test_a_build_with_a_path_jewel_keeps_its_points(jewel, passives, points, without):
+    """End to end: scored, exported, imported and scored again, the tree is the same one, at the same cost."""
+    data = {"name": "x", "class": "Mercenary", "level": 90, "main_skill": {"name": "Spark"}, "passives": passives}
+    assert engine.score(CandidateBuild.model_validate(data).to_driver())["passivePointsUsed"] == without
+    made = engine.score(CandidateBuild.model_validate({**data, "path_jewels": [jewel]}).to_driver())
+    assert made["passivePointsUsed"] == points and made["warnings"] == []
+    assert made["pathJewels"] == [{**jewel, "equipped": True}]
+    if jewel["jewel"] == "From Nothing":  # what each cost, not the length of the path it didn't need
+        assert {t["name"]: t["cost"] for t in made["pathedTargets"][1:]} == {"Event Horizon": 1, "Chakra of Thought": 1}
+    original = engine.score_xml(made["xml"])
+    assert original["passivePointsUsed"] == points
+    imported = import_pob_xml(made["xml"]).candidate()
+    assert [j.model_dump() for j in imported.path_jewels] == [jewel]
+    again = engine.score(imported.to_driver())
+    assert sorted(again["allocatedNodes"]) == sorted(original["allocatedNodes"])
+    assert again["stats"] == pytest.approx(original["stats"], rel=0.005)
+
+
+@needs_pob
+def test_the_driver_takes_only_path_jewels_a_character_can_have():
+    data = {"name": "x", "class": "Mercenary", "level": 90, "main_skill": {"name": "Spark"}, "passives": [34483]}
+    jewel = {"jewel": "From Nothing", "of": "Resonance", "socket": 34483}
+    payload = CandidateBuild.model_validate(data).to_driver()
+    for bad in ({**jewel, "of": "Everything (QoL Test Variant)"}, {**jewel, "of": "Nowhere"}, {**jewel, "socket": 1},
+                {**jewel, "jewel": "Megalomaniac"}):
+        got = engine.score({**payload, "path_jewels": [bad]})
+        assert got.get("pathJewels") is None and any("a character can't have it there" in w for w in got["warnings"])
+    twice = engine.score({**payload, "path_jewels": [jewel, {**jewel, "of": "Blood Magic", "socket": 11753}]})
+    assert [j["of"] for j in twice["pathJewels"]] == ["Resonance"]
+    # without its socket the jewel does nothing, and the result says so
+    none = engine.score({**payload, "passives": ["Event Horizon"], "path_jewels": [jewel]})
+    assert none["pathJewels"][0]["equipped"] is False and "From Nothing" not in none["xml"]
+    # both jewels at once
+    both = engine.score({**payload, "passives": [34483, 11753], "path_jewels": [
+        jewel, {"jewel": "Split Personality", "of": "Shadow", "socket": 11753}]})
+    assert all(j["equipped"] for j in both["pathJewels"]) and "Split Personality" in both["xml"]

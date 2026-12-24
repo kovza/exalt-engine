@@ -362,6 +362,58 @@ local function chooseVariants(spec, pending, warnings)
 	return keep
 end
 
+-- The tree jewels an imported build keeps because its passives need them (build_format.py: PATH_JEWELS). Their
+-- one line is all they do. Kept here for the build being assembled only: the optimizer assembles the same
+-- payload many times, so nothing is written to it.
+local PATH_JEWELS = {
+	["From Nothing"] = { base = "Diamond", radius = true,
+		line = "Passives in radius of %s can be Allocated without being connected to your tree" },
+	["Split Personality"] = { base = "Ruby", line = "Can Allocate Passive Skills from the %s's starting point" },
+}
+local pathJewels = {}
+
+local function readPathJewels(spec, list, warnings)
+	pathJewels = {}
+	local seen, taken = {}, {}
+	for _, j in ipairs(type(list) == "table" and list or {}) do
+		local kind = PATH_JEWELS[j.jewel]
+		local unique = kind and findUnique(j.jewel)
+		local known = false -- one of the item's own versions (not PoB's "Everything" test version)
+		for _, variant in ipairs(unique and unique.variantList or {}) do
+			known = known or (variant == j.of and not variant:find("Test Variant", 1, true))
+		end
+		local socket = tonumber(j.socket)
+		if not known or seen[j.jewel] or not socket or taken[socket] or not build.itemsTab.sockets[socket] then
+			table.insert(warnings, string.format("the tree jewel %s (%s) isn't counted: a character can't have it there",
+				tostring(j.jewel), tostring(j.of)))
+		else
+			seen[j.jewel], taken[socket] = true, true
+			pathJewels[#pathJewels + 1] = { jewel = j.jewel, of = j.of, socket = socket, equipped = false }
+		end
+	end
+end
+
+-- Put in each path jewel whose socket the tree has by now; true when one went in (paths have changed).
+local function equipPathJewels(spec)
+	local any = false
+	for _, j in ipairs(pathJewels) do
+		local node = spec.nodes[j.socket]
+		if not j.equipped and node and node.alloc then
+			local kind = PATH_JEWELS[j.jewel]
+			local item = new("Item"):Item(table.concat({ "Rarity: UNIQUE", j.jewel, kind.base, "Limited to: 1",
+				kind.radius and "Radius: Small\nImplicits: 0" or "Implicits: 0", string.format(kind.line, j.of),
+				"Corrupted" }, "\n"))
+			item:BuildModList()
+			build.itemsTab:AddItem(item, true)
+			build.itemsTab.sockets[j.socket]:SetSelItemId(item.id)
+			build.itemsTab:PopulateSlots()
+			spec:BuildAllDependsAndPaths()
+			j.equipped, any = true, true
+		end
+	end
+	return any
+end
+
 local function allocatePassives(spec, refs, warnings)
 	local pending = {} -- each entry: list of candidate nodes for one requested name/id
 	for _, ref in ipairs(refs or {}) do
@@ -391,6 +443,10 @@ local function allocatePassives(spec, refs, warnings)
 				end
 			end
 		end
+		-- before buying a path (or giving up), use a path jewel whose socket is taken: it can make one unneeded
+		if (not bestIdx or bestLen > 1) and equipPathJewels(spec) then
+			goto continue
+		end
 		if not bestIdx then
 			for _, candidates in ipairs(pending) do
 				local node = candidates[1]
@@ -402,6 +458,9 @@ local function allocatePassives(spec, refs, warnings)
 		end
 		table.remove(pending, bestIdx)
 		if not bestNode.alloc then
+			if #bestNode.intuitiveLeapLikesAffecting > 0 then
+				bestLen = 1 -- taken alone: the path PoB still lists for it isn't bought
+			end
 			spec:AllocNode(bestNode)
 			if bestNode.alloc then
 				table.insert(allocated, { id = bestNode.id, name = bestNode.dn, type = bestNode.type, cost = bestLen })
@@ -411,6 +470,7 @@ local function allocatePassives(spec, refs, warnings)
 					.. "passives leads to it)", tostring(bestNode.dn or bestNode.id)))
 			end
 		end
+		::continue::
 	end
 	return allocated
 end
@@ -1602,7 +1662,9 @@ local function assemble(b)
 	addItems(b.items, warnings)
 	frame()
 	addSkills(b.skills, warnings)
+	readPathJewels(spec, b.path_jewels, warnings)
 	local allocated = allocateBySet(spec, b, warnings)
+	equipPathJewels(spec) -- one no path needed yet: its socket is taken, so it's in the build all the same
 	local items = placeItems(warnings)
 	applyRunes(b.runes, warnings, false)
 	noteDefaultChoices(spec, warnings)
@@ -1623,6 +1685,7 @@ local function assemble(b)
 	result.warnings = warnings
 	result.items = items
 	result.pathedTargets = allocated
+	result.pathJewels = #pathJewels > 0 and pathJewels or nil
 	return result
 end
 

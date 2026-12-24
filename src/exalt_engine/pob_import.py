@@ -22,8 +22,8 @@ from typing import Any
 
 from . import pobcode
 from .build_format import (GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_PASSIVES, MAX_RUNES_PER_ITEM,
-                           MAX_SET_PASSIVES,
-                           RUNE_SLOTS, CandidateBuild, _gem_name)
+                           MAX_SET_PASSIVES, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SPLIT_PERSONALITY_CLASSES,
+                           CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -314,6 +314,12 @@ def _id_list(spec: str) -> set[int]:
     return out
 
 
+# Tree jewels that let passives be taken without a path to them
+_FROM_NOTHING = re.compile(r"passives in radius of (.+?) can be allocated without being connected to your tree", re.I)
+_SPLIT_PERSONALITY = re.compile(r"can allocate passive skills from the (\w+)'s starting point", re.I)
+_NO_PATH_NEEDED = re.compile(r"can be allocated without being connected to your tree", re.I)
+
+
 def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
     raw_lines = [ln.strip() for ln in (text or "").splitlines()]
     lines = [ln for ln in raw_lines if ln]
@@ -579,6 +585,7 @@ class _Importer:
             "why": IMPORTED_WHY,
             "set1_passives": tree_info["set1"],
             "set2_passives": tree_info["set2"],
+            "path_jewels": tree_info["path_jewels"],
         }
         try:
             candidate = CandidateBuild.model_validate(data)
@@ -615,7 +622,8 @@ class _Importer:
               ) -> tuple[list[int | str], list[int | str], tuple[str | None, dict[str, int] | None], dict]:
         tree_el = self.root.find("Tree")
         specs = tree_el.findall("Spec") if tree_el is not None else []
-        info: dict[str, Any] = {"keystones": [], "notables": 0, "tree_version": None, "set1": [], "set2": []}
+        info: dict[str, Any] = {"keystones": [], "notables": 0, "tree_version": None, "set1": [], "set2": [],
+                                "path_jewels": []}
         if not specs:
             self.warn("the build has no passive tree")
             return [], [], (None, None), info
@@ -779,11 +787,44 @@ class _Importer:
             jewels = []
             for socket in sockets.findall("Socket"):
                 item_id = socket.get("itemId")
-                if item_id and item_id != "0":
+                if not item_id or item_id == "0":
+                    continue
+                node = _int(socket.get("nodeId"), 0)
+                # Path of Building lists jewels in sockets the tree doesn't take too: those do nothing
+                if node not in kept or not self._path_jewel(item_id, node, info["path_jewels"]):
                     jewels.append(self._item_label(item_id))
             if jewels:
-                self.warn(f"tree jewels are not kept (the build format has no jewel sockets): {', '.join(jewels)}")
+                other = "other tree jewels" if info["path_jewels"] else "tree jewels"
+                self.warn(f"{other} are not kept (the build format has no jewel sockets): {', '.join(jewels)}")
         return passives, asc_nodes, (attribute, split), info
+
+    def _path_jewel(self, item_id: str, node: int, found: list[dict]) -> bool:
+        """Keep a tree jewel that lets passives be taken without a path (added to `found`). One that can't be
+        kept is said first: the passives it opens each get a path here, so the tree costs more points."""
+        el = next((x for x in self.root.findall("Items/Item") if x.get("id") == item_id), None)
+        item = _parse_item(el.text or "", el.get("variant")) if el is not None else None
+        if item is None:
+            return False
+        # the game's own text wraps the effect over two lines; Path of Building's has it on one
+        text = " ".join(" ".join(m.text for m in item.lines if "disabled" not in m.flags).split())
+        name = next((j for j in PATH_JEWELS if _loose(j) == _loose(item.name)), None)
+        of = None
+        if name == "From Nothing":
+            hits = _FROM_NOTHING.findall(text)
+            keystones = {_loose(p["name"]): p["name"] for p in _passives().values() if p.get("type") == "Keystone"}
+            of = keystones.get(_loose(hits[0])) if len(hits) == 1 else None
+        elif name:
+            hits = _SPLIT_PERSONALITY.findall(text)
+            of = next((c for c in SPLIT_PERSONALITY_CLASSES if len(hits) == 1 and c.lower() == hits[0].lower()), None)
+        if of and not any(j["jewel"] == name for j in found):
+            found.append({"jewel": name, "of": of, "socket": node})
+            self.warn(f"its {name} jewel ({of}) is kept, only for the passives it lets the build take without a path")
+            return True
+        if name or _NO_PATH_NEEDED.search(text):
+            self.warn(f"{PATH_JEWEL_LOST}: {item.name[:60]} lets passives be taken without a path to them, but it "
+                      "can't be kept, so here each of them needs a path and the tree can cost more points than the "
+                      "build's own", first=True)
+        return False
 
     # -- items -------------------------------------------------------------------
 

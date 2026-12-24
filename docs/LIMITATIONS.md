@@ -7,7 +7,12 @@ check a build in Path of Building before you spend currency on it.
   conditional buffs unless you set `config`). PoB doesn't model every mechanic; unmodelled item mods
   come back as warnings.
 - Rare items are "stat targets": PoB accepts any mod lines, so check that they can actually roll.
-- Pathing is greedy shortest-path, not optimal point usage, and there are no jewels. Builds are
+- Pathing is greedy shortest-path, not optimal point usage, and there are no jewels, except two an
+  imported build keeps because some of its passives need them: From Nothing and Split Personality, which
+  let passives be taken without a path to them and do nothing else. Tuning such a build keeps them in every
+  version whose tree still has their sockets; a build made from scratch never gets one. Controlled
+  Metamorphosis does the same but changes resistances too, and isn't kept: a build that needs it can go over
+  its passive points here, and the refusal says so. Builds are
   ranked on one weapon set: Boss DPS is the main skill alone, in the set it is used in. An imported
   build saved on weapon set 2 is scored with its set-2 weapons (set 1's are kept as swap gear).
   Weapon-set passives are kept per set only for an imported build that includes a skill of its other set in
@@ -21,7 +26,7 @@ check a build in Path of Building before you spend currency on it.
   Lessons in War set to Brinerot) sets it.
 - The PoB process stays running between calls for speed (about 0.2 s per build after a ~2 s start)
   and settles around 1 GB of memory after many builds. It restarts itself after any error.
-- Item slots are the usual gear slots, flasks and charms; jewels and special slots aren't supported.
+- Item slots are the usual gear slots, flasks and charms; other jewels and special slots aren't supported.
 - `uvx exalt-engine@latest` checks PyPI for updates when your app starts it, so it needs a network
   connection; use `setup --pin` to stay on one version offline.
 - Viewer: stats are the ones saved in the code (not recalculated); bloodline ascendancy nodes are

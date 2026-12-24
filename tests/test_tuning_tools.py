@@ -2306,6 +2306,100 @@ def test_a_skill_in_both_weapon_sets_keeps_each_groups_sets():
     assert [g.weapon_sets for g in kept.other_skills] == [[1], [2]]
 
 
+# --- the tree jewels an imported build's passives need -----------------------------------------------------
+
+JEWEL = {"jewel": "From Nothing", "of": "Resonance", "socket": 34483}
+JEWELLED = {**BASE, "name": "Mine", "why": "1000", "passives": [34483, 111], "path_jewels": [JEWEL]}
+OTHER_JEWEL = {"jewel": "Split Personality", "of": "Shadow", "socket": 11753}
+
+
+def test_a_variation_has_the_starters_path_jewels_and_no_others():
+    sent = CandidateBuild.model_validate({**BASE, "name": "V", "why": "1", "path_jewels": [OTHER_JEWEL]})
+    dump = lambda b: [j.model_dump() for j in b.path_jewels]  # noqa: E731
+    for mode in ("improve", "refine-meta"):
+        assert dump(server._with_starter_data(_improve(mode, JEWELLED), sent)) == [JEWEL]
+        assert dump(server._with_starter_data(_improve(mode, {**BASE, "name": "Mine"}), sent)) == []
+    assert dump(server._with_starter_data(_improve("open", JEWELLED), sent)) == []
+    # beside weapon-set data (improve only)
+    both = {**TWO_SETS, "path_jewels": [JEWEL]}
+    kept = server._with_starter_data(_improve(starter=both), sent)
+    assert dump(kept) == [JEWEL] and kept.two_sets()
+    kept = server._with_starter_data(_improve("refine-meta", both), sent)
+    assert dump(kept) == [JEWEL] and not kept.two_sets()
+
+
+@pytest.mark.parametrize("mode", ["improve", "refine-meta"])
+def test_a_run_keeps_the_starters_path_jewels_all_the_way(meta, monkeypatch, mode):
+    from exalt_engine import pob_import
+
+    starter = SimpleNamespace(build=dict(JEWELLED), warnings=[])
+
+    async def popular(code):
+        return starter
+
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: starter)
+    monkeypatch.setattr(server, "_import_starter", popular)
+    seen = []
+    note = server.playability.path_jewel_note(JEWEL)
+
+    async def optimized(b, ctx, label, **kw):
+        seen.append(b)
+        o = await fake_optimized(b, ctx, label, **kw)
+        o["summary"]["warnings"] = [note] if b.path_jewels else []
+        return o
+
+    monkeypatch.setattr(server, "_optimized", optimized)
+    args = {"pob_code": "code"} if mode == "improve" else {"class_name": "Sorceress"}
+    out = call("start_tuning_run", {"mode": mode, **args})
+    own, run_id = out["starter"]["build"], out["run_id"]
+    assert own["path_jewels"] == [JEWEL]
+    call("add_concept", {"run_id": run_id, "name": "Original", "idea": "i", "build": own, "original": True})
+    plain = {k: v for k, v in own.items() if k != "path_jewels"}
+    out = call("add_concept", {"run_id": run_id, "name": "Better", "idea": "i", "build": {**plain, "why": "1200"}})
+    close_pass({"run_id": run_id})
+    call("tune_concept", {"run_id": run_id, "concept_id": "c2", "build": {**plain, "why": "1300"},
+                          "what_changed": "supports"})
+    assert [[j.jewel for j in b.path_jewels] for b in seen] == [["From Nothing"]] * 3
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    assert result["concept"] == "Better" and note in result["assumptions"]
+    prices = (result.get("unique_prices") or {}).get("bands") or []
+    assert "From Nothing" in [p["unique"] for p in prices]  # refine-meta: the user may not own it
+    # a build the AI described never has one
+    out = call("start_tuning_run", {"mode": "improve", "original_build": JEWELLED})
+    assert "path_jewels" not in out["starter"]["build"]
+
+
+def test_a_refusal_says_when_a_jewel_that_cannot_be_kept_is_why(monkeypatch):
+    from exalt_engine import pob_import
+
+    lost = f"{server.PATH_JEWEL_LOST}: Controlled Metamorphosis lets passives be taken without a path to them"
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: SimpleNamespace(
+        build={**BASE, "name": "Mine", "why": "1000"}, warnings=[lost]))
+    reason = "the passive tree uses 140 points, but a level 90 character has 113"
+
+    async def refused(b, *a, **kw):
+        return server.Attempt(round=0, score=0.0, stats={}, build=b.model_dump(by_alias=True, mode="json"),
+                              broken=reason if b.why == "1000" else "no weapon")
+
+    monkeypatch.setattr(server, "_broken_attempt", refused)
+    out = call("start_tuning_run", {"mode": "improve", "pob_code": "code"})
+    own, run_id = out["starter"]["build"], out["run_id"]
+    args = {"run_id": run_id, "name": "Mine", "idea": "i"}
+    text = call("add_concept", {**args, "build": own, "original": True}, error=True)
+    assert reason in text and "Controlled Metamorphosis" in text
+    assert "Metamorphosis" not in call("add_concept", {**args, "build": {**own, "why": "2"}}, error=True)
+
+
+def test_a_scored_build_says_which_path_jewel_it_has_or_lacks():
+    raw = {"level": 90, "mainSkill": "Spark", "stats": {}, "passivePointsUsed": 140, "passivePointsAvailable": 113}
+    used = server._summarise({**raw, "pathJewels": [{**JEWEL, "equipped": True}]})
+    assert server.playability.path_jewel_note(JEWEL) in server._summary_notes(used)["assumptions"]
+    assert "socket" not in used["playability"]["problems"][0]["text"]
+    unused = server._summarise({**raw, "pathJewels": [{**JEWEL, "equipped": False}]})
+    assert "passive 34483" in unused["playability"]["problems"][0]["text"]
+    assert not server.playability.needed_jewels(unused["warnings"])
+
+
 # --- runner-ups: every working concept's own build, to open and to tune further ----------------------------
 
 def _runner_up_run():

@@ -17,7 +17,7 @@ What your AI can call, and the build format it writes. How a tuning run uses the
 | `export_pob_code` | Same, plus the build's id, a viewer link and a file holding its PoB import code (the "why" goes into PoB's Notes tab) |
 | `get_pob_code` | The PoB import code for a build id (or a saved build's id), for when you ask for the code itself |
 | `score_pob_code` | Recalculate any existing PoB code (with a viewer link) |
-| `import_pob_code` | Turn a PoB code into a candidate build the other tools accept, listing what couldn't be carried over (item quality, unique rolls, tree jewels) |
+| `import_pob_code` | Turn a PoB code into a candidate build the other tools accept, listing what couldn't be carried over (item quality, unique rolls, most tree jewels) |
 | `optimize_build` | Make one build's rares realistic (checked against PoB's mod pools) and tune its rares and support gems for damage; returns the best version, what changed and two runners-up |
 | `start_tuning_run`, `add_concept`, `close_first_pass`, `tune_concept`, `drop_concept`, `tuning_report` | A full exploration with server-kept rules (see [HOW-IT-WORKS.md](HOW-IT-WORKS.md)) |
 | `start_wizard` | A guided start in four steps for a player who isn't sure what to ask for: a card with buttons in apps that show one, questions in the chat elsewhere; the answers come back as the plan to follow (a pasted PoB code is kept on your computer and passed on by its id). With the card, only the player's choices on it count: the AI gets them by a `plan_id` (if the card doesn't show, the player says so and answers in the chat, one question at a time or all in one line; "show the card" brings it back) |

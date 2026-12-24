@@ -971,3 +971,19 @@ def test_the_mana_limit_only_picks_which_version_comes_first():
     assert [v["role"] for v in capped["variants"][:2]] == ["max damage", "sustain fix"]
     assert capped["sustain"]["over_limit"] is True and capped["sustain"]["loss"] == paid["sustain"]["loss"]
     assert [v["objective"] for v in capped["variants"][:2]] == [v["objective"] for v in paid["variants"][:2]][::-1]
+
+
+@needs_pob
+def test_every_version_the_optimizer_makes_keeps_its_path_jewels():
+    # the optimizer builds the same payload many times: the jewel must go in each time, not just the first
+    jewel = {"jewel": "From Nothing", "of": "Resonance", "socket": 34483}
+    build = CandidateBuild.model_validate({
+        "name": "x", "class": "Mercenary", "level": 90, "main_skill": {"name": "Spark"}, "path_jewels": [jewel],
+        "passives": [34483, "Event Horizon", "Chakra of Thought"], "items": [{"base": "Withered Wand", "slot": "Weapon 1"}]})
+    payload = build.to_driver()
+    result = engine.optimize(payload, {"max_evaluations": 60, "top_n": 2})
+    assert result["input"]["passivePointsUsed"] == 22 and result["variants"]
+    for v in result["variants"]:
+        assert v["result"]["passivePointsUsed"] == 22 and v["result"]["pathJewels"][0]["equipped"]
+        assert "From Nothing" in v["xml"]
+    assert payload["path_jewels"] == [jewel]

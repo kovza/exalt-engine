@@ -33,7 +33,7 @@ from mcp.types import Completion, CompletionArgument, CompletionContext, PromptR
 from pydantic import Field
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
-from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, CandidateBuild
+from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, CandidateBuild
 from .goal import SCORE_VERSION, get_goal
 from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
 from .saved_builds import SavedBuildError, SavedBuilds
@@ -535,6 +535,11 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     if isinstance(sets_used, list) and isinstance(set_max, (int, float)):
         summary["weapon_set_points_used"] = sets_used[:2]
         summary["weapon_set_points_available"] = set_max
+    jewels = [j for j in result.get("pathJewels") or [] if isinstance(j, dict)]
+    unused = [playability.path_jewel_unused(j) for j in jewels if not j.get("equipped")]
+    if unused:
+        summary["path_jewels_unused"] = unused
+    summary["warnings"] += [playability.path_jewel_note(j) for j in jewels if j.get("equipped")] + unused
     found = playability.problems(summary, result.get("playability"))
     summary["playability"] = {"playable": not found, "problems": found}
     if playability.uses_league_point(summary):
@@ -1843,7 +1848,7 @@ def _kept_own_text(a: Any) -> str:
     return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
             f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
             "it can't be improved: single changes to it, such as other supports, weren't tried, and versions made here "
-            "leave out its tree jewels, item quality and other things the engine's build format can't hold, and can't "
+            "leave out most tree jewels, item quality and other things the engine's build format can't hold, and can't "
             "roll desecrated, fractured or crafted mods. The build listed beside its code leaves those out too.")
 
 
@@ -2288,12 +2293,16 @@ async def start_tuning_run(
         request["ascendancy"] = imported.build["ascendancy"]
         request.setdefault("skill_role", "boss")
         request["starter"] = {k: starter[k] for k in ("skill", "ascendancy", "match")}
+    source = imported or own
+    lost = next((w for w in source.warnings if w.startswith(PATH_JEWEL_LOST)), None) if source else None
+    if lost:
+        request["path_jewel_lost"] = lost
     run = Run.new(request)
     if imported is not None:
         # a popular build is scored on one weapon set, as every build the engine writes: weapon-set data is the
-        # user's own imported build's only (improve)
-        run.starter_build = _compact(CandidateBuild.model_validate(imported.build).without_import_only()
-                                     .model_dump(by_alias=True, mode="json"))
+        # user's own imported build's only (improve). Its tree still needs its path jewels.
+        run.starter_build = _compact(CandidateBuild.model_validate(imported.build).without_import_only(
+            keep_path_jewels=True).model_dump(by_alias=True, mode="json"))
     elif own is not None:
         run.starter_build = _compact(own.build)
         if own.source == "code":  # (a code by its id too: the Start wizard and a kept original give one)
@@ -2373,7 +2382,7 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
             _check_realistic(build)
         except ToolError as exc:
             raise ToolError(f"original_build: {exc}; fix it before starting the run") from exc
-        build = build.without_import_only()  # weapon-set data comes only from an imported code
+        build = build.without_import_only()  # weapon-set data and path jewels come only from a code
         return _OwnBuild(build.model_dump(by_alias=True, mode="json"), [], "description")
     from . import pob_import
 
@@ -2460,14 +2469,14 @@ async def add_concept(
         if original:
             _check_original(run, build)
         else:
-            build = _with_starter_sets(run, build)
+            build = _with_starter_data(run, build)
         clear = _clear_skill_present(build, clear_skill)
         _check_realistic(build, run.goal)
         _check_off_meta(run, build)
         # the original is the starter as its player built it: what it tests is theirs to decide
         attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original,
                                         own_code=run.original_code if own else None)
-        if attempt.broken:
+        if _with_lost_jewel(run, attempt).broken:
             tries_left = run.refuse_new(name, attempt.broken)
             if tries_left:
                 await _runs_call(store.save, run)
@@ -2558,6 +2567,29 @@ def _check_original(run: Run, build: CandidateBuild) -> None:
 
 
 _SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
+
+
+def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
+    """A variation with what only the run's imported starter can give it: its weapon-set data (improve) and
+    its path jewels (improve and refine-meta), as the variation is that same character. Any other build has
+    neither, whatever was written in it."""
+    build = _with_starter_sets(run, build)
+    starter = run.starter_build if run.request.get("mode") in ("improve", "refine-meta") else None
+    if not isinstance(starter, dict) or not starter.get("path_jewels"):
+        return build
+    try:
+        jewels = CandidateBuild.model_validate(starter).path_jewels
+    except ValueError:
+        return build
+    return build.model_copy(update={"path_jewels": jewels})
+
+
+def _with_lost_jewel(run: Run, attempt: Attempt) -> Attempt:
+    """A tree refused for its points, in a run whose starter had a jewel that can't be kept: say that's why."""
+    lost = run.request.get("path_jewel_lost")
+    if lost and attempt.broken and "the passive tree uses" in attempt.broken:
+        attempt.broken = f"{attempt.broken}; {lost}"
+    return attempt
 
 
 def _with_starter_sets(run: Run, build: CandidateBuild) -> CandidateBuild:
@@ -2667,7 +2699,8 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
     if avail.usable:
         prices = [{"unique": u, "price": metagame.price_band(next(
             (x.get("price") for x in avail.snapshot["uniques"] if metagame.norm(x["name"]) == metagame.norm(u)), None))
-            or "no reliable price"} for u in dict.fromkeys(_uniques_in(a.build))]
+            or "no reliable price"} for u in dict.fromkeys(
+                _uniques_in(a.build) + playability.needed_jewels(a.warnings))]
         if prices:
             result["unique_prices"] = {"bands": prices,
                                        "note": "rough weekly price bands from poe.ninja; uniques only, rares not priced"}
@@ -2791,7 +2824,7 @@ async def tune_concept(
         _check_same_concept(run, concept, build)
         _check_realistic(build, run.goal)
         _check_off_meta(run, build)
-        build = _with_starter_sets(run, build)
+        build = _with_starter_data(run, build)
         so_far = run.best_of(concept)
         previous = so_far.build if so_far else None
         build, filled = _with_best_gear(previous, build)
@@ -2808,7 +2841,7 @@ async def tune_concept(
         attempt = await _broken_attempt(build, f"round {concept.rounds_used + 1}: {concept.name}", ctx,
                                         what_changed.strip(), locked_mods=_round_locks(previous, build),
                                         goal_key=run.goal, own_runes=False)  # a round's build is the engine's
-        if attempt.broken:
+        if _with_lost_jewel(run, attempt).broken:
             refused = run.refuse_round(concept_id, attempt.broken)
             await _runs_call(store.save, run)
             if refused["tries_left"]:
@@ -3156,10 +3189,11 @@ def _tags(a: Any) -> list[dict[str, str]]:
 
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
                  warnings: list[str] | None = None) -> list[str]:
-    """What the Boss DPS number assumes: the league's bonus passive point (when the build's `warnings` say it
-    uses it), configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    """What the Boss DPS number assumes: the league's bonus passive point and a tree jewel it needs (when the
+    build's `warnings` say it uses them), configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
+    out += [w for w in warnings or [] if playability.needed_jewels([w])]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -3422,11 +3456,11 @@ async def make_survivable(
         base_build = CandidateBuild.model_validate(a.build)
         own_note = None
         if a.kept_own and a.kept_own.get("unplayable"):  # no re-tuned copy to compare with
-            own_note = ("the user's own build as they gave it, with tree jewels, item quality and other things the "
+            own_note = ("the user's own build as they gave it, with all its tree jewels, item quality and other things the "
                         "sturdier version leaves out")
         elif a.kept_own:
             own_note = ("the re-tuned version of the user's own build, which is what was made sturdier; their own build "
-                        f"as they gave it scores {a.score:,.0f}, with tree jewels, item quality and other things this "
+                        f"as they gave it scores {a.score:,.0f}, with all its tree jewels, item quality and other things this "
                         "version leaves out")
             # the user's own build, kept as they gave it: a sturdier version starts from the engine's copy of it,
             # so it's compared with that copy re-tuned, not with what the copy can't hold

@@ -71,3 +71,13 @@ def test_disable_reasons_that_are_not_about_weapons_are_passed_on():
     assert playability.structural(found) == found
     shield = playability.problems(_summary(), {"mainSkillDisabled": "This skill requires a Shield", "offHand": "None"})
     assert shield[0]["text"].startswith("Worldcutter needs a shield, and the off hand holds nothing")
+
+
+def test_a_path_jewel_that_isnt_used_explains_a_tree_over_its_points():
+    jewel = {"jewel": "From Nothing", "of": "Resonance", "socket": 34483}
+    unused = playability.path_jewel_unused(jewel)
+    text = playability.problems(_summary(passive_points_used=147, path_jewels_unused=[unused]), {})[0]["text"]
+    assert text.endswith(f"league's bonus point); {unused}") and "passive 34483" in unused
+    assert playability.problems(_summary(passive_points_used=100, path_jewels_unused=[unused]), {}) == []
+    note = playability.path_jewel_note(jewel)
+    assert playability.needed_jewels([note, unused]) == ["From Nothing"] and playability.needed_jewels(None) == []

@@ -112,3 +112,22 @@ def test_weapon_set_fields_are_the_importers_and_reach_the_driver_only_when_set(
         CandidateBuild.model_validate({**data, "other_skills": [{"gems": ["Boneshatter"], "weapon_sets": [3]}]})
     with pytest.raises(ValueError):
         CandidateBuild.model_validate({**data, "set2_passives": list(range(61))})
+
+
+FROM_NOTHING = {"jewel": "From Nothing", "of": "Resonance", "socket": 34483}
+SPLIT = {"jewel": "Split Personality", "of": "Shadow", "socket": 11753}
+
+
+def test_path_jewels_are_the_importers_and_one_of_each():
+    build = CandidateBuild.model_validate({**BASE, "path_jewels": [FROM_NOTHING, SPLIT], "set1_passives": [1]})
+    assert build.to_driver()["path_jewels"] == [FROM_NOTHING, SPLIT]
+    assert "path_jewels" not in CandidateBuild.model_validate(BASE).to_driver()
+    assert build.without_import_only().path_jewels == []
+    kept = build.without_import_only(keep_path_jewels=True)
+    assert kept.path_jewels == build.path_jewels and kept.set1_passives == []
+    for bad in ([FROM_NOTHING, {**FROM_NOTHING, "socket": 7}],  # "Limited to: 1"
+                [FROM_NOTHING, {**SPLIT, "socket": 34483}],  # one socket, two jewels
+                [{**SPLIT, "of": "Monk"}], [{**FROM_NOTHING, "jewel": "Megalomaniac"}],
+                [{**FROM_NOTHING, "of": "Resonance\n+500 to Strength"}], [{**FROM_NOTHING, "mods": ["x"]}]):
+        with pytest.raises(ValidationError):
+            CandidateBuild.model_validate({**BASE, "path_jewels": bad})
