@@ -155,12 +155,12 @@ after moving 10 metres; Ferocity spends a Frenzy Charge, Rageforged spends Rage,
 spend flask charges. The optimizer never adds one, and a build that asks for one is scored but
 unverified.
 
-The optimizer also never adds a support whose cost, need or bonus isn't counted right: ones that cost Runic
-Ward or life, need minions, need an ailment they stop the skill inflicting (Immolate, Bleed IV) or have a
+The optimizer also never adds a support whose cost, need or bonus isn't counted right. For example: ones that
+cost Runic Ward or life, need minions, need an ailment they stop the skill inflicting (Immolate, Bleed IV) or have a
 cooldown (Hourglass), Close Combat on a skill that isn't melee, and any that Path of Building marks as no longer
 obtainable. A build that already has one of those whose number can't be trusted keeps it in every version, and
 the result says what isn't counted; it isn't unverified for that. A support another skill uses can be used again,
-as in the game.
+as in the game (Lineage supports, one per character, are never added).
 
 The main skill's mana has to last, too. What comes back each second is regeneration, leech with mana
 on hit, and one mana flask: the build's own (Flask 2), or else a plain one on the best base its level

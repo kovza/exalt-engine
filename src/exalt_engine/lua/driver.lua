@@ -1419,9 +1419,14 @@ local function uncountedSupportReason(gemData, mainSkill)
 	end
 	for _, family in ipairs(type(granted.gemFamily) == "table" and granted.gemFamily or {}) do
 		if family == "GrantsCooldown" then -- Hourglass, Expanse, Execrate, Excise
-			-- (on a hit PoB counts the cooldown in full; still never added, as it only makes the mana last by
-			-- not using the skill)
-			local overTime = mainSkill and mainSkill.skillTypes and mainSkill.skillTypes[SkillType.DamageOverTime]
+			-- (a hit's own damage does wait for the cooldown; burning, bleeding and poison don't, when
+			-- they're 5% of the number or more. Still never added
+			-- without them, as it only makes the mana last by not using the skill. A full channel with a cooldown is
+			-- unverified, so there it may be swapped.)
+			local out = build.calcsTab.mainOutput or {}
+			local perUse = type(out.ExaltPerUse) == "table" and out.ExaltPerUse or {}
+			local overTime = not perUse.mistimed and (mainSkill and mainSkill.skillTypes
+				and mainSkill.skillTypes[SkillType.DamageOverTime] or (tonumber(out.TotalDotDPS) or 0) >= 0.05 * math.max(tonumber(out.CombinedDPS) or 0, 1))
 			return "its cooldown counts for the mana cost but not for the damage over time, which is counted as always on",
 				overTime and true or false
 		end

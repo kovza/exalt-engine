@@ -745,7 +745,7 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     from exalt_engine import server
 
     r = score({**SPARK, "main_skill": {"name": "Spark", "supports": ["Extraction", "Hourglass", "Shock Conduction II"]}})
-    # (Hourglass: on a hit skill Path of Building counts its cooldown in full)
+    # (Hourglass: a hit's own damage waits for its cooldown, and Spark burns for next to nothing)
     assert [u["gem"] for u in r["uncountedSupports"]] == ["Extraction", "Shock Conduction II"]
     summary = server._summarise(r)
     said = [w for w in summary["warnings"] if w.startswith("Path of Building doesn't count all that Extraction")]
@@ -760,6 +760,12 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     # damage over time is counted as always on, whatever the cooldown
     ritual = score({**SPARK, "main_skill": {"name": "Profane Ritual", "supports": ["Hourglass"]}})
     assert [u["gem"] for u in ritual["uncountedSupports"]] == ["Hourglass"]
+    # and so is a hit skill's bleeding
+    slam = {**MASTER_AT_ARMS, "main_skill": {"name": "Boneshatter", "supports": ["Bleed III", "Hourglass"]},
+            "items": [{"base": "Oak Greathammer", "slot": "Weapon 1", "mods": []}]}
+    bled = score(slam)
+    assert bled["damageSplit"]["bleed"] > 0
+    assert [u["gem"] for u in bled["uncountedSupports"]] == ["Hourglass"]
 
 
 def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():
