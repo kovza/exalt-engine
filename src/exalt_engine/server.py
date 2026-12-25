@@ -1764,7 +1764,7 @@ def _better_supports(own: dict[str, Any], tried: list[dict[str, Any]]) -> list[d
 def _show_own_supports(run: Run, a: Any) -> dict[str, Any] | None:
     """The user's own build with better supports, beside an answer that is a re-tuned build or a variation: a small
     step that needs no new gear. The version whose mana lasts when the answer's does too, or when it costs at most
-    MANA_LOSS_LIMIT; otherwise the most damaging one. None when the answer is their own build, or already has such a
+    MANA_LOSS_LIMIT; otherwise the most damaging one. None when the answer is their own build, or has that very
     version beside it."""
     base = run.baseline()
     first = base.attempts[0] if base is not None and base.attempts else None
