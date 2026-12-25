@@ -1378,10 +1378,15 @@ local function supportSetup(ctx, b)
 		-- damage, but without it the skill's number can't be trusted
 		-- and so does a support Path of Building counts without its limit, when the build asked for it
 		-- (the optimizer never adds one: see limitedSupportReason)
+		-- and so does one whose bonus or cost isn't counted right (see uncountedSupportReason): swapping it, or
+		-- keeping it for its number, would both go by a bonus that isn't real
+		-- (a switched-off support isn't part of the build: its place is left alone)
 		-- and so does a support that grants the main skill itself (Impending Doom's Doom Blast...)
 		local keep = (ctx.isResourceSource and ctx.isResourceSource(gem))
 			or (ctx.limitedSupportReason and ctx.limitedSupportReason(gem.gemData))
+			or (ctx.uncountedSupportReason and select(2, ctx.uncountedSupportReason(gem.gemData, mainSkill)))
 			or gem == mainSkill.activeEffect.srcInstance
+			or gem.enabled == false
 		if i > 1 and isSupport(gem.gemData) and not keep then
 			positions[#positions + 1] = i
 		end
@@ -1389,35 +1394,18 @@ local function supportSetup(ctx, b)
 	if #positions == 0 then
 		return nil
 	end
-	-- Supports used by other groups can't be used again.
-	local takenNames, takenFamilies = {}, {}
-	for _, other in ipairs(build.skillsTab.socketGroupList) do
-		if other ~= sg then
-			for _, gem in ipairs(other.gemList or {}) do
-				if isSupport(gem.gemData) then
-					takenNames[gem.gemData.name] = true
-					for _, f in ipairs(gemFamilies(gem.gemData)) do
-						takenFamilies[f] = true
-					end
-				end
-			end
-		end
-	end
+	-- A support another skill has can be used again (the game dropped that limit in 0.3.0). Lineage supports, still
+	-- one per character, are never added.
 	local alternatives, seenNames = {}, {}
 	for _, id in ipairs(sortedKeys(data.gems)) do
 		local g = data.gems[id]
 		if isSupport(g) and not (g.tags and g.tags.lineage) and type(g.name) == "string"
-			and #g.name <= 80 and g.name:match(GEM_NAME_PATTERN) and not seenNames[g.name] and not takenNames[g.name]
+			and #g.name <= 80 and g.name:match(GEM_NAME_PATTERN) and not seenNames[g.name]
 			and not (ctx.limitedSupportReason and ctx.limitedSupportReason(g))
+			and not (ctx.uncountedSupportReason and ctx.uncountedSupportReason(g, mainSkill))
 			and calcLib.canGrantedEffectSupportActiveSkill(g.grantedEffect, mainSkill) then
-			local clash = false
-			for _, f in ipairs(gemFamilies(g)) do
-				clash = clash or takenFamilies[f]
-			end
-			if not clash then
-				seenNames[g.name] = true
-				alternatives[#alternatives + 1] = g
-			end
+			seenNames[g.name] = true
+			alternatives[#alternatives + 1] = g
 		end
 	end
 	t_sort(alternatives, function(a, b2)
@@ -1472,6 +1460,9 @@ local function applyGems(setup, gems)
 			gem.level, gem.quality = 1, 0
 		end
 		gem.displayEffect = nil
+		-- PoB counts a build's support colours from this, and only sets it on a full calculation: left alone, a
+		-- trial would have the last build's colours (positions hold no switched-off gems, which have none)
+		gem.supportEffect = { grantedEffect = gems[k].grantedEffect, isSupporting = {} }
 	end
 end
 
@@ -2394,7 +2385,9 @@ function M.optimize(b, options, ctx)
 	-- follow it), and checked again for every variant at the end.
 	local askedPref, askedSplit = b.attribute_preference, b.attribute_split
 	-- (a quarter of the time budget at most: the search needs the rest)
+	local trials = 0
 	local pref, split, _, cut = pickAttributes(ctx, b, opts, tracker.start + opts.time_budget_s / 4, function()
+		trials = trials + 1
 		tracker.progress(0, 1, "picking attribute passives")
 	end)
 	tracker.timedOut = tracker.timedOut or cut
@@ -2407,11 +2400,16 @@ function M.optimize(b, options, ctx)
 	end
 	-- each variant is assembled once, plus the trials that pick its attribute passives: the build as it
 	-- is, each attribute alone, and up to two splits for each (a repeat isn't assembled again), then the
-	-- pick itself
-	local perVariant = ctx.pickAttributes and 11 or 1
+	-- pick itself. The first pick shows how many trials this build takes (unless the clock cut it short).
+	local perVariant = ctx.pickAttributes and (cut and 11 or trials + 1) or 1
 	-- (with the sustain fix on, one more variant and the assembly before the fix: off, the search keeps its time)
 	local fixOn = opts.sustain_evaluations > 0 and 1 or 0
-	local reserve = assembleTime * ((opts.top_n + fixOn) * perVariant + 0.5 + fixOn) + 0.1
+	local function reserveFor(each)
+		return assembleTime * ((opts.top_n + fixOn) * each + 0.5 + fixOn) + 0.1
+	end
+	-- On a slow or busy computer the trials would leave the search nothing. They stop at the clock by themselves
+	-- (each variant is still built), so they only get what's left of half the time.
+	local reserve = m_max(reserveFor(1), m_min(reserveFor(perVariant), opts.time_budget_s / 2))
 	local searchEnd = {
 		evals = opts.max_evaluations,
 		time = tracker.start + m_max(opts.time_budget_s - reserve, assembleTime),

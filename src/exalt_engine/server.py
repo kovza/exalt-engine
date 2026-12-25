@@ -379,6 +379,12 @@ def _full_channel(raw: Any) -> dict[str, Any] | None:
     out: dict[str, Any] = {"stages": int(stages), "channel_seconds": round(time, 2), "release_seconds": release}
     text = (f"assumes full {int(stages)}-stage Channels back to back ({time:.2f} s each), never interrupted, and "
             f"{release:g} s for each release, which is our assumption (Path of Building doesn't count it). We also assume the release costs no mana")
+    counted, setting = _finite(raw.get("countedSeconds")), _finite(raw.get("settingSeconds"))
+    if counted is not None:
+        out["channelling_seconds_counted"] = int(counted)
+        text += (f". Bonuses that grow while you Channel count that time, in whole seconds as Path of Building does "
+                 f"({int(counted)}"
+                 + (f", in place of the {setting:g} set in the build" if setting and setting != counted else "") + ")")
     beside = []
     one, shown, own = _finite(raw.get("oneStage")), _finite(raw.get("pobPerUse")), _finite(raw.get("pobStages"))
     if one is not None:
@@ -432,6 +438,17 @@ def _limited_verdict(raw: Any) -> str | None:
     if not parts:
         return None
     return "Path of Building counts a support's bonus but not its limit (" + "; ".join(parts[:4]) + ")"
+
+
+_UNCOUNTED = "Path of Building doesn't count all that "
+
+
+def _uncounted_supports(raw: Any) -> list[str]:
+    """A line for each support the main skill has whose bonus or cost isn't counted right (driver.lua
+    UNCOUNTED_SUPPORTS): the optimizer never adds one, and a build that has one says so."""
+    return [f"{_UNCOUNTED}{u['gem'][:60]} does or needs: {u['reason'][:200]}. The optimizer never adds it"
+            for u in (raw if isinstance(raw, list) else [])
+            if isinstance(u, dict) and isinstance(u.get("gem"), str) and isinstance(u.get("reason"), str)][:6]
 
 
 def _flask_text(flask: Any) -> str:
@@ -568,6 +585,7 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     if limited:
         summary["limited_supports"] = [u["gem"] for u in result["limitedSupports"]
                                        if isinstance(u, dict) and isinstance(u.get("gem"), str)][:4]
+    summary["warnings"].extend(_uncounted_supports(result.get("uncountedSupports")))
     for extra in (_per_use_verdict(result.get("perUse")), limited, sustain):
         if extra:
             unverified = f"{unverified}; also, {extra}" if unverified else extra
@@ -3200,10 +3218,10 @@ def _tags(a: Any) -> list[dict[str, str]]:
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
                  warnings: list[str] | None = None) -> list[str]:
     """What the Boss DPS number assumes: the league's bonus passive point and a tree jewel it needs (when the
-    build's `warnings` say it uses them), configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
-    out += [w for w in warnings or [] if playability.needed_jewels([w])]
+    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith(_UNCOUNTED)]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")

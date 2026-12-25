@@ -37,7 +37,7 @@ ENEMY_STAT_KEYS = frozenset({
 #      runes and soul cores replaced
 #   6: a totem's mana cost counted for keeping it up, not for placing totems nonstop; when paying for mana costs
 #      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains;
-#      Flameblast scored as full 10-stage channels
+#      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted
 SCORE_VERSION = 6
 
 

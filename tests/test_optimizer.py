@@ -14,7 +14,7 @@ import pytest
 
 from exalt_engine.build_format import CandidateBuild, Gem
 from exalt_engine.optimize import apply_variant, optimize_build
-from exalt_engine.pob import PobEngine
+from exalt_engine.pob import LUA_DIR, PobEngine
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 EXAMPLE_NAMES = ["candidate-build", "candidate-build-titan", "candidate-build-deadeye"]
@@ -833,6 +833,64 @@ def test_the_optimizer_never_adds_a_support_whose_limit_pob_doesnt_count():
     best = asked["variants"][0]
     assert "Hit and Run" in best["main_supports"]
     assert [u["gem"] for u in best["result"]["limitedSupports"]] == ["Hit and Run"]
+
+
+NEVER_ADDED = {"Scouring Flame", "Runic Infusion", "Runic Extraction", "Fist of Kalguur", "Extraction", "Sacrificial Offering",
+               "Guatelitzi's Ablation", "Minion Pact I", "Minion Pact II", "Living Lightning I", "Living Lightning II",
+               "Inexorable Critical", "Bleed IV", "Immolate", "Elemental Focus", "Acute Affliction", "Hourglass", "Expanse",
+               "Execrate", "Excise", "Bloodlust", "Overextend"}
+
+
+@needs_pob
+def test_the_never_added_supports_are_still_path_of_buildings():
+    # the list goes by PoB's own ids: a rename there would quietly let one back in
+    source = (LUA_DIR / "driver.lua").read_text(encoding="utf-8")
+    ids = re.findall(r"^\t(Support\w+) = ", source[source.index("local UNCOUNTED_SUPPORTS"):source.index("local COOLDOWN")], re.M)
+    data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
+    assert len(ids) == 18
+    assert [i for i in [*ids, "SupportCloseCombatPlayer", "SupportCloseCombatPlayerTwo"] if f'skills["{i}"]' not in data] == []
+    assert data.count('gemFamily = { "GrantsCooldown"') >= 4
+
+
+@slow
+@needs_pob
+def test_the_optimizer_never_adds_a_support_whose_cost_isnt_counted():
+    data = json.loads((EXAMPLES / "candidate-build-titan.json").read_text())
+    data["main_skill"]["supports"] = ["Immolate", *data["main_skill"]["supports"][1:]]
+    result = optimize_build(engine, CandidateBuild.model_validate(data), {"top_n": 3, "max_evaluations": 600})
+    for variant in result["variants"]:
+        # the build's own stays in its place, and no other comes in
+        assert NEVER_ADDED & set(variant["main_supports"]) == {"Immolate"}
+        assert [u["gem"] for u in variant["result"]["uncountedSupports"]] == ["Immolate"]
+
+
+@slow
+@needs_pob
+def test_a_support_another_skill_has_can_be_used_again():
+    data = json.loads((EXAMPLES / "candidate-build-titan.json").read_text())
+    options = {"top_n": 1, "max_evaluations": 600}
+    alone = optimize_build(engine, CandidateBuild.model_validate(data), options)["variants"][0]
+    used = [s for s in alone["main_supports"] if s not in data["main_skill"]["supports"]]
+    assert used  # (the search brought in supports of its own)
+    data["other_skills"] = [*data.get("other_skills", []), {"gems": [{"name": "Leap Slam"}, {"name": used[0]}]}]
+    shared = optimize_build(engine, CandidateBuild.model_validate(data), options)["variants"][0]
+    assert used[0] in shared["main_supports"]
+
+
+@needs_pob
+def test_a_switched_off_support_stays_switched_off():
+    xml = engine.score(example("candidate-build").to_driver())["xml"]
+    main = engine.score_xml(xml)["mainSkill"]
+    gems = re.findall(r"<Gem [^>]*/>", xml)
+    support = next(g for g in gems[[i for i, g in enumerate(gems) if f'nameSpec="{main}"' in g][0] + 1:])
+    off = xml.replace(support, support.replace('enabled="true"', 'enabled="false"'), 1)
+    assert off != xml
+    name = re.search(r'nameSpec="([^"]+)"', support)[1]
+    result = engine.optimize_xml(off, {"top_n": 1, "max_evaluations": 400})
+    for variant in result["variants"]:
+        again = re.search(rf'<Gem [^>]*nameSpec="{re.escape(name)}"[^>]*/>', variant["result"].get("xml") or variant["xml"])
+        assert again and 'enabled="false"' in again[0]
+        assert engine.score_xml(variant["xml"])["stats"]["CombinedDPS"] == pytest.approx(variant["objective"], rel=1e-6)
 
 
 # -- skill groups an item grants (imported builds) ----------------------------------------

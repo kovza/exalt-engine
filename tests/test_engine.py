@@ -530,6 +530,28 @@ def test_flameblast_is_scored_as_full_channels_with_the_release():
     assert three["stats"]["CombinedDPS"] == pytest.approx(r["stats"]["CombinedDPS"], rel=1e-6)
 
 
+def test_burgeon_counts_the_full_channels_own_time():
+    slow = {**FLAMEBLAST, "main_skill": {"name": "Flameblast", "supports": ["Burgeon II"]}}
+    plain, r = score(FLAMEBLAST), score(slow)
+    full = r["perUse"]["fullChannel"]
+    assert full["countedSeconds"] == int(full["channelTime"] + 1e-4) >= 2 and full["settingSeconds"] == 0
+    # 20% more damage a second, up to 40%
+    assert r["perUse"]["perUse"] == pytest.approx(plain["perUse"]["perUse"] * 1.4, rel=1e-3)
+    assert "countedSeconds" not in plain["perUse"]["fullChannel"]  # nothing in it grows while channelling
+    # Path of Building's own number has the build's own setting, and the build's own setting changes nothing else
+    assert full["pobPerUse"] == pytest.approx(plain["perUse"]["fullChannel"]["pobPerUse"], rel=1e-3)
+    for seconds in (1, 9):
+        again = engine.score_xml(r["xml"], {"multiplierChannelling": seconds})
+        assert again["stats"]["CombinedDPS"] == pytest.approx(r["stats"]["CombinedDPS"], rel=1e-6)
+        assert again["perUse"]["fullChannel"]["settingSeconds"] == seconds
+        assert again["perUse"]["fullChannel"]["pobPerUse"] > full["pobPerUse"]
+    # with a channel under 2 seconds only 1 is counted
+    ring = {"base": "Gold Ring", "slot": "Ring 1", "mods": ["60% increased Cast Speed"]}
+    fast, bare = score({**slow, "items": [ring]}), score({**FLAMEBLAST, "items": [ring]})
+    assert 1 <= fast["perUse"]["fullChannel"]["channelTime"] < 2 and fast["perUse"]["fullChannel"]["countedSeconds"] == 1
+    assert fast["perUse"]["perUse"] == pytest.approx(bare["perUse"]["perUse"] * 1.2, rel=1e-3)
+
+
 @pytest.mark.parametrize(("support", "says"), [("Spell Totem", "when you Channel it yourself"),
                                                 ("Hourglass", "it has a cooldown")])
 def test_flameblast_that_isnt_channelled_back_to_back_is_unverified(support, says):
@@ -717,6 +739,19 @@ def test_supports_whose_limit_pob_doesnt_count_make_the_number_unverified():
         assert summary["unverified"].startswith("Path of Building counts a support's bonus but not its limit")
     plain = score({**MASTER_AT_ARMS, "main_skill": {"name": "Charged Slash", "supports": ["Heft"]}, "items": SWORD})
     assert "limitedSupports" not in plain
+
+
+def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
+    from exalt_engine import server
+
+    r = score({**SPARK, "main_skill": {"name": "Spark", "supports": ["Extraction", "Hourglass"]}})
+    assert [u["gem"] for u in r["uncountedSupports"]] == ["Extraction", "Hourglass"]
+    summary = server._summarise(r)
+    said = [w for w in summary["warnings"] if w.startswith("Path of Building doesn't count all that Extraction")]
+    assert len(said) == 1 and "spends life" in said[0]
+    assert "Extraction" not in (summary.get("unverified") or "")
+    assert said[0] in server._assumptions([], None, None, summary["warnings"])  # (the card and the viewer show it)
+    assert "uncountedSupports" not in score(SPARK)
 
 
 def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():
