@@ -517,6 +517,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       if (r.sustain_fix) notes.push(note('plain', 'Mana fix', text(r.sustain_fix)));
       if (r.as_imported) notes.push(note('plain', 'As imported', text(r.as_imported)));
       if (r.vs_original && r.vs_original.original_note) notes.push(note('plain', 'Original', text(r.vs_original.original_note)));
+      if (r.own_supports && r.own_supports.summary) notes.push(note('plain', 'Your build', text(r.own_supports.summary, 1000)));
       if (r.runes_note) notes.push(note('info', 'Runes', text(r.runes_note)));
       const fellBack = r.mode_fallback && typeof r.mode_fallback === 'object';
       if (r.mode_note) {

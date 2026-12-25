@@ -134,6 +134,9 @@ class Attempt:
     # improve: the user's own build exactly as they gave it, when this original is another version of it
     # ({score, stats, unverified, pob_code, full_dps}): always shown, and what a gain is counted from
     as_given: dict[str, Any] | None = None
+    # improve: the user's own build with better supports, when the search found some (server._better_supports, the
+    # most damaging first): said beside an answer that isn't their build
+    own_supports: list[dict[str, Any]] | None = None
 
 
 @dataclass
