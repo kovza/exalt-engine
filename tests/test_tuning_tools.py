@@ -1804,7 +1804,7 @@ def test_a_re_tuned_build_that_can_last_and_beat_theirs_comes_first_as_a_variati
     # a gain is counted between versions whose mana lasts
     assert server._like_for_like(base, tuning.as_given(base))[:2] == (3000, 1000)
     # a variation with the same numbers ranks the same, and one that beats only the pasted build doesn't replace it
-    run = tuning.Run.new({"mode": "improve"})
+    run = tuning.Run.new({"mode": "improve", "original": {"source": "code", "skill": "Spark", "ascendancy": "Stormweaver"}})
     run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
     twin = tuning.Attempt(round=0, score=5000, stats={}, unverified=base.unverified, sustain_fix=dict(fix))
     assert run.order(twin) == run.order(base) > run.order(tuning.Attempt(round=0, score=2000, stats={}))
@@ -1817,7 +1817,12 @@ def test_a_re_tuned_build_that_can_last_and_beat_theirs_comes_first_as_a_variati
     unsure["summary"]["unverified"] = "it spends charges"
     out = server._with_own_build(unsure, _made(1000, name="mine"))
     assert out["score"] == 1000 and out["sustain_fix"]["other_version"]["pob_code"] == "code-paid"
-    assert "3,000 with mana that lasts" in out["sustain_fix"]["summary"]
+    assert "3,000 with mana that lasts" in out["sustain_fix"]["summary"] and "own number is unverified" in out["sustain_fix"]["summary"]
+    # the report says that their own build's mana lasts, beside an answer whose mana may not
+    result = {}
+    server._annotate_result(result, run, run.concepts[0], base, server._meta_availability())
+    assert result["vs_original"]["gain"] == "+200%" and result["vs_original"]["original_score"] == 1000
+    assert "Your build as you gave it deals 1,000, and its mana lasts." in result["vs_original"]["original_note"]
     # a variation's gain is counted from theirs, not from the re-tuned build beside it
     first = tuning.as_given(server._attempt(out))
     more = tuning.Attempt(round=0, score=6000, stats={}, unverified=f"{tuning.CANT_SUSTAIN}: x")
