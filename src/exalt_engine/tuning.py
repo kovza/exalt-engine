@@ -576,6 +576,7 @@ class Run:
         _guard(attempt)
         before = self.best_of(c)
         order, order_before = self.order(attempt), self.order(before) if before else None
+        over, over_before = self.over_theirs(attempt), bool(before) and self.over_theirs(before)
         best_before = order_before[2] if order_before else 0.0
         self.tries.pop(c.id, None)
         c.rounds_used += 1
@@ -584,9 +585,9 @@ class Run:
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
         now_best = self.best_of(c) is attempt
-        if now_best and order_before and order[:2] != order_before[:2]:
-            # its first fully counted build, or its first that may replace the user's own: progress, whatever the
-            # number
+        if now_best and order_before and (order[:2] != order_before[:2] or over != over_before):
+            # its first fully counted build, or its first that may replace the user's own (or go before their version
+            # whose mana lasts): progress, whatever the number
             best_before = 0.0
         promoted = None
         gain = None
@@ -609,7 +610,8 @@ class Run:
             c.broken_streak = 0
             gain = (order[2] - best_before) / best_before if best_before > 0 else None
             too_weak = bool(order_before) and order_before[0] and not order[0]
-            unverified_now = bool(order_before) and not now_best and not too_weak and order_before[1] and not order[1]
+            unverified_now = bool(order_before) and not now_best and not too_weak and not order[1] and (
+                order_before[1] or (over_before and not over))
             if unverified_now or too_weak:
                 # a bigger number that isn't fully counted is no gain over a fully counted build, nor is one of a
                 # build that can't be the answer

@@ -184,7 +184,7 @@ you get both versions, each with its number and its own link. This step is sized
 the search, so the answer doesn't depend on how fast your computer is.
 
 A build that can't pay is marked **Mana may not sustain**, with how much of the time it could keep
-going, and is unverified: it never beats a build whose mana lasts. When it has a version that pays,
+going, and is unverified: it never beats a build whose mana lasts (but see Improve, below). When it has a version that pays,
 runs rank it by that version's number. It says "may" because Path of Building leaves some mana out,
 such as the leech of Mark of Siphoning and Font of Mana or what Mana Remnants give. When you improve
 your own build, the two are compared like for like: with the mana of both lasting, or else both at

@@ -1397,8 +1397,11 @@ def test_why_the_answer_was_picked():
         def order(self, a):
             return True, tuning.counted(a) is not None, 0.0
 
-        def over_theirs(self, a):
-            return False
+        def baseline(self):
+            return None
+
+        def own_lasting(self):
+            return None
 
     counted, unverified = SimpleNamespace(unverified=None), SimpleNamespace(unverified="x")
     assert server._picked_because(R([]), (None, counted, "cheaper")) == "cheaper uniques, within 5% of the best"
@@ -2200,9 +2203,9 @@ def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(mon
 def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monkeypatch):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
 
-    def report(*variations, retuned=None):
+    def report(*variations, retuned=None, tried=((900, True),)):
         run = tuning.Run.new({"mode": "improve"})
-        base = server._with_own_build(retuned or _made(500), _made(1000, False, name="mine"), [_swapped(900)])
+        base = server._with_own_build(retuned or _made(500), _made(1000, False, name="mine"), [_swapped(*x) for x in tried])
         run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
         for i, v in enumerate(variations):
             run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
@@ -2216,7 +2219,13 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
     assert "82% less Boss DPS (900)" in r["sustain_fix"] and "your own build with other supports (900" in r["unverified"]
     assert "own_supports" not in r  # (that's the version beside it)
     row = next(c for c in out["concepts"] if c["outcome"] == "answer")
-    assert row["picked_because"] == "over 30% stronger than your own version whose mana lasts, shown beside this one"
+    assert row["picked_because"] == "your own version whose mana lasts, shown beside this one, deals over 30% less"
+    assert not any("can't win" in x["text"] for x in row["tags"])
+    # theirs that lasts is beside a stronger one of theirs: it goes beside the variation that beats both
+    for tried, lasting in (([(1500, False), (900, True)], 900), ([(695, True)], 695)):
+        r = report(_made(5000, False), tried=tried)["result"]
+        assert r["score"] == 5000 and r["other_version"]["score"] == lasting and f"({lasting} Boss DPS)" in r["unverified"]
+        assert server.pobcode.decode(server.Path(r["other_version"]["code_file"]).read_text().strip()) == f"<swapped{lasting}/>"
     # over the re-tuned build that leads theirs, too: theirs stays beside it
     r = report(_made(6000, False), retuned=_made(5000, False))["result"]
     assert r["score"] == 6000 and r["other_version"]["score"] == 900
@@ -2224,6 +2233,45 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
     assert report(_made(1285, False))["result"]["score"] == 900
     assert report(_made(5000, False), _made(1300))["result"]["score"] == 1300
     assert report(_made(5000, False), _made(905))["result"]["score"] == 5000
+
+
+def test_a_cheaper_build_never_goes_first_where_it_may_not(monkeypatch):
+    # its price can't make up for a number that isn't comparable, or for losing to the user's own build
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    monkeypatch.setattr(metagame, "cost_tiebreak", lambda a, b, snapshot: {"cheaper": "b", "note": "cheaper"})
+    usable = metagame.Availability(object(), "", "ok")
+    odd = _made(4900)
+    odd["summary"]["unverified"] = "part of its cost isn't counted"
+    for retuned, rows, wins in ((_made(500), [_made(5000, False), odd], 5000),
+                                (_made(4950, False), [_made(5000, False), _made(4900, False)], 5000),
+                                (_made(500), [_made(1300, False), _made(1280, False)], 1300),
+                                (_made(500), [_made(5000, False), _made(4900, False)], 4900)):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(retuned, _made(1000, False, name="mine"), [_swapped(900)])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for i, v in enumerate(rows):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
+        assert server._answer(run, usable)[1].score == wins
+
+
+def test_tuning_rounds_are_judged_by_what_may_go_before_the_users_own_build(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+
+    def rounds(first, second):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(_made(500), _made(1000, False, name="mine"), [_swapped(900)])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for i, v in enumerate((first, _made(600), _made(610))):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
+        run.close_first_pass()
+        run.concepts[1].status = tuning.KEPT
+        return run.record_round("c2", server._attempt(second)), run.best_of(run.concepts[1]).score
+
+    odd = lambda score: {**(m := _made(score)), "summary": {**m["summary"], "unverified": "its cost isn't counted"}}  # noqa: E731
+    out, best = rounds(odd(8000), _made(5000, False))
+    assert best == 5000 and out["verdict"].startswith("keep going") and "unchanged" not in out["verdict"]
+    out, best = rounds(_made(1700, False), odd(5200))
+    assert best == 1700 and "best so far unchanged" in out["verdict"] and out["gain"] <= 0
 
 
 def test_improve_keeps_the_users_own_build_when_the_retune_is_weaker(monkeypatch):
