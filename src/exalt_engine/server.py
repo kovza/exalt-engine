@@ -1761,28 +1761,33 @@ def _better_supports(own: dict[str, Any], tried: list[dict[str, Any]]) -> list[d
     return sorted(out, key=lambda x: -x["score"])
 
 
-def _theirs_beside(run: Run, a: Any) -> dict[str, Any] | None:
-    """For a variation that goes before the user's own version whose mana lasts: that version beside it, in a
-    sustain_fix like _with_own_build's, whether it leads their original (tuning over_theirs) or is beside a stronger
-    version of theirs that the variation beats. None for any other build."""
-    base, after = run.baseline(), run.own_lasting()
-    own = base.best if base is not None else None
-    if not after or a is own:
+def _lasting_beside(run: Run, a: Any) -> dict[str, Any] | None:
+    """For a build whose mana may not last that goes before every one whose mana does (tuning over_lasting): the
+    strongest of those beside it, in a sustain_fix like _with_own_build's. None for any other build, and for one that
+    has that version of its own beside it already."""
+    best = run.best_lasting() if run.over_lasting(a) else None
+    base = run.baseline()
+    if best is None or best[2] is a or (tuning.counted(a) or 0) >= best[0] or (best[1] is None and a is base.best):
         return None
+    after, holder, build = best
+    own = base.best
     other = (own.sustain_fix or {}).get("other_version") or {}
-    if run.over_theirs(a):
-        if own.kept_own:
-            other = {"what": f"your own build with other supports ({_swaps_text(own.kept_own.get('swaps') or [])}), which pays "
-                             "for its mana", "pob_code": own.pob_code, "build": None}
-    elif (not own.kept_own or not own.unverified or not other.get("sustains") or other.get("score") != round(after, 1)
-          or not a.unverified or tuning.other_reason(a.unverified) or not run.may_replace_own(a)
-          or tuning.beats(tuning.counted(a), after)):
-        return None
+    if holder is None:
+        whose = "your own build with other supports"
+        if own.kept_own and not own.unverified:
+            other = {"what": f"{whose} ({_swaps_text(own.kept_own.get('swaps') or [])}), which pays for its mana",
+                     "pob_code": own.pob_code, "build": None}
+    else:
+        whose = ("your build as re-tuned here" if build is own else "another round of this build"
+                 if any(x is a for x in holder.attempts) else f"{holder.name}, another build here")
+        version = (build.sustain_fix or {}).get("other_version") or {} if build.unverified else {
+            "pob_code": build.pob_code, "build": build.build}
+        other = {"what": f"{whose}, which pays for its mana", "pob_code": version.get("pob_code"), "build": version.get("build")}
     cost = round((a.score - after) / a.score * 100, 1)
     return {"damage_before": round(a.score, 1), "damage_after": round(after, 1), "cost_pct": cost, "changes": [],
-            "over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100,
+            "over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100, "whose": whose, "theirs": holder is None,
             "summary": (f"This build deals more ({a.score:,.0f}), but its mana may not sustain by Path of Building's numbers; "
-                        f"your own build with other supports pays for its mana, for {cost:g}% less Boss DPS ({after:,.0f}), more "
+                        f"{whose} pays for its mana, for {cost:g}% less Boss DPS ({after:,.0f}), more "
                         f"than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first"),
             "other_version": {**other, "sustains": True, "score": round(after, 1), "vs_this": f"{after / a.score - 1:+.1%}"}}
 
@@ -1801,7 +1806,7 @@ def _show_own_supports(run: Run, a: Any) -> dict[str, Any] | None:
     found, lasting = sets[0], next((x for x in sets if x["lasts"]), None)
     if lasting and (sustains or round(1 - lasting["score"] / found["score"], 3) <= MANA_LOSS_LIMIT):
         found = lasting
-    beside = _theirs_beside(run, a) or (a.sustain_fix if a is first else None) or {}
+    beside = _lasting_beside(run, a) or (a.sustain_fix if a is first else None) or {}
     if (beside.get("other_version") or {}).get("pob_code") == found["pob_code"]:
         return None
     swaps, costs = found["swaps"], found.get("mana_cost")
@@ -2316,7 +2321,8 @@ def _answer(run: Run, avail: metagame.Availability) -> tuple[Any, Any, str | Non
         if floor is not None and (order[2] <= floor or not run.may_replace_own(a)):
             continue
         # never trade a fully counted answer for an unverified one, or for one that can't replace the user's own
-        if run.place(a)[:3] != run.place(top_a)[:3]:
+        # (nor one that lasts for one a stronger build here would go before)
+        if run.place(a)[:3] != run.place(top_a)[:3] or not run.may_lead(a):
             continue
         if order[2] < top_score * (1 - metagame.TIE_WITHIN):
             continue
@@ -2788,11 +2794,12 @@ def _run_hint(run: Run, a: Any) -> str:
     base = run.baseline()
     own = base.best if base is not None and base.status != tuning.DROPPED else None
     paid = tuning.counted(a)
-    if own is not None and own is not a and (theirs := run.theirs_to_pass()) and not tuning.other_reason(a.unverified) and not (
-            tuning.beats(paid, theirs[0])):
+    if own is not None and own is not a and (best := run.best_lasting()) and not tuning.other_reason(a.unverified) and (
+            best[2] is not a and best[0] > (paid or 0)):
+        whose = "The user's own build with other supports" if best[1] is None else "The strongest build here whose mana lasts"
         return _unverified_hint(a.unverified, how=(
-            f"The user's own build with other supports deals {theirs[0]:,.0f} with mana that lasts: a build whose mana may not "
-            f"last goes before it only if that's the strongest build here and theirs deals over {MANA_LOSS_LIMIT:.0%} less. "))
+            f"{whose} deals {best[0]:,.0f}{' with mana that lasts' if best[1] is None else ''}: a build whose mana may not last "
+            f"goes before it only if that's the strongest build here and the one that lasts deals over {MANA_LOSS_LIMIT:.0%} less. "))
     if own is None or not (own.kept_own or own.as_given) or tuning.counted(own) is not None or all(run.order(a)[:2]) or (
             tuning.other_reason(a.unverified)):
         return _unverified_hint(a.unverified, paid)
@@ -3322,7 +3329,7 @@ async def tuning_report(
         if getattr(a, "full_dps", None):
             result["full_dps"] = a.full_dps  # both weapon sets' skills, an estimate beside Boss DPS
         # (a variation before their version whose mana lasts has that one beside it)
-        fix = (_theirs_beside(run, a) if answer and a is answer[1] else None) or a.sustain_fix
+        fix = (_lasting_beside(run, a) if answer and a is answer[1] else None) or a.sustain_fix
         if isinstance(fix, dict) and fix.get("summary"):
             result["sustain_fix"] = fix["summary"]  # what paying for its mana cost cost
             other = _show_other_version(fix)
@@ -3622,7 +3629,10 @@ def _why_unverified_won(a: Any, run: Run) -> str:
         return (f" It is your own build, {tuning.own_words(a)}: any version here whose mana lasts deals over "
                 f"{MANA_LOSS_LIMIT:.0%} less{_or_no_better(run)}.")
     paid = tuning.counted(a) if run.order(a)[1] else None
-    if _own_beside(a) or _theirs_beside(run, a):
+    if (beside := _lasting_beside(run, a)) and not beside["theirs"]:
+        return (f" The build beside it, {beside['whose']}, has mana that lasts ({beside['damage_after']:,.0f} Boss DPS), "
+                f"for over {MANA_LOSS_LIMIT:.0%} less.")
+    if beside or _own_beside(a):
         paid = run.own_lasting()
         return f" The version beside it whose mana lasts is your own build with other supports ({paid:,.0f} Boss DPS), for over {MANA_LOSS_LIMIT:.0%} less."
     return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
@@ -3677,7 +3687,9 @@ def _picked_because(run: Run, answer: Any) -> str:
             f"your own build, {tuning.own_words(answer[1])}: no version here beat it by the rule for mana that may not last"
             if getattr(answer[1], "kept_own", None) and answer[1].unverified else
             f"your own version whose mana lasts, shown beside this one, deals over {MANA_LOSS_LIMIT:.0%} less"
-            if _theirs_beside(run, answer[1]) else
+            if (beside := _lasting_beside(run, answer[1])) and beside["theirs"] else
+            f"the strongest build here whose mana lasts, shown beside this one, deals over {MANA_LOSS_LIMIT:.0%} less"
+            if beside else
             f"best of the unverified builds ({_none_counted(run)})"
             if answer[1].unverified and not run.order(answer[1])[1] else
             f"your own build, {tuning.own_words(answer[1])}: a build made here is stronger, but by under "

@@ -1400,8 +1400,8 @@ def test_why_the_answer_was_picked():
         def baseline(self):
             return None
 
-        def own_lasting(self):
-            return None
+        def over_lasting(self, a):
+            return False
 
     counted, unverified = SimpleNamespace(unverified=None), SimpleNamespace(unverified="x")
     assert server._picked_because(R([]), (None, counted, "cheaper")) == "cheaper uniques, within 5% of the best"
@@ -2018,7 +2018,11 @@ def test_a_variation_must_beat_the_users_own_build_by_over_1_percent(monkeypatch
     led = run_with(beside, (4000, False))
     led.concepts[1].attempts[0].sustain_fix = {"over_limit": True, "damage_before": 4000, "damage_after": 905}
     assert led.best()[0].name == "Mine"
-    assert run_with(beside, (915, True)).best()[0].name == "V0"
+    # (one that lasts and beats theirs is shown beside the re-tuned build instead, unless it's within 30% of it)
+    assert run_with(beside, (915, True)).best()[0].name == "Mine"
+    assert server._lasting_beside(ahead := run_with(beside, (915, True)), ahead.best()[1])["damage_after"] == 915
+    assert run_with(beside, (3400, True)).best()[0].name == "Mine"
+    assert run_with(beside, (3600, True)).best()[0].name == "V0"
     # a re-tuned build that is far stronger, by a version of its own that lasts, is never described by theirs
     fix = {"damage_before": 5000, "damage_after": 3000, "over_limit": True, "cost_pct": 40,
            "other_version": {"score": 3000, "sustains": True, "pob_code": "code-paid", "build": None}}
@@ -2229,10 +2233,46 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
     # over the re-tuned build that leads theirs, too: theirs stays beside it
     r = report(_made(6000, False), retuned=_made(5000, False))["result"]
     assert r["score"] == 6000 and r["other_version"]["score"] == 900
-    # within 30%, theirs stays first; a build whose mana lasts and beats theirs comes before the 5,000
+    # within 30%, theirs stays first
     assert report(_made(1285, False))["result"]["score"] == 900
-    assert report(_made(5000, False), _made(1300))["result"]["score"] == 1300
-    assert report(_made(5000, False), _made(905))["result"]["score"] == 5000
+    # the strongest whose mana lasts is what's beside it, from over 1% above theirs
+    assert report(_made(5000, False), _made(905))["result"]["other_version"]["score"] == 900
+    for rows in ([_made(5000, False), _made(912)], [_made(912), _made(5000, False)]):
+        out = report(*rows)
+        r, name = out["result"], next(c["name"] for c in out["concepts"] if c["best_so_far"] == 912).split(": ")[-1]
+        assert r["score"] == 5000 and r["other_version"]["score"] == 912
+        assert r["other_version"]["what"] == f"{name}, another build here, which pays for its mana"
+        assert "81.8% less Boss DPS (912)" in r["sustain_fix"] and f"{name}, another build here, has mana" in r["unverified"]
+        row = next(c for c in out["concepts"] if c["outcome"] == "answer")
+        assert row["picked_because"] == ("the strongest build here whose mana lasts, shown beside this one, deals over 30% less")
+        assert not out.get("unverified_rivals")
+    # it goes first itself when it's at most 30% behind
+    r = report(_made(5000, False), _made(3500))
+    assert r["result"]["score"] == 3500 and [x["score"] for x in r["unverified_rivals"]] == [5000]
+    assert report(_made(5000, False), _made(3490))["result"]["score"] == 5000
+    # the same whichever of theirs leads, and for a stronger build with a version of its own that lasts
+    for tried in ([(1500, False), (900, True)], [(695, True)], []):
+        r = report(_made(5000, False), _made(1300), tried=tried)["result"]
+        assert r["score"] == 5000 and r["other_version"]["score"] == 1300
+    fix = {"damage_before": 5000, "damage_after": 950, "over_limit": True, "cost_pct": 81, "changes": [], "summary": "s",
+           "other_version": {"what": "x", "score": 950, "sustains": True, "pob_code": "code-paid", "build": None}}
+    r = report(_made(5000, False, fix=fix), _made(1300))["result"]
+    assert r["score"] == 5000 and r["other_version"]["score"] == 1300
+    assert report(_made(5000, False, fix=fix), _made(930))["result"]["other_version"]["score"] == 950
+    # the re-tuned version of theirs that lasts is beside it too
+    r = report(_made(5000, False), retuned=_made(880), tried=[(1500, False), (690, True)])["result"]
+    assert r["score"] == 5000 and r["other_version"]["score"] == 880 and "as re-tuned here" in r["other_version"]["what"]
+
+
+def test_a_build_that_lasts_still_goes_first_when_the_pasted_ones_mana_does(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    for retuned, lasting in ((_made(500), 1300), (_made(1200), 1300), (_made(500), None)):
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(
+            server._with_own_build(retuned, _made(1000, name="mine"))), baseline=True)
+        for x in (_made(5000, False), *([_made(lasting)] if lasting else [])):
+            run.add_concept("V", "i", {"boss": "Spark"}, server._attempt(x))
+        assert run.best()[1].score == (lasting or 1000) and server._lasting_beside(run, run.best()[1]) is None
 
 
 def test_a_cheaper_build_never_goes_first_where_it_may_not(monkeypatch):
@@ -2245,6 +2285,7 @@ def test_a_cheaper_build_never_goes_first_where_it_may_not(monkeypatch):
     for retuned, rows, wins in ((_made(500), [_made(5000, False), odd], 5000),
                                 (_made(4950, False), [_made(5000, False), _made(4900, False)], 5000),
                                 (_made(500), [_made(1300, False), _made(1280, False)], 1300),
+                                (_made(500), [_made(5000, False), _made(3550), _made(3450)], 3550),
                                 (_made(500), [_made(5000, False), _made(4900, False)], 4900)):
         run = tuning.Run.new({"mode": "improve"})
         base = server._with_own_build(retuned, _made(1000, False, name="mine"), [_swapped(900)])
@@ -2371,7 +2412,8 @@ def test_a_much_weaker_variation_never_replaces_the_users_own_build():
         # a weak version whose mana lasts doesn't hide a stronger one
         hidden = run_with((6_500_000, True), (14_000_000, False), retuned_fix=f)
         assert hidden.best()[0].name == "V1"
-        assert "whose mana lasts deals over 30% less" in server._picked_because(hidden, (*hidden.best(), None))
+        assert "whose mana lasts, shown beside this one, deals over 30% less" in server._picked_because(
+            hidden, (*hidden.best(), None))
         # a number that isn't comparable for another reason never replaces theirs
         hidden.concepts[2].attempts[0].unverified = "it spends charges"
         assert hidden.best()[0].name == "Mine"
@@ -2411,9 +2453,9 @@ def test_a_weaker_round_never_hides_a_concepts_stronger_one_behind_the_users_bui
     assert (concept.name, best.score) == ("V", 14_500_000)
     assert next(r for r in run.standings() if r["concept_id"] == "c2")["best_so_far"] == 14_500_000
     assert "over 30% less" in server._none_counted(run)
-    # one that costs at most 30% of theirs does replace it: progress, whatever the number
-    out = run.record_round("c2", made(10_000_000, True))
-    assert out["best_so_far"] == 10_000_000 and out["gain"] is None and run.best()[1].score == 10_000_000
+    # one that costs at most 30% of the strongest does replace it: progress, whatever the number
+    out = run.record_round("c2", made(10_200_000, True))
+    assert out["best_so_far"] == 10_200_000 and out["gain"] is None and run.best()[1].score == 10_200_000
     # and a first pass that can't be the answer gives way to a round that can
     run = run_with(6_500_000, True)
     assert run.best()[0].name == "Mine"
