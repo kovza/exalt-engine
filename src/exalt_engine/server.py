@@ -3587,7 +3587,7 @@ def _why_unverified_won(a: Any, run: Run) -> str:
                 f"{MANA_LOSS_LIMIT:.0%} less{_or_no_better(run)}.")
     paid = tuning.counted(a) if run.order(a)[1] else None
     if _own_beside(a):
-        return f" The version beside it whose mana lasts is your own build ({paid:,.0f} Boss DPS), for over {MANA_LOSS_LIMIT:.0%} less."
+        return f" The version beside it whose mana lasts is your own build with other supports ({paid:,.0f} Boss DPS), for over {MANA_LOSS_LIMIT:.0%} less."
     return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
             " No fully counted build was found, so this is the best of the unverified ones."
             if (why := _none_counted(run)) == _NONE_COUNTED else f" It is the best of the unverified builds: {why}.")
@@ -3624,7 +3624,7 @@ def _re_tuned_too_close(a: Any) -> bool:
 def _any_too_close(run: Run, answer: Any) -> bool:
     """Whether a build made here is stronger than the user's own that is the answer, or beside it, by too little."""
     a, base = answer[1], run.baseline()
-    if base is None or a is not base.best:
+    if base is None or a is not base.best or not (a.kept_own or _own_beside(a)):
         return False
     kept = a.kept_own or {}
     return (not tuning.other_reason(kept.get("unverified")) and _just_over(_finite(kept.get("re_tuned")), a.score)) or any(
@@ -3642,7 +3642,7 @@ def _picked_because(run: Run, answer: Any) -> str:
             f"best of the unverified builds ({_none_counted(run)})"
             if answer[1].unverified and not run.order(answer[1])[1] else
             f"your own build, {tuning.own_words(answer[1])}: a build made here is stronger, but by under "
-            f"{tuning.WORTH_CHANGING:.0%} like for like, too little to be worth changing it for"
+            f"{tuning.WORTH_CHANGING:.0%} by the numbers compared, too little to be worth changing it for"
             if getattr(answer[1], "kept_own", None) and _any_too_close(run, answer) else
             f"no build whose mana lasts is over {tuning.WORTH_CHANGING:.0%} stronger than your own version that lasts, shown "
             "beside this one"

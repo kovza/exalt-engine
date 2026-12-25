@@ -2006,13 +2006,26 @@ def test_a_variation_must_beat_the_users_own_build_by_over_1_percent(monkeypatch
     assert led.best()[0].name == "Mine"
     alone = run_with(beside)
     assert "your own version whose mana lasts, shown beside" in server._picked_because(alone, (*alone.best(), None))
-    assert "is your own build (900 Boss DPS), for over 30% less" in server._why_unverified_won(alone.best()[1], alone)
+    assert "is your own build with other supports (900 Boss DPS), for over 30% less" in server._why_unverified_won(alone.best()[1], alone)
     assert "no build whose mana lasts is over 1% stronger" in server._picked_because(led, (*led.best(), None))
     # (also a stronger one judged by its version that lasts)
     led = run_with(beside, (4000, False))
     led.concepts[1].attempts[0].sustain_fix = {"over_limit": True, "damage_before": 4000, "damage_after": 905}
     assert led.best()[0].name == "Mine"
     assert run_with(beside, (915, True)).best()[0].name == "V0"
+    # a re-tuned build that is far stronger, by a version of its own that lasts, is never described by theirs
+    fix = {"damage_before": 5000, "damage_after": 3000, "over_limit": True, "cost_pct": 40,
+           "other_version": {"score": 3000, "sustains": True, "pob_code": "code-paid", "build": None}}
+    for made, says in ((_made(5000, False, fix=fix), "highest Boss DPS with its mana paid for"),
+                       (_made(1300), "best fully counted build")):
+        far = run_with(server._with_own_build(made, _made(1000, name="mine")), (1005, True), (9000, False))
+        answer = (*far.best(), None)
+        assert answer[1].score == made["score"] and not server._any_too_close(far, answer)
+        if not answer[1].unverified:
+            assert server._picked_because(far, answer) == says
+        else:
+            far = run_with(server._with_own_build(made, _made(1000, name="mine")), (1005, True))
+            assert server._picked_because(far, (*far.best(), None)) == says
     # a re-tuned build just over theirs is never passed over in silence, whether its mana lasts or not
     for lasts in (True, False):
         alone = run_with(server._with_own_build(_made(1005, lasts), _made(1000, name="mine")))
