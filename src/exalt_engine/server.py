@@ -1750,7 +1750,7 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     whose mana lasts, unless that costs more than MANA_LOSS_LIMIT of the strongest one's damage; then the strongest,
     with the other beside it. tried: their build with other supports (_own_supports), ranked beside it as theirs too.
     When the mana of the build they gave lasts, a version of theirs whose mana lasts comes before any stronger one
-    whose mana doesn't, whatever that costs. When the answer isn't the build exactly as they gave it, that one goes
+    whose mana doesn't, whatever that costs, unless that one also has a version that lasts and beats theirs. When the answer isn't the build exactly as they gave it, that one goes
     with it as as_given."""
     skipped = _own_skipped(own)
     if skipped:
@@ -1775,12 +1775,12 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     pick, beside = (lasting, strongest) if paid else (strongest, lasting)
     first, third = yours_all[0], None
     if first["lasts"] and ("other" in pick or not pick["lasts"]):
-        # theirs lasts, so it isn't put behind a build whose mana may not: the best of theirs that lasts. The re-tuned
-        # build's own version that pays for its mana is the one beside it when it's stronger than theirs
+        # theirs lasts, so it isn't put behind a build whose mana may not, unless that one has a version that lasts and
+        # is stronger than theirs: then it's the answer as the optimizer made it, like a variation (tuning.by_mana)
         paid, lasting = True, next(v for v in ranked if "own" in v and v["lasts"])
-        pick, beside = lasting, strongest
-        third = next((v for v in ranked if v["lasts"] and v["score"] > pick["score"]), None)
-        beside = third or beside
+        third = next((v for v in ranked if v["lasts"] and v["score"] > lasting["score"]), None)
+        re_tuned = next((v for v in versions if "answer" in v), None)
+        pick, beside = (re_tuned, third) if third and re_tuned else (lasting, third or strongest)
     if beside is pick:
         beside = None
     given = {"score": round(own["score"], 1), "stats": own["summary"].get("stats") or {},
@@ -2906,7 +2906,7 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
             first = tuning.as_given(base.attempts[0])  # (their build exactly as they gave it, whatever was made of it)
             original = first.score  # (what its stats and its own build show; the gain is like for like)
             made = bool(base.attempts[0].as_given)  # (the original here is another version of their build)
-            this, that, compared = pair if a is not base.attempts[0] else (
+            this, that, compared = pair if a is not base.attempts[0] or (made and a.unverified and not first.unverified) else (
                 a.score, first.score, "Its mana lasts by Path of Building's numbers, and yours as you gave it may not."
                 if first.unverified and not a.unverified else None) if made else (1, 1, None)
             original_note = " ".join(x for x in (

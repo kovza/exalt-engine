@@ -233,8 +233,9 @@ unverified, as other Channelled skills still are, and its number is worked out a
 An **Improve** run that starts from your code also scores that code exactly as it is, by the same rules.
 When the re-tuned version is weaker, your own build stays the original, unchanged, and is the answer unless a
 variation beats it. The mana rule above applies here too: if your build's mana doesn't last, a version whose
-mana does is the answer when it's at most 30% weaker. If yours does last, it comes first, and a stronger
-version whose mana may not last is only shown beside it.
+mana does is the answer when it's at most 30% weaker. If yours does last, a stronger
+version whose mana may not last is only shown beside it, unless that version can be made to last and still beat yours:
+then it comes first, with the one that lasts beside it.
 
 It also tries other supports on your main skill, with your gear, tree and everything else left as they are: first
 for the most damage, short of no more mana or attributes than your build already is, then, if your mana doesn't
