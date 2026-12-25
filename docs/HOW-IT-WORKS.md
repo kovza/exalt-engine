@@ -231,8 +231,9 @@ too; the release is assumed to cost none. On a totem or with a cooldown its timi
 unverified, as other Channelled skills still are, and its number is worked out at 10 stages all the same.
 
 An **Improve** run that starts from your code also scores that code exactly as it is, by the same rules.
-When the re-tuned version is weaker, your own build stays the original, unchanged, and is the answer unless a
-variation beats it. The mana rule above applies here too: if your build's mana doesn't last, a version whose
+When the re-tuned version isn't over 1% stronger, your own build stays the original, unchanged, and is the answer unless a
+variation beats it by over 1%: less isn't worth new gear, passives and supports. What they must beat is the best version of
+your build, with the better supports found for it included. Two builds made here need no such margin between them. The mana rule above applies here too: if your build's mana doesn't last, a version whose
 mana does is the answer when it's at most 30% weaker. If yours does last, a stronger
 build whose mana may not last is only shown beside it. The exception: when that build also has a version whose mana
 lasts, and that version still beats yours, the stronger build is the answer by the same 30% rule, with its version that

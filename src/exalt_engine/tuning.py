@@ -232,15 +232,18 @@ class Run:
         paid for, and that number. Beside the user's own build (improve, kept as they gave it) whose mana doesn't
         last, the optimizer's rule for its own versions holds: one that pays for its mana may cost at most
         MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, which must beat
-        theirs."""
+        theirs, by more than WORTH_CHANGING when it's the user's own and not a re-tuned one (as the lasting one must
+        beat the best version of theirs that lasts)."""
         base = self.baseline()
         own = base.best if base is not None and base.status != DROPPED else None
         if own is None or own is a or not (own.kept_own or own.as_given) or own.score <= 0 or counted(own) is not None:
             return (True, *_rank(a))
         lasting, strongest = by_mana(a)
+        if not beats(lasting, (own.kept_own or own.as_given).get("lasting")):
+            lasting = None
         if lasting and round(1 - lasting / own.score, 3) <= MANA_LOSS_LIMIT:  # (rounded as the optimizer does)
             return (True, True, lasting)
-        if (strongest or 0) > own.score:
+        if beats(strongest, own.score) if own.kept_own else (strongest or 0) > own.score:
             return (True, False, strongest)
         return (False, *_rank(a))
 
@@ -252,7 +255,12 @@ class Run:
         return (a.score / to.score if to.score > 0 else None), ""
 
     def may_replace_own(self, a: Attempt) -> bool:
-        """Whether a build may be the answer over the user's own (see order)."""
+        """Whether a build may be the answer over the user's own (see order): beside one whose mana lasts, another that
+        lasts must be over WORTH_CHANGING stronger. Two builds made here need no such margin."""
+        base = self.baseline()
+        own = base.best if base is not None and base.status != DROPPED else None
+        if own is not None and own is not a and own.kept_own and counted(own) is not None and counted(a) is not None:
+            return beats(counted(a), counted(own))
         return self.order(a)[0]
 
     def leader(self) -> Concept | None:
@@ -567,7 +575,7 @@ class Run:
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
             why = ("this round's build can't replace your own build (its mana lasts, but for over "
-                   f"{MANA_LOSS_LIMIT:.0%} less damage, or it's weaker and its mana may not last), so it doesn't "
+                   f"{MANA_LOSS_LIMIT:.0%} less damage, or its mana may not last and it isn't over {WORTH_CHANGING:.0%} stronger), so it doesn't "
                    f"count against the best so far {_fmt(best_before)}"
                    if too_weak and not other_reason(attempt.unverified) else
                    f"this round's build is unverified ({attempt.unverified}), so it doesn't count against the "
@@ -810,6 +818,14 @@ _MORE_DAMAGE = re.compile(r"\b(more|increased|additional)\b.*\bdamage\b|\bdamage
 # The most damage paying for a build's mana may cost before the stronger version is the answer: the optimizer's
 # own limit (lua/optimizer.lua SUSTAIN_MAX_LOSS; a test keeps the two the same).
 MANA_LOSS_LIMIT = 0.3
+# How much stronger than the best version of the user's own build another one must be to go before it (improve): less
+# isn't worth new gear, passives and supports. The same as for their supports (lua/optimizer.lua SWAP_WORTH; tested).
+WORTH_CHANGING = 0.01
+
+
+def beats(score: float | None, theirs: float | None) -> bool:
+    """Whether a number is enough above one of the user's own build to replace it (anything is, when they have none)."""
+    return bool(score) and (not theirs or score > theirs * (1 + WORTH_CHANGING))
 
 _LESS_DAMAGE = re.compile(r"\b(less|reduced|lower|takes?|taken|penetrates?)\b", re.I)
 
