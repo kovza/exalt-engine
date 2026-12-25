@@ -829,7 +829,8 @@ def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
     # (the reason it's unverified is only that: one tag says it)
     tags = server._tags(a)
     assert [(t["label"], t["kind"]) for t in tags] == [("Mana may not sustain", "warn")]
-    assert tags[0]["text"].endswith("of the time. So its number is unverified, and it can't win outright.")
+    assert tags[0]["text"].endswith("of the time. So its number is unverified, and a build whose mana lasts normally "
+                                    "goes before it.")
     assert [t["label"] for t in server._summary_notes(summary)["tags"]] == ["Mana may not sustain"]
     # a run scored before this step had the warning without it being a reason: no claim it's unverified
     old = server._tags(tuning.Attempt(round=0, score=1.0, stats={}, cannot_sustain=summary["cannot_sustain"]))

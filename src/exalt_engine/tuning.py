@@ -220,7 +220,7 @@ class Run:
             if c.status == DROPPED or c.alternative:
                 continue
             a = self.best_of(c)
-            if a and a.score > 0 and self.may_replace_own(a) and (best is None or self.order(a) > self.order(best[1])):
+            if a and a.score > 0 and self.may_replace_own(a) and (best is None or self.place(a) > self.place(best[1])):
                 best = (c, a)
         return best
 
@@ -228,7 +228,7 @@ class Run:
         """A concept's best round in this run. One that may be the answer comes first, so a round too weak to
         replace the user's own build never hides a stronger one of the same concept."""
         good = [a for a in c.attempts if not a.broken]
-        return max(good, key=self.order) if good else None
+        return max(good, key=self.place) if good else None
 
     def order(self, a: Attempt) -> tuple[bool, bool, float]:
         """How this run ranks a build: whether it may be the answer, whether it's ranked by a number with its mana
@@ -237,6 +237,8 @@ class Run:
         MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, which must beat
         theirs, by more than WORTH_CHANGING when it's the user's own and not a re-tuned one (as the lasting one must
         beat the best version of theirs that lasts)."""
+        if self.over_theirs(a):
+            return (True, False, a.score)
         base = self.baseline()
         own = base.best if base is not None and base.status != DROPPED else None
         if own is None or own is a or not (own.kept_own or own.as_given) or own.score <= 0 or counted(own) is not None:
@@ -262,8 +264,38 @@ class Run:
         that lasts must be over WORTH_CHANGING stronger. Two builds made here need no such margin."""
         base, floor = self.baseline(), self.own_lasting()
         if floor and a is not base.best and counted(base.best) is not None and counted(a) is not None:
-            return beats(counted(a), floor)
+            return beats(counted(a), floor) or self.over_theirs(a)
         return self.order(a)[0]
+
+    def theirs_to_pass(self) -> tuple[float, float] | None:
+        """(their version whose mana lasts, theirs at its most damaging) when the pasted build's own mana doesn't last
+        and one with other supports, that lasts, is what this run's original counts by: it leads, or it's beside the
+        re-tuned build. A much stronger build may then go first although its mana may not last (over_theirs)."""
+        base, floor = self.baseline(), self.own_lasting()
+        given = (base.best.as_given or {}) if floor else {}
+        paid = counted(base.best) if given.get("unverified") else None
+        if paid is None or not (base.best.kept_own or round(paid, 1) == round(floor, 1)):
+            return None
+        return floor, given.get("most") or given["score"]
+
+    def over_theirs(self, a: Attempt) -> bool:
+        """Whether a build whose mana may not last goes before the user's own version that lasts, which is then shown
+        beside it: the optimizer's rule for its own versions, as for a re-tuned build. Their version costs over
+        MANA_LOSS_LIMIT of its damage, and it beats theirs at its most damaging too."""
+        theirs, most = self.theirs_to_pass(), by_mana(a)[1]
+        if not theirs or not a.unverified or a.broken or not most or a is (own := self.baseline().best):
+            return False
+        if counted(a) is not None and beats(counted(a), theirs[0]):
+            return False  # (it's ranked by its own version that lasts)
+        return (round(1 - theirs[0] / most, 3) > MANA_LOSS_LIMIT and beats(most, theirs[1])
+                and (bool(own.kept_own) or most > own.score))
+
+    def place(self, a: Attempt) -> tuple[int, bool, bool, float]:
+        """order, with the builds that go before the user's own first: those whose mana lasts, then over_theirs."""
+        theirs, group = self.theirs_to_pass(), 0
+        if theirs and a is not self.baseline().best:
+            group = 1 if self.over_theirs(a) else 2 if beats(counted(a), theirs[0]) else 0
+        return (group, *self.order(a))
 
     def own_lasting(self) -> float | None:
         """The best version of the user's own build whose mana lasts (improve), leading or beside the original."""
@@ -280,7 +312,7 @@ class Run:
             a = self.best_of(c)
             if c.status == DROPPED or c.alternative or c.baseline or a is None or a.score <= 0:
                 continue
-            if best is None or self.order(a) > self.order(best[1]):
+            if best is None or self.place(a) > self.place(best[1]):
                 best = (c, a)
         return best[0] if best else None
 
@@ -544,6 +576,7 @@ class Run:
         _guard(attempt)
         before = self.best_of(c)
         order, order_before = self.order(attempt), self.order(before) if before else None
+        over, over_before = self.over_theirs(attempt), bool(before) and self.over_theirs(before)
         best_before = order_before[2] if order_before else 0.0
         self.tries.pop(c.id, None)
         c.rounds_used += 1
@@ -552,9 +585,9 @@ class Run:
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
         now_best = self.best_of(c) is attempt
-        if now_best and order_before and order[:2] != order_before[:2]:
-            # its first fully counted build, or its first that may replace the user's own: progress, whatever the
-            # number
+        if now_best and order_before and (order[:2] != order_before[:2] or over != over_before):
+            # its first fully counted build, or its first that may replace the user's own (or go before their version
+            # whose mana lasts): progress, whatever the number
             best_before = 0.0
         promoted = None
         gain = None
@@ -577,7 +610,8 @@ class Run:
             c.broken_streak = 0
             gain = (order[2] - best_before) / best_before if best_before > 0 else None
             too_weak = bool(order_before) and order_before[0] and not order[0]
-            unverified_now = bool(order_before) and not now_best and not too_weak and order_before[1] and not order[1]
+            unverified_now = bool(order_before) and not now_best and not too_weak and not order[1] and (
+                order_before[1] or (over_before and not over))
             if unverified_now or too_weak:
                 # a bigger number that isn't fully counted is no gain over a fully counted build, nor is one of a
                 # build that can't be the answer
@@ -698,7 +732,7 @@ class Run:
         reserves = [c for c in self.concepts if c.status == RESERVE]
         if not reserves:
             return None
-        pick = max(reserves, key=lambda c: (*self.order(c.attempts[0]), -self.concepts.index(c)))
+        pick = max(reserves, key=lambda c: (*self.place(c.attempts[0]), -self.concepts.index(c)))
         pick.status, pick.reason = KEPT, "kept for tuning (promoted from reserve)"
         self._log(f"{pick.id} promoted from reserve")
         return pick
