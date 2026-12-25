@@ -845,9 +845,9 @@ NEVER_ADDED = {"Scouring Flame", "Runic Infusion", "Runic Extraction", "Fist of 
 def test_the_never_added_supports_are_still_path_of_buildings():
     # the list goes by PoB's own ids: a rename there would quietly let one back in
     source = (LUA_DIR / "driver.lua").read_text(encoding="utf-8")
-    ids = re.findall(r"^\t(Support\w+) = ", source[source.index("local UNCOUNTED_SUPPORTS"):source.index("local COOLDOWN")], re.M)
+    ids = re.findall(r"^\t(Support\w+) = ", source[source.index("local UNCOUNTED_SUPPORTS"):source.index("-- Why the optimizer never adds this support")], re.M)
     data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
-    assert len(ids) == 18
+    assert len(ids) == 19
     assert [i for i in [*ids, "SupportCloseCombatPlayer", "SupportCloseCombatPlayerTwo"] if f'skills["{i}"]' not in data] == []
     assert data.count('gemFamily = { "GrantsCooldown"') >= 4
 
@@ -862,6 +862,34 @@ def test_the_optimizer_never_adds_a_support_whose_cost_isnt_counted():
         # the build's own stays in its place, and no other comes in
         assert NEVER_ADDED & set(variant["main_supports"]) == {"Immolate"}
         assert [u["gem"] for u in variant["result"]["uncountedSupports"]] == ["Immolate"]
+
+
+@slow
+@needs_pob
+def test_no_lower_tier_comes_in_beside_a_support_that_stays():
+    # Bleed III beside a kept Bleed IV: Path of Building counts one of them, and the warning went with the other
+    data = json.loads((EXAMPLES / "candidate-build-titan.json").read_text())
+    data["main_skill"]["supports"] = ["Bleed IV", "Heavy Swing", *data["main_skill"]["supports"][2:]]
+    result = optimize_build(engine, CandidateBuild.model_validate(data), {"top_n": 5, "max_evaluations": 1500})
+    for variant in result["variants"]:
+        assert [s for s in variant["main_supports"] if s.startswith("Bleed ")] == ["Bleed IV"]
+        assert [u["gem"] for u in variant["result"]["uncountedSupports"]] == ["Bleed IV"]
+
+
+@needs_pob
+def test_no_lineage_support_is_a_candidate():
+    # three have no lineage tag, only PoB's isLineage: the check needs both
+    source = (LUA_DIR / "optimizer.lua").read_text(encoding="utf-8")
+    assert "not (g.tags and g.tags.lineage) and not g.grantedEffect.isLineage" in source
+    data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
+    assert data.count("isLineage = true") > 50
+
+
+@needs_pob
+def test_a_support_that_shares_a_skills_name_is_the_support():
+    # "Unleash" is a support and a skill: a re-tuned code got the skill
+    source = (LUA_DIR / "driver.lua").read_text(encoding="utf-8")
+    assert "findGem(" not in source and "g.grantedEffect.support and not supportByName[g.name]" in source
 
 
 @slow

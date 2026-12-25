@@ -744,14 +744,22 @@ def test_supports_whose_limit_pob_doesnt_count_make_the_number_unverified():
 def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     from exalt_engine import server
 
-    r = score({**SPARK, "main_skill": {"name": "Spark", "supports": ["Extraction", "Hourglass"]}})
-    assert [u["gem"] for u in r["uncountedSupports"]] == ["Extraction", "Hourglass"]
+    r = score({**SPARK, "main_skill": {"name": "Spark", "supports": ["Extraction", "Hourglass", "Shock Conduction II"]}})
+    # (Hourglass: on a hit skill Path of Building counts its cooldown in full)
+    assert [u["gem"] for u in r["uncountedSupports"]] == ["Extraction", "Shock Conduction II"]
     summary = server._summarise(r)
     said = [w for w in summary["warnings"] if w.startswith("Path of Building doesn't count all that Extraction")]
     assert len(said) == 1 and "spends life" in said[0]
     assert "Extraction" not in (summary.get("unverified") or "")
     assert said[0] in server._assumptions([], None, None, summary["warnings"])  # (the card and the viewer show it)
+    # one that's only gone from the game is a warning, not something the number assumes
+    gone = [w for w in summary["warnings"] if "Shock Conduction II" in w]
+    assert gone == ["Path of Building marks Shock Conduction II as no longer obtainable, so the optimizer never adds it"]
+    assert gone[0] not in server._assumptions([], None, None, summary["warnings"])
     assert "uncountedSupports" not in score(SPARK)
+    # damage over time is counted as always on, whatever the cooldown
+    ritual = score({**SPARK, "main_skill": {"name": "Profane Ritual", "supports": ["Hourglass"]}})
+    assert [u["gem"] for u in ritual["uncountedSupports"]] == ["Hourglass"]
 
 
 def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():

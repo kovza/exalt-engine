@@ -382,8 +382,8 @@ def _full_channel(raw: Any) -> dict[str, Any] | None:
     counted, setting = _finite(raw.get("countedSeconds")), _finite(raw.get("settingSeconds"))
     if counted is not None:
         out["channelling_seconds_counted"] = int(counted)
-        text += (f". Bonuses that grow while you Channel count that time, in whole seconds as Path of Building does "
-                 f"({int(counted)}"
+        text += (f". Bonuses that grow while you Channel count the Channel's time, in whole seconds as Path of "
+                 f"Building does ({int(counted)} second{'' if int(counted) == 1 else 's'}"
                  + (f", in place of the {setting:g} set in the build" if setting and setting != counted else "") + ")")
     beside = []
     one, shown, own = _finite(raw.get("oneStage")), _finite(raw.get("pobPerUse")), _finite(raw.get("pobStages"))
@@ -446,7 +446,8 @@ _UNCOUNTED = "Path of Building doesn't count all that "
 def _uncounted_supports(raw: Any) -> list[str]:
     """A line for each support the main skill has whose bonus or cost isn't counted right (driver.lua
     UNCOUNTED_SUPPORTS): the optimizer never adds one, and a build that has one says so."""
-    return [f"{_UNCOUNTED}{u['gem'][:60]} does or needs: {u['reason'][:200]}. The optimizer never adds it"
+    return [f"{u['reason'][:200].replace(' it ', ' ' + u['gem'][:60] + ' ')}, so the optimizer never adds it" if u.get("legacy") else
+            f"{_UNCOUNTED}{u['gem'][:60]} does or needs: {u['reason'][:200]}. The optimizer never adds it"
             for u in (raw if isinstance(raw, list) else [])
             if isinstance(u, dict) and isinstance(u.get("gem"), str) and isinstance(u.get("reason"), str)][:6]
 

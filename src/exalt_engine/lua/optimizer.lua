@@ -1373,6 +1373,8 @@ local function supportSetup(ctx, b)
 		return nil
 	end
 	local positions = {}
+	-- the supports that stay: neither they nor another of their family can come in beside them
+	local keptNames, keptFamilies = {}, {}
 	for i, gem in ipairs(sg.gemList) do
 		-- a support that gets what the main skill spends (a Frenzy Charge per use...) stays: it adds no
 		-- damage, but without it the skill's number can't be trusted
@@ -1389,7 +1391,20 @@ local function supportSetup(ctx, b)
 			or gem.enabled == false
 		if i > 1 and isSupport(gem.gemData) and not keep then
 			positions[#positions + 1] = i
+		elseif isSupport(gem.gemData) and gem.enabled ~= false then
+			keptNames[gem.gemData.name] = true
+			for _, f in ipairs(gemFamilies(gem.gemData)) do
+				keptFamilies[f] = true
+			end
 		end
+	end
+	local function besideKept(g)
+		for _, f in ipairs(gemFamilies(g)) do
+			if keptFamilies[f] then
+				return true
+			end
+		end
+		return keptNames[g.name]
 	end
 	if #positions == 0 then
 		return nil
@@ -1399,8 +1414,8 @@ local function supportSetup(ctx, b)
 	local alternatives, seenNames = {}, {}
 	for _, id in ipairs(sortedKeys(data.gems)) do
 		local g = data.gems[id]
-		if isSupport(g) and not (g.tags and g.tags.lineage) and type(g.name) == "string"
-			and #g.name <= 80 and g.name:match(GEM_NAME_PATTERN) and not seenNames[g.name]
+		if isSupport(g) and not (g.tags and g.tags.lineage) and not g.grantedEffect.isLineage and type(g.name) == "string"
+			and #g.name <= 80 and g.name:match(GEM_NAME_PATTERN) and not seenNames[g.name] and not besideKept(g)
 			and not (ctx.limitedSupportReason and ctx.limitedSupportReason(g))
 			and not (ctx.uncountedSupportReason and ctx.uncountedSupportReason(g, mainSkill))
 			and calcLib.canGrantedEffectSupportActiveSkill(g.grantedEffect, mainSkill) then

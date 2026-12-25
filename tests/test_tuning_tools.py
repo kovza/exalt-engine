@@ -2075,8 +2075,8 @@ def test_a_full_channel_says_what_it_assumes():
     # what grows while channelling (Burgeon) says the seconds it counts, and which setting that replaced
     channel = raw["perUse"]["fullChannel"]
     grown = server._full_channel({**channel, "countedSeconds": 1, "settingSeconds": 0})
-    assert grown["channelling_seconds_counted"] == 1 and "in whole seconds as Path of Building does (1). " in grown["text"]
-    assert "(1, in place of the 4 set in the build)" in server._full_channel(
+    assert grown["channelling_seconds_counted"] == 1 and "in whole seconds as Path of Building does (1 second). " in grown["text"]
+    assert "(1 second, in place of the 4 set in the build)" in server._full_channel(
         {**channel, "countedSeconds": 1, "settingSeconds": 4})["text"]
     assert server._full_channel(None) is None and server._full_channel({"stages": 10}) is None
 
