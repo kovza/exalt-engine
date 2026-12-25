@@ -66,7 +66,9 @@ Path of Building numbers), score_note (scored the old way),
 each concept's tags and the answer's picked_because, not_modelled (other gems' parts PoB doesn't count), untested_in_play, verify and chosen_for_cost notes,
 sustain_fix (what paying for its main skill's mana cost cost in damage: say it with the number), other_version (the
 same build before or after paying for its mana, when that costs over 10%: show both numbers and the loss), kept_own (the
-answer is the user's own build: say so, list every support changed with what is given up, and their original number), and say
+answer is the user's own build: say so, list every support changed with what is given up, and their original number),
+own_supports (better supports for the user's own build when another build won: say its summary after the result, with
+what each swap gives up from its details; never the answer, and its gain never added to the result's), and say
 why other concepts lost in their outcome_text terms (too weak is not a setup error).
 Lead with the honest number: the answer's Boss DPS as scored, and one line on why it won (picked_because); an Estimate
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
@@ -1743,6 +1745,65 @@ def _swaps_text(swaps: list[dict[str, Any]]) -> str:
     return "; ".join(map(one, swaps))
 
 
+def _better_supports(own: dict[str, Any], tried: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The versions of the user's own build with other supports that are better than the build as they gave it: more
+    damage, or mana that lasts where theirs may not, for at most MANA_LOSS_LIMIT less damage. Kept for an answer that
+    isn't their own build (_show_own_supports)."""
+    was, was_lasting = own["score"], "cannot_sustain" not in own["summary"]
+    out = []
+    for v in tried:
+        lasts = "cannot_sustain" not in v["summary"]
+        if (v["score"] > was and (lasts or not was_lasting)) or (lasts and not was_lasting and was > 0
+                                and round(1 - v["score"] / was, 3) <= MANA_LOSS_LIMIT):
+            out.append({"score": round(v["score"], 1), "lasts": lasts, "was": round(was, 1), "was_lasting": was_lasting,
+                        "skill": own["build"].main_skill.name, "swaps": v["swaps"], "mana_cost": _mana_costs(own, v),
+                        "pob_code": pobcode.encode(_inject_notes(v["xml"], v["build"]))})
+    return sorted(out, key=lambda x: -x["score"])
+
+
+def _show_own_supports(run: Run, a: Any) -> dict[str, Any] | None:
+    """The user's own build with better supports, beside an answer that is a re-tuned build or a variation: a small
+    step that needs no new gear. The version whose mana lasts when the answer's does too, or when it costs at most
+    MANA_LOSS_LIMIT; otherwise the most damaging one. None when the answer is their own build, or has that very
+    version beside it."""
+    base = run.baseline()
+    first = base.attempts[0] if base is not None and base.attempts else None
+    sets = first.own_supports if first is not None else None
+    if not sets or a.kept_own:
+        return None
+    sustains = not a.cannot_sustain
+    found, lasting = sets[0], next((x for x in sets if x["lasts"]), None)
+    if lasting and (sustains or round(1 - lasting["score"] / found["score"], 3) <= MANA_LOSS_LIMIT):
+        found = lasting
+    if a is first and ((a.sustain_fix or {}).get("other_version") or {}).get("pob_code") == found["pob_code"]:
+        return None
+    swaps, costs = found["swaps"], found.get("mana_cost")
+    mana = (("and its mana still lasts" if found["was_lasting"] else "and its mana lasts, which it may not as you gave it")
+            if found["lasts"] else "but its mana may not last, as with the build you gave"
+            + (", while the mana of the build shown here does" if sustains else ""))
+    idle = [x["from"] for x in swaps if x.get("no_damage")]
+    names = idle[0] if len(idle) == 1 else f"{', '.join(idle[:-1])} or {idle[-1]}" if idle else ""
+    caution = (f"Path of Building's number isn't lower without {names}, so this gives no credit for what "
+               + ("it does for you: keep it if you need it." if len(idle) == 1 else "they do for you: keep any you need.")
+               if idle else "This counts damage to one boss only, so keep a support you need for clearing, speed or safety.")
+    row = {
+        # (the card's line, so without what each gem does)
+        "summary": ("A smaller step, with your own gear and tree: on your build as you gave it, change "
+                    + "; ".join(f"{x['from']} -> {x['to']}" for x in swaps)
+                    + f" on its main skill, {found['skill']}. It then deals {found['score']:,.0f} Boss DPS instead of {found['was']:,.0f}, {mana}. "
+                    f"{caution} This is for your own build, not the one shown here, and the two don't add up."),
+        "details": (_swaps_text(swaps) + ". "
+                    + (f"Its main skill costs {costs[1]:,.0f} mana a second instead of {costs[0]:,.0f}, used nonstop. "
+                       if costs and costs[1] > costs[0] * 1.1 else "") + _SWAP_CAUTION),
+        "score": found["score"], "original_score": found["was"]}
+    _share(row, found.get("pob_code"), replace_notes=False, notes={"standing": "Your own build with other supports"})
+    return row
+
+
+_SWAP_CAUTION = ("This counts damage to one boss only: a support taken out may be there for clearing, speed or safety, "
+                 "so keep it if you need that. You may have to get the new supports.")
+
+
 def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
                     tried: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The re-tuned build beside the user's own, as it came: never answer with a weaker build than the one they
@@ -1759,6 +1820,8 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
         o["summary"].setdefault("warnings", []).append(
             f"Your own build as its code has it isn't compared with this one: {skipped}")
         return o
+    if better_sets := _better_supports(own, tried or []):
+        o = {**o, "own_supports": better_sets}
     fix = o.get("sustain_fix") or {}
     other = fix.get("other_version") if isinstance(fix.get("other_version"), dict) else None
     yours_all = [{"own": x, "score": x["score"], "lasts": "cannot_sustain" not in x["summary"]}
@@ -2032,9 +2095,7 @@ def _kept_own_text(a: Any) -> str:
                 + (" (its mana may not last)" if a.unverified else "")
                 + (f". Its main skill costs {costs[1]:,.0f} mana a second instead of {costs[0]:,.0f}, used nonstop"
                    if (costs := (a.kept_own or {}).get("mana_cost")) and costs[1] > costs[0] * 1.1 else "")
-                + ". This counts damage to one boss only: a support taken out may be there for clearing, speed or safety, "
-                "so keep it if you need that. You may have to get the new supports. "
-                f"Re-tuned as a whole under the engine's gear rules your build {result}, so this one was kept.")
+                + f". {_SWAP_CAUTION} Re-tuned as a whole under the engine's gear rules your build {result}, so this one was kept.")
     return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
             f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
             "it can't be improved: of single changes to it only other supports on its main skill are tried, and versions made here "
@@ -2071,6 +2132,7 @@ def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
         as_imported=o.get("as_imported"),
         kept_own=None if broken else o.get("kept_own"),
         as_given=None if broken else o.get("as_given"),
+        own_supports=None if broken else o.get("own_supports"),
     )
 
 
@@ -3234,6 +3296,8 @@ async def tuning_report(
             result["runes_note"] = RUNES_NOTE
         if a.kept_own:
             result["kept_own"] = _kept_own_text(a)
+        if answer and a is answer[1] and (better := _show_own_supports(run, a)):
+            result["own_supports"] = better
         if a.as_imported is not None:
             result["as_imported"] = _as_imported_text(a.as_imported, a.score, a.sustain_fix)
         if a.unverified:
