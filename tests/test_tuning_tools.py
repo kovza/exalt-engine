@@ -2002,12 +2002,25 @@ def test_a_variation_must_beat_the_users_own_build_by_over_1_percent(monkeypatch
     # theirs is beside the re-tuned build: a variation must beat it by over 1% all the same
     beside = server._with_own_build(_made(5000, False), _made(1000, False, name="mine"), [_swapped(900)])
     assert beside["score"] == 5000 and beside["sustain_fix"]["other_version"]["score"] == 900
-    assert run_with(beside, (905, True)).best()[0].name == "Mine"
+    led = run_with(beside, (905, True))
+    assert led.best()[0].name == "Mine"
+    alone = run_with(beside)
+    assert "your own version whose mana lasts, shown beside" in server._picked_because(alone, (*alone.best(), None))
+    assert "is your own build (900 Boss DPS), for over 30% less" in server._why_unverified_won(alone.best()[1], alone)
+    assert "no build whose mana lasts is over 1% stronger" in server._picked_because(led, (*led.best(), None))
     # (also a stronger one judged by its version that lasts)
     led = run_with(beside, (4000, False))
     led.concepts[1].attempts[0].sustain_fix = {"over_limit": True, "damage_before": 4000, "damage_after": 905}
     assert led.best()[0].name == "Mine"
     assert run_with(beside, (915, True)).best()[0].name == "V0"
+    # a re-tuned build just over theirs is never passed over in silence, whether its mana lasts or not
+    for lasts in (True, False):
+        alone = run_with(server._with_own_build(_made(1005, lasts), _made(1000, name="mine")))
+        assert "stronger, but by under 1%" in server._picked_because(alone, (*alone.best(), None))
+    # ...and one within the 30% that isn't better than theirs that lasts isn't called over 30% weaker
+    near = run_with(server._with_own_build(_made(700), _made(1000, False, name="mine"), [_swapped(695)]))
+    assert near.best()[1].score == 1000
+    assert "or isn't over 1% stronger" in server._why_unverified_won(near.best()[1], near)
     # no margin between two builds made here
     retuned = server._with_own_build(_made(2000), _made(1000, name="mine"))
     assert run_with(retuned, (2001, True)).best()[0].name == "V0"

@@ -3340,6 +3340,10 @@ async def tuning_report(
             "Show these beside the result, not instead of it: they score higher, but their numbers aren't "
             "comparable (each one's 'unverified' says why: something about its skill Path of Building doesn't "
             "count, or a mana cost it may not sustain). " + (
+                (f"The result is the user's own build: nothing fully counted beat it by over {tuning.WORTH_CHANGING:.0%}."
+                 if answer[1].kept_own else f"No build whose mana lasts is over {tuning.WORTH_CHANGING:.0%} stronger than the version of the user's own "
+                 "build shown beside the result.")
+                if _any_too_close(run, answer) else
                 "The result is the best one with its mana paid for." if answer[1].unverified else
                 "The result is the best fully counted build."))
     alternatives = run.alternatives()
@@ -3407,7 +3411,7 @@ def _standing(run: Run, c: Any, a: Any, answer: Any) -> str | None:
     if c.alternative:
         return f"An alternative (it scores another skill against bosses){share}"
     if part is not None and part > 1:
-        if _too_close(run, a):
+        if getattr(c, "status", None) != tuning.DROPPED and _too_close(run, a):
             return (f"Not picked{share}: under {tuning.WORTH_CHANGING:.0%} more than your own build isn't worth changing its "
                     "gear, passives and supports")
         # an unverified number, or a build passed over for its cost: higher, but not the answer
@@ -3564,7 +3568,10 @@ def _or_no_better(run: Run) -> str:
     """Added to "over 30% less" when a version was within that but no better than theirs whose mana lasts."""
     base = run.baseline()
     own = base.best if base is not None else None
-    if own is None or not run.own_lasting() or not any(
+    kept = own.kept_own if own is not None and own.kept_own else {}
+    copy = None if kept.get("unverified") else _finite(kept.get("re_tuned"))
+    if own is None or not run.own_lasting() or not (
+            copy and round(1 - copy / own.score, 3) <= MANA_LOSS_LIMIT) and not any(
             (paid := tuning.counted(a)) and not a.broken and a is not own and not run.may_replace_own(a)
             and round(1 - paid / own.score, 3) <= MANA_LOSS_LIMIT
             for c in run.concepts if not c.alternative and c.status != tuning.DROPPED for a in c.attempts):
@@ -3579,9 +3586,17 @@ def _why_unverified_won(a: Any, run: Run) -> str:
         return (f" It is your own build, {tuning.own_words(a)}: any version here whose mana lasts deals over "
                 f"{MANA_LOSS_LIMIT:.0%} less{_or_no_better(run)}.")
     paid = tuning.counted(a) if run.order(a)[1] else None
+    if _own_beside(a):
+        return f" The version beside it whose mana lasts is your own build ({paid:,.0f} Boss DPS), for over {MANA_LOSS_LIMIT:.0%} less."
     return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
             " No fully counted build was found, so this is the best of the unverified ones."
             if (why := _none_counted(run)) == _NONE_COUNTED else f" It is the best of the unverified builds: {why}.")
+
+
+def _own_beside(a: Any) -> bool:
+    """Whether the version whose mana lasts, beside a re-tuned build whose mana may not, is one of the user's own."""
+    lasting, paid = (getattr(a, "as_given", None) or {}).get("lasting"), tuning.counted(a) if a.unverified else None
+    return bool(lasting and paid and round(lasting, 1) == round(paid, 1))
 
 
 def _too_close(run: Run, a: Any) -> bool:
@@ -3606,6 +3621,16 @@ def _re_tuned_too_close(a: Any) -> bool:
             and bool(a.unverified or not doubt))
 
 
+def _any_too_close(run: Run, answer: Any) -> bool:
+    """Whether a build made here is stronger than the user's own that is the answer, or beside it, by too little."""
+    a, base = answer[1], run.baseline()
+    if base is None or a is not base.best:
+        return False
+    kept = a.kept_own or {}
+    return (not tuning.other_reason(kept.get("unverified")) and _just_over(_finite(kept.get("re_tuned")), a.score)) or any(
+        _too_close(run, run.best_of(c)) for c in run.concepts if not c.alternative and c.status != tuning.DROPPED)
+
+
 def _picked_because(run: Run, answer: Any) -> str:
     """Why the run's answer was picked, in a few words (shown on its row)."""
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
@@ -3618,8 +3643,12 @@ def _picked_because(run: Run, answer: Any) -> str:
             if answer[1].unverified and not run.order(answer[1])[1] else
             f"your own build, {tuning.own_words(answer[1])}: a build made here is stronger, but by under "
             f"{tuning.WORTH_CHANGING:.0%} like for like, too little to be worth changing it for"
-            if getattr(answer[1], "kept_own", None) and (_re_tuned_too_close(answer[1]) or any(
-                _too_close(run, run.best_of(c)) for c in run.concepts if not c.alternative and c.status != tuning.DROPPED)) else
+            if getattr(answer[1], "kept_own", None) and _any_too_close(run, answer) else
+            f"no build whose mana lasts is over {tuning.WORTH_CHANGING:.0%} stronger than your own version that lasts, shown "
+            "beside this one"
+            if answer[1].unverified and _any_too_close(run, answer) else
+            f"over {MANA_LOSS_LIMIT:.0%} stronger than your own version whose mana lasts, shown beside this one"
+            if _own_beside(answer[1]) else
             "highest Boss DPS with its mana paid for" if answer[1].unverified else
             "best fully counted build" if run.unverified_rivals(answer[:2]) else
             "highest Boss DPS")
