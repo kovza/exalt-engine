@@ -1748,10 +1748,10 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     """The re-tuned build beside the user's own, as it came: never answer with a weaker build than the one they
     gave. Both follow the rule the optimizer ranks its own versions by (lua/optimizer.lua): the strongest version
     whose mana lasts, unless that costs more than MANA_LOSS_LIMIT of the strongest one's damage; then the strongest,
-    with the other beside it. tried: their build with other supports (_own_supports), ranked beside it as theirs too.
-    When the mana of the build they gave lasts, a version of theirs whose mana lasts comes before any stronger one
-    whose mana doesn't, whatever that costs. When the answer isn't the build exactly as they gave it, that one goes
-    with it as as_given."""
+    with the other beside it. tried: their build with other supports (_own_supports), ranked beside it as theirs
+    too. When the mana of the build they gave lasts, a version of theirs whose mana lasts comes before any stronger
+    one whose mana doesn't, whatever that costs, unless that one also has a version that lasts and beats theirs.
+    When the answer isn't the build exactly as they gave it, that one goes with it as as_given."""
     skipped = _own_skipped(own)
     if skipped:
         o["summary"].setdefault("warnings", []).append(
@@ -1775,12 +1775,12 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     pick, beside = (lasting, strongest) if paid else (strongest, lasting)
     first, third = yours_all[0], None
     if first["lasts"] and ("other" in pick or not pick["lasts"]):
-        # theirs lasts, so it isn't put behind a build whose mana may not: the best of theirs that lasts. The re-tuned
-        # build's own version that pays for its mana is the one beside it when it's stronger than theirs
+        # theirs lasts, so it isn't put behind a build whose mana may not, unless that one has a version that lasts and
+        # is stronger than theirs: then it's the answer as the optimizer made it, like a variation (tuning.by_mana)
         paid, lasting = True, next(v for v in ranked if "own" in v and v["lasts"])
-        pick, beside = lasting, strongest
-        third = next((v for v in ranked if v["lasts"] and v["score"] > pick["score"]), None)
-        beside = third or beside
+        third = next((v for v in ranked if v["lasts"] and v["score"] > lasting["score"]), None)
+        re_tuned = next((v for v in versions if "answer" in v), None)
+        pick, beside = (re_tuned, third) if third and re_tuned else (lasting, third or strongest)
     if beside is pick:
         beside = None
     given = {"score": round(own["score"], 1), "stats": own["summary"].get("stats") or {},
@@ -1828,21 +1828,22 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     yours, lasts = called(strongest), called(lasting)
     if yours == lasts:  # (two sets of supports on their build)
         lasts = "your build with a different set of supports"
+    # (third is beside theirs only when the re-tuned build's own number can't be compared)
     better = "" if third is None else (f"The re-tuned build has a version that deals {third['score']:,.0f} with mana that "
-                                       "lasts: it's shown beside yours, which comes first as its mana lasts too")
+                                       "lasts. It's shown beside yours, which comes first as the re-tuned build's own number "
+                                       "is unverified")
     out["sustain_fix"] = {
         "damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost, "changes": [],
         **({} if paid else {"over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100}),
         # what the re-tuned build's own two versions were: the bar for the variations (tuning._re_tuned)
         **({"re_tuned_fix": {k: v for k, v in fix.items() if k != "other_version"} or None}
            if "own" in beside and "own" not in pick else {}),
-        "summary": better if third is strongest else (f"{yours[:1].upper()}{yours[1:]} deals " + (
+        "summary": better or (f"{yours[:1].upper()}{yours[1:]} deals " + (
                         f"as much ({before:,.0f})" if cost == 0 else f"more ({before:,.0f})")
                     + f", but its mana may not sustain by Path of Building's numbers; {lasts} pays for its mana"
                     + ("" if cost == 0 else f", for {cost:g}% less Boss DPS ({after:,.0f})")
                     + (", but yours comes first as its mana lasts" if paid and cost > MANA_LOSS_LIMIT * 100 else "")
-                    + ("" if paid else f", more than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first")
-                    + (f". {better}" if better else "")),
+                    + ("" if paid else f", more than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first")),
         "other_version": {
             "what": (called(beside) + (", as it came" if beside is first else "")
                      + (f" ({_swaps_text(beside['own']['swaps'])})" if beside.get("own", {}).get("swaps") else "")) + (
@@ -2906,14 +2907,16 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
             first = tuning.as_given(base.attempts[0])  # (their build exactly as they gave it, whatever was made of it)
             original = first.score  # (what its stats and its own build show; the gain is like for like)
             made = bool(base.attempts[0].as_given)  # (the original here is another version of their build)
-            this, that, compared = pair if a is not base.attempts[0] else (
+            this, that, compared = pair if a is not base.attempts[0] or (made and a.unverified and not first.unverified) else (
                 a.score, first.score, "Its mana lasts by Path of Building's numbers, and yours as you gave it may not."
                 if first.unverified and not a.unverified else None) if made else (1, 1, None)
             original_note = " ".join(x for x in (
                 compared, _as_imported_text(first.as_imported, first.score, first.sustain_fix)
                 if first.as_imported is not None else None,
                 "As you gave it, its mana may not last by Path of Building's numbers."
-                if made and first.unverified and not (compared or "").startswith("Its mana") else None) if x)
+                if made and first.unverified and not (compared or "").startswith("Its mana") else
+                f"Your build as you gave it deals {original:,.0f}, and its mana lasts."
+                if made and not first.unverified and a.unverified else None) if x)
             if own:
                 what = " ".join(x for x in (own.get("skill"), own.get("ascendancy")) if x)
                 label = (f"the {what} build you chose to tune (re-tuned like-for-like)" if own.get("source") == "run"

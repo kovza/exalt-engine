@@ -1793,14 +1793,36 @@ def test_a_weaker_variation_whose_mana_lasts_never_replaces_their_build_with_oth
     assert run.may_replace_own(make(160, f"{tuning.CANT_SUSTAIN}: x"))
 
 
-def test_a_stronger_re_tuned_version_whose_mana_lasts_is_shown_beside_theirs(monkeypatch):
+def test_a_re_tuned_build_that_can_last_and_beat_theirs_comes_first_as_a_variation_does(monkeypatch):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
     fix = {"damage_before": 5000, "damage_after": 3000, "over_limit": True, "cost_pct": 40,
            "other_version": {"score": 3000, "sustains": True, "pob_code": "code-paid", "build": None}}
-    out = server._with_own_build(_made(5000, False, fix=fix), _made(1000, name="mine"))
-    assert out["score"] == 1000 and out["sustain_fix"]["other_version"]["score"] == 3000
-    assert out["sustain_fix"]["other_version"]["pob_code"] == "code-paid" and out["sustain_fix"]["other_version"]["sustains"]
-    assert "5,000" in out["sustain_fix"]["summary"] and "3,000 with mana that lasts" in out["sustain_fix"]["summary"]
+    made = _made(5000, False, fix=fix)
+    first = server._with_own_build(made, _made(1000, name="mine"), [_swapped(1200)])
+    assert {k: v for k, v in first.items() if k != "as_given"} == made and first["as_given"]["score"] == 1000
+    base = server._attempt(first)
+    # a gain is counted between versions whose mana lasts
+    assert server._like_for_like(base, tuning.as_given(base))[:2] == (3000, 1000)
+    # a variation with the same numbers ranks the same, and one that beats only the pasted build doesn't replace it
+    run = tuning.Run.new({"mode": "improve", "original": {"source": "code", "skill": "Spark", "ascendancy": "Stormweaver"}})
+    run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+    twin = tuning.Attempt(round=0, score=5000, stats={}, unverified=base.unverified, sustain_fix=dict(fix))
+    assert run.order(twin) == run.order(base) > run.order(tuning.Attempt(round=0, score=2000, stats={}))
+    # it can last, but not beat theirs (or theirs with other supports): theirs stays first
+    for own, tried in ((3000, []), (4000, []), (1000, [_swapped(3500)])):
+        kept = server._with_own_build(made, _made(own, name="mine"), tried)
+        assert "kept_own" in kept and kept["sustain_fix"]["other_version"]["score"] == 5000
+    # the re-tuned build's own number can't be compared, but its version that lasts can: that one is shown beside theirs
+    unsure = _made(5000, False, fix=fix)
+    unsure["summary"]["unverified"] = "it spends charges"
+    out = server._with_own_build(unsure, _made(1000, name="mine"))
+    assert out["score"] == 1000 and out["sustain_fix"]["other_version"]["pob_code"] == "code-paid"
+    assert "3,000 with mana that lasts" in out["sustain_fix"]["summary"] and "own number is unverified" in out["sustain_fix"]["summary"]
+    # the report says that their own build's mana lasts, beside an answer whose mana may not
+    result = {}
+    server._annotate_result(result, run, run.concepts[0], base, server._meta_availability())
+    assert result["vs_original"]["gain"] == "+200%" and result["vs_original"]["original_score"] == 1000
+    assert "Your build as you gave it deals 1,000, and its mana lasts." in result["vs_original"]["original_note"]
     # a variation's gain is counted from theirs, not from the re-tuned build beside it
     first = tuning.as_given(server._attempt(out))
     more = tuning.Attempt(round=0, score=6000, stats={}, unverified=f"{tuning.CANT_SUSTAIN}: x")
