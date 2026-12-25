@@ -1397,6 +1397,9 @@ def test_why_the_answer_was_picked():
         def order(self, a):
             return True, tuning.counted(a) is not None, 0.0
 
+        def over_theirs(self, a):
+            return False
+
     counted, unverified = SimpleNamespace(unverified=None), SimpleNamespace(unverified="x")
     assert server._picked_because(R([]), (None, counted, "cheaper")) == "cheaper uniques, within 5% of the best"
     assert server._picked_because(R([]), (None, unverified, None)).startswith("best of the unverified builds")
@@ -2161,6 +2164,66 @@ def _made(score, lasts=True, fix=None, name="tuned"):
     return {"build": CandidateBuild.model_validate(build(name, score)), "summary": summary, "score": score,
             "pob_code": f"code-{name}", "changes": ["x"], "runners_up": [], "conditions": [], "sustain_fix": fix,
             "as_imported": 1.0, "xml": f"<{name}/>"}
+
+
+@pytest.mark.parametrize("own, tried", [
+    ((1000, False), [(900, True)]), ((1000, False), [(1200, True)]), ((1000, False), [(1500, False), (1200, True)]),
+    ((1000, False), [(1500, False), (900, True)]), ((1000, False), []), ((1000, True), [(1200, True)]), ((1000, True), []),
+])
+def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(monkeypatch, own, tried):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+
+    def made(most, last):
+        if last is None or (last < most and round(1 - last / most, 3) > tuning.MANA_LOSS_LIMIT):
+            return _made(most, False, fix=last and {
+                "damage_before": most, "damage_after": last, "over_limit": True, "cost_pct": 1, "changes": [],
+                "other_version": {"score": last, "sustains": True, "pob_code": "code-last", "build": None}})
+        return _made(last)
+
+    def answer(retuned, *variations):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(retuned, _made(*own, name="mine"), [_swapped(*x) for x in tried])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for v in variations:
+            run.add_concept("V", "i", {"boss": "Spark"}, server._attempt(v))
+        return run.best()
+
+    for most in (690, 905, 1005, 1210, 1285, 1290, 1400, 1700, 1720, 5000):
+        for last in (None, 500, 905, 950, 1300):
+            if last and last > most:
+                continue
+            a = answer(made(most, last))[1]
+            c, b = answer(_made(1), made(most, last))
+            assert (not a.kept_own, a.score) == (c.name == "V", b.score), (most, last)
+
+
+def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+
+    def report(*variations, retuned=None):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(retuned or _made(500), _made(1000, False, name="mine"), [_swapped(900)])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for i, v in enumerate(variations):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
+        server._runs().save(run)
+        return call("tuning_report", {"run_id": run.id})
+
+    out = report(_made(5000, False))
+    r = out["result"]
+    assert r["score"] == 5000 and r["other_version"]["score"] == 900 and r["other_version"]["sustains"]
+    assert r["other_version"]["what"].startswith("your own build with other supports")
+    assert "82% less Boss DPS (900)" in r["sustain_fix"] and "your own build with other supports (900" in r["unverified"]
+    assert "own_supports" not in r  # (that's the version beside it)
+    row = next(c for c in out["concepts"] if c["outcome"] == "answer")
+    assert row["picked_because"] == "over 30% stronger than your own version whose mana lasts, shown beside this one"
+    # over the re-tuned build that leads theirs, too: theirs stays beside it
+    r = report(_made(6000, False), retuned=_made(5000, False))["result"]
+    assert r["score"] == 6000 and r["other_version"]["score"] == 900
+    # within 30%, theirs stays first; a build whose mana lasts and beats theirs comes before the 5,000
+    assert report(_made(1285, False))["result"]["score"] == 900
+    assert report(_made(5000, False), _made(1300))["result"]["score"] == 1300
+    assert report(_made(5000, False), _made(905))["result"]["score"] == 5000
 
 
 def test_improve_keeps_the_users_own_build_when_the_retune_is_weaker(monkeypatch):
