@@ -238,7 +238,8 @@ here need no such margin between them. The mana rule above applies here too: if 
 last, a version whose mana does is the answer when it's at most 30% weaker. The whole
 run follows that rule: the strongest build whose mana lasts, yours with other supports or another, is the answer
 unless it's over 30% weaker than one whose mana may not. Then the stronger one is the answer, with the one that
-lasts beside it. If the build you gave does last, a stronger
+lasts beside it. Your own build with supports that make its mana last stays listed when another build takes that place.
+If the build you gave does last, a stronger
 build whose mana may not last is only shown beside it. The exception: when that build also has a version whose
 mana lasts, and that version still beats yours by over 1%, the stronger build is the answer by the same 30%
 rule, with its version that lasts beside it, and the gain is counted between the two whose mana lasts.

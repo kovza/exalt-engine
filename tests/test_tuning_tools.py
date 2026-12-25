@@ -2241,8 +2241,8 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
         out = report(*rows)
         r, name = out["result"], next(c["name"] for c in out["concepts"] if c["best_so_far"] == 912).split(": ")[-1]
         assert r["score"] == 5000 and r["other_version"]["score"] == 912
-        assert r["other_version"]["what"] == f"{name}, another build here, which pays for its mana"
-        assert "81.8% less Boss DPS (912)" in r["sustain_fix"] and f"{name}, another build here, has mana" in r["unverified"]
+        assert r["other_version"]["what"] == f"{name} (another build here), which pays for its mana"
+        assert "81.8% less Boss DPS (912)" in r["sustain_fix"] and f"{name} (another build here), has mana" in r["unverified"]
         row = next(c for c in out["concepts"] if c["outcome"] == "answer")
         assert row["picked_because"] == ("the strongest build here whose mana lasts, shown beside this one, deals over 30% less")
         assert not out.get("unverified_rivals")
@@ -2262,6 +2262,71 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
     # the re-tuned version of theirs that lasts is beside it too
     r = report(_made(5000, False), retuned=_made(880), tried=[(1500, False), (690, True)])["result"]
     assert r["score"] == 5000 and r["other_version"]["score"] == 880 and "as re-tuned here" in r["other_version"]["what"]
+
+
+def test_the_users_own_version_that_lasts_stays_in_reach_when_another_build_is_beside_the_answer(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+
+    def report(tried, *variations):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(_made(500), _made(1000, False, name="mine"), [_swapped(*x) for x in tried])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for i, v in enumerate(variations):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
+        server._runs().save(run)
+        return call("tuning_report", {"run_id": run.id})["result"]
+
+    both, code = [(1500, False), (900, True)], lambda r: server.pobcode.decode(server.Path(r["code_file"]).read_text().strip())
+    # their own build is the answer, or a variation, with another build beside it
+    for r, first, lasting in ((report(both, _made(1007)), 1500, 900), (report([(600, True)], _made(657)), 1000, 600),
+                              (report(both, _made(5000, False), _made(917)), 5000, 900)):
+        assert r["score"] == first and r["other_version"]["score"] > lasting
+        assert r["own_lasting"]["score"] == lasting and code(r["own_lasting"]) == f"<swapped{lasting}/>"
+        assert f"change Fork -> Elemental Focus on its main skill, Spark. It then deals {lasting} Boss DPS" in r["own_lasting"]["summary"]
+    # never twice: it's beside the answer, in the note on better supports, or the answer itself
+    assert "own_lasting" not in report(both, _made(5000, False))
+    r = report([(900, True)], _made(5000, False), _made(917))
+    assert r["own_supports"]["score"] == 900 and "own_lasting" not in r
+    assert "own_lasting" not in report([(900, True)])
+
+
+def test_rounds_and_prices_follow_the_number_a_build_is_picked_by(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+
+    def paid(most, last):
+        return _made(most, False, fix={"damage_before": most, "damage_after": last, "over_limit": True, "cost_pct": 50,
+                                       "changes": [], "summary": "s", "other_version": {
+                                           "what": "x", "score": last, "sustains": True, "pob_code": f"c{last}", "build": None}})
+
+    def run_with(*variations, theirs=900, retuned=None):
+        run = tuning.Run.new({"mode": "improve"})
+        base = server._with_own_build(retuned or _made(500), _made(1000, False, name="mine"), [_swapped(theirs)])
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(base), baseline=True)
+        for i, v in enumerate(variations):
+            run.add_concept(f"V{i}", "i", {"boss": "Spark"}, server._attempt(v))
+        return run
+
+    for then, best, gain in ((paid(20000, 980), 20000, 3.0), (paid(4000, 2000), 5000, -0.2), (_made(3400), 5000, None)):
+        run = run_with(paid(5000, 950), _made(600), _made(610))
+        run.close_first_pass()
+        run.concepts[1].status = tuning.KEPT
+        out = run.record_round("c2", server._attempt(then))
+        assert out["best_so_far"] == best and (gain is None or out["gain"] == pytest.approx(gain))
+        assert out["verdict"].startswith("keep going (+") == (best == 20000)
+    # a fraction in their number changes nothing
+    for theirs in (900, 900.04, 900.06):
+        run = run_with(theirs=theirs, retuned=_made(4500, False))
+        assert run.best()[1].score == 4500 and "your own version whose mana lasts" in server._picked_because(run, (*run.best(), None))
+    monkeypatch.setattr(metagame, "cost_tiebreak", lambda a, b, snapshot: {"cheaper": "b", "note": "cheaper"})
+    usable = metagame.Availability(object(), "", "ok")
+    for rows in ((_made(5000, False), paid(4900, 800)), (paid(5000, 950), _made(4900, False))):
+        assert server._answer(run_with(*rows), usable)[1].score == 4900
+    # (one whose mana may not last isn't picked for its price over a build that lasts and is within 30% of it)
+    assert server._answer(run_with(_made(1000), paid(1400, 960)), usable)[1].score == 1000
+    # one that leads by the 30% rule says so, whatever its own version that lasts
+    run = run_with(paid(5000, 905))
+    assert "its own version whose mana lasts, shown beside this one, deals over 30% less" == server._picked_because(run, (*run.best(), None))
+    assert "The version beside it, its own, has mana that lasts (905 Boss DPS)" in server._why_unverified_won(run.best()[1], run)
 
 
 def test_a_build_that_lasts_still_goes_first_when_the_pasted_ones_mana_does(monkeypatch):
@@ -2484,7 +2549,7 @@ def test_a_weaker_round_never_hides_a_concepts_stronger_one_behind_the_users_bui
     run.concepts[2].attempts[0] = made(1_000, False)
     answer = (*run.best(), None)
     assert answer[0].name == "V" and "over 30% less" in server._picked_because(run, answer)
-    assert "3,000,000" not in server._why_unverified_won(answer[1], run)
+    assert "was picked by" not in server._why_unverified_won(answer[1], run)
     # what the report says beside it goes by the same numbers
     spends = made(20_000_000, False)
     spends.unverified = "it spends charges"

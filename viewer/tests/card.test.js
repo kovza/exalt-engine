@@ -445,10 +445,12 @@ await test('better supports for the user\'s own build are one whole line in the 
     const summary = `A smaller step: change ${Array(5).fill(swap).join('; ')} on its main skill, Spark. ${'Keep any you need. '.repeat(20)}The two don't add up.`;
     const data = report({ concept: 'Spark' });
     data.result.own_supports = { summary, details: 'only for the AI' };
+    data.result.own_lasting = { summary: 'Your own build can also pay for its mana.', details: 'only for the AI' };
     h.sendResult(data);
     await until(() => h.visible('card'), 'the card');
     const lines = [...h.$('notes').children].map((n) => n.textContent);
     ok(summary.length > 700 && lines.includes(`Your build: ${summary}`), 'the line, uncut');
+    ok(lines.includes('Your build, mana paid for: Your own build can also pay for its mana.'), 'and the one whose mana lasts');
     ok(!lines.some((l) => l.includes('only for the AI')), 'without the details');
   } finally {
     h.close();

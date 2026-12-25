@@ -318,11 +318,14 @@ class Run:
     def _behind(self, a: Attempt) -> bool:
         """over_lasting, when the build that lasts isn't a's own version: a counts by its own number then."""
         best = self.best_lasting()
-        return self.over_lasting(a) and best[2] is not a and best[0] > (counted(a) or 0)
+        return self.over_lasting(a) and best[2] is not a and round(best[0], 1) > round(counted(a) or 0, 1)
 
     def may_lead(self, a: Attempt) -> bool:
-        """Whether no build here whose mana may not last goes before this one, whose mana lasts."""
+        """Whether no build here whose mana may not last goes before this one, whose mana lasts. One ranked only by a
+        version of its own that lasts may not, where over_lasting decides."""
         paid = counted(a)
+        if paid is not None and a.unverified and self._own_short() is not None:
+            return self.over_lasting(a)
         return paid is None or not any(self._passes(b, paid) for c in self.concepts
                                        if not c.alternative and c.status != DROPPED for b in c.attempts if b is not a)
 
@@ -342,7 +345,9 @@ class Run:
         own = base.best if base is not None and base.status != DROPPED else None
         if own is None or not (own.kept_own or own.as_given):
             return None
-        return (own.kept_own or own.as_given).get("lasting") or (counted(own) if own.kept_own else None)
+        # (runs saved before "lasting" was: re_tuned_fix says the version beside a re-tuned build is theirs)
+        theirs = own.kept_own or "re_tuned_fix" in (own.sustain_fix or {})
+        return (own.kept_own or own.as_given).get("lasting") or (counted(own) if theirs else None)
 
     def leader(self) -> Concept | None:
         """The concept that leads the run among those that can be tuned (a refine-meta original can't be)."""
@@ -614,7 +619,7 @@ class Run:
         c = self.check_can_tune(concept_id)
         _guard(attempt)
         before = self.best_of(c)
-        order, order_before = self.order(attempt), self.order(before) if before else None
+        order, order_before = self.place(attempt)[1:], self.place(before)[1:] if before else None
         over, over_before = self.over_lasting(attempt), bool(before) and self.over_lasting(before)
         best_before = order_before[2] if order_before else 0.0
         self.tries.pop(c.id, None)
