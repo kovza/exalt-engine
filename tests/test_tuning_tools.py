@@ -2031,9 +2031,12 @@ def test_a_variation_must_beat_the_users_own_build_by_over_1_percent(monkeypatch
         alone = run_with(server._with_own_build(_made(1005, lasts), _made(1000, name="mine")))
         assert "stronger, but by under 1%" in server._picked_because(alone, (*alone.best(), None))
     # ...and one within the 30% that isn't better than theirs that lasts isn't called over 30% weaker
-    near = run_with(server._with_own_build(_made(700), _made(1000, False, name="mine"), [_swapped(695)]))
-    assert near.best()[1].score == 1000
-    assert "or isn't over 1% stronger" in server._why_unverified_won(near.best()[1], near)
+    paid = {"damage_before": 1005, "damage_after": 700, "over_limit": True, "cost_pct": 30.3,
+            "other_version": {"score": 700, "sustains": True, "pob_code": "code-paid", "build": None}}
+    for made in (_made(700), _made(1005, False, fix=paid)):
+        near = run_with(server._with_own_build(made, _made(1000, False, name="mine"), [_swapped(695)]))
+        assert near.best()[1].score == 1000
+        assert "or isn't over 1% stronger" in server._why_unverified_won(near.best()[1], near)
     # no margin between two builds made here
     retuned = server._with_own_build(_made(2000), _made(1000, name="mine"))
     assert run_with(retuned, (2001, True)).best()[0].name == "V0"

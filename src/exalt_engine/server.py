@@ -3568,8 +3568,8 @@ def _or_no_better(run: Run) -> str:
     """Added to "over 30% less" when a version was within that but no better than theirs whose mana lasts."""
     base = run.baseline()
     own = base.best if base is not None else None
-    kept = own.kept_own if own is not None and own.kept_own else {}
-    copy = None if kept.get("unverified") else _finite(kept.get("re_tuned"))
+    re_tuned = tuning._re_tuned(own) if own is not None and own.kept_own else None
+    copy = tuning.counted(re_tuned) if re_tuned is not None else None  # (its version whose mana lasts)
     if own is None or not run.own_lasting() or not (
             copy and round(1 - copy / own.score, 3) <= MANA_LOSS_LIMIT) and not any(
             (paid := tuning.counted(a)) and not a.broken and a is not own and not run.may_replace_own(a)
