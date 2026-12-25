@@ -243,7 +243,8 @@ for the most damage, short of no more mana or attributes than your build already
 last, for the most damage with mana that does. Your own supports keep their places, a swap that adds under 1%
 isn't made, and one whose bonus needs something Path of Building counts as missing (Vorana's Siege and an enemy on its
 own, Zenith and full mana), or that does damage of its own, stays. The answer lists every swap with what you'd give up, and still shows your build as you gave it, which the gain is
-counted from. It's damage to one boss: a support you use for clearing, speed or safety may be worth keeping.
+counted from. When a re-tuned build or a variation wins instead, a short note tells you about the better supports found for
+your own build, if any, as a smaller step that needs no new gear. It's damage to one boss: a support you use for clearing, speed or safety may be worth keeping.
 
 The card is one self-contained page (`src/exalt_engine/build_card.html`) that loads nothing from
 the internet, so it works under the strict rules AI apps set for these cards. Its class or

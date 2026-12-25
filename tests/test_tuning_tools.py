@@ -1799,7 +1799,7 @@ def test_a_re_tuned_build_that_can_last_and_beat_theirs_comes_first_as_a_variati
            "other_version": {"score": 3000, "sustains": True, "pob_code": "code-paid", "build": None}}
     made = _made(5000, False, fix=fix)
     first = server._with_own_build(made, _made(1000, name="mine"), [_swapped(1200)])
-    assert {k: v for k, v in first.items() if k != "as_given"} == made and first["as_given"]["score"] == 1000
+    assert {k: v for k, v in first.items() if k not in ("as_given", "own_supports")} == made and first["as_given"]["score"] == 1000
     base = server._attempt(first)
     # a gain is counted between versions whose mana lasts
     assert server._like_for_like(base, tuning.as_given(base))[:2] == (3000, 1000)
@@ -1827,6 +1827,58 @@ def test_a_re_tuned_build_that_can_last_and_beat_theirs_comes_first_as_a_variati
     first = tuning.as_given(server._attempt(out))
     more = tuning.Attempt(round=0, score=6000, stats={}, unverified=f"{tuning.CANT_SUSTAIN}: x")
     assert server._like_for_like(more, first)[:2] == (6000, 1000)
+
+
+@pytest.mark.parametrize("own, tried, picked", [
+    ((1000, True), [(1200, True)], (1200, "still lasts")),
+    ((1000, True), [(1012, True)], (1012, "still lasts")),  # (any better set, however small its gain)
+    # theirs doesn't last: the 30% rule between the versions of theirs
+    ((1000, False), [(1500, False), (900, True)], (900, "which it may not")),  # (the answer's mana lasts)
+    ((1000, False), [(1500, False), (600, True)], (1500, "may not last, as")),
+    ((1000, False), [(800, True)], (800, "which it may not")),
+    ((1000, False), [(600, True)], None),
+    ((1000, True), [], None),
+])
+def test_better_supports_for_their_own_build_are_told_beside_another_answer(monkeypatch, own, tried, picked):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    base = server._attempt(server._with_own_build(_made(9000), _made(*own, name="mine"), [_swapped(*t) for t in tried]))
+    run = tuning.Run.new({"mode": "improve"})
+    run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+    run = tuning.Run.from_json(json.loads(json.dumps(run.to_json())))
+    base, variation = run.baseline().attempts[0], tuning.Attempt(round=0, score=9900, stats={})
+    assert base.score == 9000 and not base.kept_own
+    for answer in (base, variation):
+        note = server._show_own_supports(run, answer)
+        if picked is None:
+            assert note is None
+            continue
+        assert note["score"] == picked[0] and note["original_score"] == 1000 and picked[1] in note["summary"]
+        assert f"deals {picked[0]:,} Boss DPS instead of 1,000" in note["summary"] and "don't add up" in note["summary"]
+        assert "Fork -> Elemental Focus" in note["summary"] and "isn't lower without Fork" in note["details"]
+        assert "one boss only" in note["details"] and note["build_id"] and "pob_code" not in note
+
+
+def test_better_supports_beside_an_answer_whose_mana_may_not_last_follow_the_30_percent_rule(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    answer = tuning.Attempt(round=0, score=9900, stats={}, unverified=f"{tuning.CANT_SUSTAIN}: x")
+    for lasting, shown in ((1050, 1050), (1000, 1500)):
+        base = server._attempt(server._with_own_build(
+            _made(9000), _made(1000, False, name="mine"), [_swapped(1500, False), _swapped(lasting)]))
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+        assert server._show_own_supports(run, answer)["score"] == shown
+
+
+def test_better_supports_are_not_told_twice(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    variation = tuning.Attempt(round=0, score=9900, stats={})
+    for retuned, own, tried in (((900, True), (1000, True), [(1200, True)]),  # the answer is their build with them
+                                ((1100, True), (1000, False), [(1500, False)])):  # it's beside the re-tuned build
+        base = server._attempt(server._with_own_build(_made(*retuned), _made(*own, name="mine"), [_swapped(*t) for t in tried]))
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+        assert server._show_own_supports(run, base) is None
+        assert server._show_own_supports(run, variation)["score"] == tried[0][0]  # a variation has neither
 
 
 def test_a_weak_variation_never_replaces_a_re_tuned_build_of_theirs_by_lasting(monkeypatch):
