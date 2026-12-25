@@ -1120,7 +1120,7 @@ def test_the_supports_that_stay_on_an_own_build_are_still_path_of_buildings():
     source = (LUA_DIR / "optimizer.lua").read_text(encoding="utf-8")
     ids = re.findall(r"^\t(Support\w+) = true", source[source.index("local OWN_STAYS"):], re.M)
     data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
-    assert len(ids) == 5 and [i for i in ids if f'skills["{i}"]' not in data] == []
+    assert len(ids) == 7 and [i for i in ids if f'skills["{i}"]' not in data] == []
 
 
 @slow

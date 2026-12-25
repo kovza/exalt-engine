@@ -1818,9 +1818,14 @@ def test_a_weak_variation_never_replaces_a_re_tuned_build_of_theirs_by_lasting(m
     assert "than your own build as re-tuned here" in server._none_counted(run)
 
 
+def test_a_stat_over_two_lines_reads_as_one():
+    assert server._support_line("Fork").endswith("Supported Skills deal 30% less Damage after Forking")
+
+
 def test_supports_whose_bonus_needs_something_are_known():
     names = server._conditional_supports()
-    assert {"Vorana's Siege", "Zenith II", "Exploit Weakness", "Dauntless", "Rising Tempest"} <= set(names)
+    assert {"Vorana's Siege", "Zenith II", "Exploit Weakness", "Dauntless", "Rising Tempest", "Burgeon II", "Haemocrystals",
+            "Minion Instability", "Rage III"} <= set(names)
     assert not {"Fork", "Rapid Attacks II", "Concentrated Area", "Elemental Armament II"} & set(names)
 
 

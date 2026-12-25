@@ -1659,12 +1659,12 @@ async def _own_supports(own: dict[str, Any] | str, goal: Any, ctx: Context | Non
 
     if _own_skipped(own):
         return []
-    options = {**goal.optimizer_options(), "max_evaluations": MAX_EVALUATIONS,
-               "stays_when_idle": _conditional_supports()}
     relay = _progress_relay(ctx, "trying other supports on your own build")
     try:
+        options = {**goal.optimizer_options(), "max_evaluations": MAX_EVALUATIONS,
+                   "stays_when_idle": _conditional_supports()}
         found = await _run(lambda: _engine.own_supports(own["source"], options, relay, goal.config, reset_keys(goal)))
-    except ToolError:
+    except (ToolError, OSError, ValueError):
         logging.getLogger(__name__).warning("other supports couldn't be tried on the user's own build", exc_info=True)
         own.setdefault("notes", []).append(
             "Other supports couldn't be tried on your own build: Path of Building stopped or failed")
@@ -1691,19 +1691,25 @@ async def _own_supports(own: dict[str, Any] | str, goal: Any, ctx: Context | Non
 def _support_line(name: str) -> str | None:
     """What a support does, in its gem's own words (all of them: a drawback can come first or last)."""
     row = next((x for x in _search().search_supports(name, limit=50) if x.get("name") == name), {})
-    text = ", ".join(str(x) for x in row.get("stats") or []) or str(row.get("description") or "")
+    text = str(row.get("description") or "")
+    if row.get("stats"):  # (one stat can be over two lines: "... Supported Skills deal", "30% less Damage after Forking")
+        text = re.sub(r"\b(deal|have|for each|of|with|to), ", r"\1 ", ", ".join(map(str, row["stats"])))
     return (text if len(text) <= 300 else text[:300].rsplit(" ", 1)[0] + "...") or None
 
 
 # A bonus that needs something: "25% more Damage with Hits against Isolated targets", "30% more Damage while...".
-_BONUS = re.compile(r"\d+% (?:more|increased) [^,]*(?:Damage|Magnitude|Critically)|\d+% of Damage", re.I)
-_NEEDS = re.compile(r"\b(?:against|while|if you|when|after|for each|consum\w+|on (?:shocking|critically)|until)\b", re.I)
+_BONUS = re.compile(r"\d+% (?:more|increased) [^,]*(?:Damage|Magnitude|Critical|Speed)|\d+% of Damage", re.I)
+_NEEDS = re.compile(r"\b(?:against|while|if you|when|after|for each|per|consum\w+|on (?:shocking|critically)|until)\b", re.I)
+# ...or damage of its own beside the skill's, which Path of Building doesn't add to the main skill's number.
+_OWN_DAMAGE = re.compile(r"\btrigger|\bexplo[ds]|\brepeat|\becho", re.I)
 
 
 def _conditional_supports() -> list[str]:
-    """Supports whose damage needs something Path of Building may count as missing (the optimizer's stays_when_idle)."""
+    """Supports whose damage Path of Building may count as missing: a bonus that needs something, or damage of the
+    support's own (the optimizer's stays_when_idle)."""
     rows = _search().support_rows()
-    return sorted(x["name"] for x in rows if _BONUS.search(text := " ".join(x.get("stats") or [])) and _NEEDS.search(text))
+    return sorted(x["name"] for x in rows if _OWN_DAMAGE.search(text := " ".join(x.get("stats") or []))
+                  or (_BONUS.search(text) and _NEEDS.search(text)))
 
 
 def _with_swaps(build: CandidateBuild, swaps: list[dict[str, Any]]) -> CandidateBuild:

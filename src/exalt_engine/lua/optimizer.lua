@@ -2786,13 +2786,17 @@ end
 ---------------------------------------------------------------------------
 
 -- Supports a player has for something Path of Building counts as nothing (Zenith needs nearly full mana, Ice Bite a
--- frozen enemy, Momentum distance moved): trading one away would look free, so they stay.
+-- frozen enemy, Momentum distance moved): trading one away would look free, so they stay. So do the two that repeat
+-- the skill at the price of a cooldown: Path of Building counts one ignite, bleed or poison a cooldown for all the
+-- repeats, so the number rises without them for nothing real.
 local OWN_STAYS = {
 	SupportZenithPlayer = true,
 	SupportZenithPlayerTwo = true,
 	SupportIceBitePlayer = true,
 	SupportIceBitePlayerTwo = true,
 	SupportMomentumPlayer = true,
+	SupportZarokhsRefrainPlayer = true,
+	SupportZarokhsRevoltPlayer = true,
 }
 -- (options.stays_when_idle, by name: supports with a bonus that needs something, like Vorana's Siege and an enemy on
 -- its own. Such a one stays too when the number isn't lower without it: the player has it for that something.)
