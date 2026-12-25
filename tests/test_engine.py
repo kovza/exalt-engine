@@ -137,13 +137,30 @@ def test_the_leagues_bonus_passive_point_is_accepted_with_a_note():
         assert any("need about level" in w for w in summary["warnings"]) == (over == 2)
 
 
+# What the search below ends with (it tries hundreds of trees, about five minutes)
+ONE_POINT_OVER = [
+    "A Debt to Darkness", "A Thirst for More", "Abasement", "Anger Management", "Anticipation",
+    "Aspect of the Sisters", "Calculated Hunter", "Call Upon the Deep", "Commandments of Silence", "Comradery",
+    "Corruption Endures", "Cower Before the First Ones", "Deadly Thorns", "Echoes of Ferocity",
+    "Endlessly Soaring", "Everlasting Bloom", "Exhaust All Power", "First Sting", "Flesh Withstands",
+    "Forbidden Path", "Friend to Many", "Gift of the Plains", "Give Up Your Essence", "Her Final Bite",
+    "Hidden Forms", "Inherited Strength ", "Innate Rune", "Known by All", "Limitless Pursuit", "Lunar Boon",
+    "Master of the Arena", "Meditative Focus", "Mentorship", "Mighty Trunk", "Night's Bite", "Nurturing Nature",
+    "Path of the Renegade", "Power of the Storm", "Powerful Casting", "Prize of the Hunt",
+    "Relinquish Your Life", "Rough Carapace", "Rustle of the Leaves", "Scent of Blood", "Self Sacrificing",
+    "Shelter from the Rain", "Shuriken ", "Sigil of Lightning",
+]
+
+
 def test_the_bonus_point_at_level_100_has_no_too_many_points_warning():
     # Path of Building's own warning compares with 123 points: a level 100 tree of 124 would get both messages
     example = json.loads((Path(__file__).parents[1] / "examples" / "candidate-build.json").read_text(encoding="utf-8"))
     base = {**example, "level": 100}
     data = json.loads((Path(server.__file__).parent / "data" / "passives.json").read_text(encoding="utf-8"))
     names = list(example["passives"])
-    for node in data:  # add notables until the tree is exactly one over
+    r = score({**base, "passives": [*names, *ONE_POINT_OVER]})
+    over = r["passivePointsUsed"] - r["passivePointsAvailable"]
+    for node in data if over != 1 else []:  # (the tree changed) add notables until it's exactly one over
         if node.get("type") != "Notable" or node.get("ascendancy") or node["name"] in names:
             continue
         r = score({**base, "passives": [*names, node["name"]]})
@@ -760,12 +777,11 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     # damage over time is counted as always on, whatever the cooldown
     ritual = score({**SPARK, "main_skill": {"name": "Profane Ritual", "supports": ["Hourglass"]}})
     assert [u["gem"] for u in ritual["uncountedSupports"]] == ["Hourglass"]
-    # and so is a hit skill's bleeding
+    # a hit skill's bleeding waits for it, like the hits: the support can be swapped, with nothing to say
     slam = {**MASTER_AT_ARMS, "main_skill": {"name": "Boneshatter", "supports": ["Bleed III", "Hourglass"]},
             "items": [{"base": "Oak Greathammer", "slot": "Weapon 1", "mods": []}]}
     bled = score(slam)
-    assert bled["damageSplit"]["bleed"] > 0
-    assert [u["gem"] for u in bled["uncountedSupports"]] == ["Hourglass"]
+    assert bled["damageSplit"]["bleed"] > 0 and "uncountedSupports" not in bled
 
 
 def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():

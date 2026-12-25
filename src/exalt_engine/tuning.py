@@ -127,8 +127,13 @@ class Attempt:
     # the rule every build follows (lua/runes.lua); `score` is under that rule
     as_imported: float | None = None
     # improve: the user's own build as they gave it, kept because re-tuning it only made it weaker
-    # ({re_tuned: the re-tuned build's score, and its stats, unverified and sustain_fix}); `score` is then its own
+    # ({re_tuned: the re-tuned build's score, and its stats, unverified and sustain_fix}); `score` is then its own.
+    # Everything that treats a build as the user's own goes by this. With `swaps` ([{from, to, did}]) it is their
+    # build with those main skill supports changed and nothing else (server._own_supports)
     kept_own: dict[str, Any] | None = None
+    # improve: the user's own build exactly as they gave it, when this original is another version of it
+    # ({score, stats, unverified, pob_code, full_dps}): always shown, and what a gain is counted from
+    as_given: dict[str, Any] | None = None
 
 
 @dataclass
@@ -230,7 +235,7 @@ class Run:
         theirs."""
         base = self.baseline()
         own = base.best if base is not None and base.status != DROPPED else None
-        if own is None or own is a or not own.kept_own or own.score <= 0 or counted(own) is not None:
+        if own is None or own is a or not (own.kept_own or own.as_given) or own.score <= 0 or counted(own) is not None:
             return (True, *_rank(a))
         lasting, strongest = by_mana(a)
         if lasting and round(1 - lasting / own.score, 3) <= MANA_LOSS_LIMIT:  # (rounded as the optimizer does)
@@ -425,7 +430,7 @@ class Run:
                 c.attempts[0].verdict = c.reason
             elif c.baseline and c.status == SCORED:
                 c.status = BASELINE
-                how = "as you gave it" if c.attempts[0].kept_own else "re-tuned like-for-like"
+                how = own_words(c.attempts[0]) or "re-tuned like-for-like"
                 c.reason = f"the original: scored once ({how}), not tuned; the yardstick for the variations"
                 c.attempts[0].verdict = c.reason
         base = self.baseline()
@@ -829,9 +834,9 @@ def by_mana(a: Any) -> tuple[float | None, float | None]:
     mana costs damage (sustain_fix, whose other_unverified says so for the version that isn't the answer)."""
     why, fix, score = (getattr(a, k, None) for k in ("unverified", "sustain_fix", "score"))
     own = None if other_reason(why) else score
-    if getattr(a, "kept_own", None):  # the user's own build: the fix's other number is the re-tuned build's
-        return (None if why else own), own
     fix = fix if isinstance(fix, dict) else {}
+    if getattr(a, "kept_own", None):  # the user's own build: the fix's other number is another version's
+        return (None if why else own), own
     before, after = (x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
                      and not fix.get("other_unverified") else None
                      for x in (fix.get("damage_before"), fix.get("damage_after")))
@@ -840,6 +845,22 @@ def by_mana(a: Any) -> tuple[float | None, float | None]:
     if why:
         return None, own
     return own, max(before or 0, own or 0) or None  # (paying for its mana can even gain damage)
+
+
+def own_words(a: Any) -> str | None:
+    """How the user's own build is described: as they gave it, or with other supports; None for any other build."""
+    kept = getattr(a, "kept_own", None)
+    return ("with other supports" if kept.get("swaps") else "as you gave it") if kept else None
+
+
+def as_given(a: Attempt) -> Attempt:
+    """An original as the user gave it: what gains are counted from (the build itself when it has no such number)."""
+    given = a.as_given
+    if not given:
+        return a
+    return replace(a, score=given["score"], stats=given.get("stats") or {}, unverified=given.get("unverified"),
+                   pob_code=given.get("pob_code"), full_dps=given.get("full_dps"), sustain_fix=None, as_imported=None,
+                   kept_own={}, as_given=None)
 
 
 def _re_tuned(a: Attempt) -> Attempt | None:

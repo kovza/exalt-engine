@@ -838,7 +838,7 @@ def test_the_optimizer_never_adds_a_support_whose_limit_pob_doesnt_count():
 NEVER_ADDED = {"Scouring Flame", "Runic Infusion", "Runic Extraction", "Fist of Kalguur", "Extraction", "Sacrificial Offering",
                "Guatelitzi's Ablation", "Minion Pact I", "Minion Pact II", "Living Lightning I", "Living Lightning II",
                "Inexorable Critical", "Bleed IV", "Immolate", "Elemental Focus", "Acute Affliction", "Hourglass", "Expanse",
-               "Execrate", "Excise", "Bloodlust", "Overextend"}
+               "Execrate", "Excise", "Burst Nova", "Bloodlust", "Overextend"}
 
 
 @needs_pob
@@ -849,7 +849,9 @@ def test_the_never_added_supports_are_still_path_of_buildings():
     data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
     assert len(ids) == 19
     assert [i for i in [*ids, "SupportCloseCombatPlayer", "SupportCloseCombatPlayerTwo"] if f'skills["{i}"]' not in data] == []
-    assert data.count('gemFamily = { "GrantsCooldown"') >= 4
+    # (a cooldown is read from the support's own first level)
+    assert all(re.search(rf'skills\["{i}"\] = {{.*?\[1\] = {{[^\n]*cooldown = ', data, re.S) for i in (
+        "SupportHourglassPlayer", "SupportExpansePlayer", "SupportExecratePlayer", "SupportExcisePlayer"))
 
 
 @slow
@@ -1073,3 +1075,72 @@ def test_every_version_the_optimizer_makes_keeps_its_path_jewels():
         assert v["result"]["passivePointsUsed"] == 22 and v["result"]["pathJewels"][0]["equipped"]
         assert "From Nothing" in v["xml"]
     assert payload["path_jewels"] == [jewel]
+
+
+# -- other supports on a player's own build -------------------------------------------
+
+
+def _main_gems(xml: str) -> list[str]:
+    main = re.search(r'mainSocketGroup="(\d+)"', xml)[1]
+    group = re.findall(r"<Skill .*?</Skill>", xml, re.S)[int(main) - 1]
+    return re.findall(r"<Gem [^>]*/?>", group)
+
+
+@slow
+@needs_pob
+def test_other_supports_on_an_own_build_change_only_those_supports():
+    xml = engine.score_xml(engine.score(example("candidate-build-deadeye").to_driver())["xml"])["xml"]
+    # one of its supports is switched off: it isn't part of the build, so it stays as it is
+    gems = _main_gems(xml)
+    xml = xml.replace(gems[-1], gems[-1].replace('enabled="true"', 'enabled="false"'), 1)
+    before = engine.score_xml(xml)
+    found = engine.own_supports(xml, {"max_evaluations": 1500})
+    assert found["own"]["objective"] == pytest.approx(before["stats"]["CombinedDPS"], rel=1e-4)
+    assert found["sets"] and found["evaluations"] <= 2 * 1500 + 200
+    names = lambda x: [re.search(r'nameSpec="([^"]*)"', g)[1] for g in _main_gems(x)]  # noqa: E731
+    for found_set in found["sets"]:
+        again = engine.score_xml(found_set["xml"])
+        assert again["stats"]["CombinedDPS"] == pytest.approx(found_set["objective"], rel=1e-4)
+        was, now = names(xml), names(found_set["xml"])
+        assert [{"from": a, "to": b} for a, b in zip(was, now) if a != b] == [
+            {k: s[k] for k in ("from", "to")} for s in found_set["swaps"]]
+        assert 'enabled="false"' in _main_gems(found_set["xml"])[-1] and was[-1] == now[-1]
+        # the most damage never needs more mana than theirs; the lasting one's lasts
+        assert found_set["deficit"] <= (found["own"]["deficit"] + 1e-2 if found_set["role"] == "most damage" else 0)
+        if found_set["role"] == "most damage":
+            assert found_set["objective"] > found["own"]["objective"] * 1.01
+        assert re.search(r"<Items.*</Items>", again["xml"], re.S)[0] == re.search(r"<Items.*</Items>", before["xml"], re.S)[0]
+    # the search's size is measured in evaluations, so it finds the same again
+    same = engine.own_supports(xml, {"max_evaluations": 1500})
+    assert [s["swaps"] for s in same["sets"]] == [s["swaps"] for s in found["sets"]]
+
+
+@needs_pob
+def test_the_supports_that_stay_on_an_own_build_are_still_path_of_buildings():
+    source = (LUA_DIR / "optimizer.lua").read_text(encoding="utf-8")
+    ids = re.findall(r"^\t(Support\w+) = true", source[source.index("local OWN_STAYS"):], re.M)
+    data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
+    assert len(ids) == 7 and [i for i in ids if f'skills["{i}"]' not in data] == []
+
+
+@slow
+@needs_pob
+def test_an_own_support_whose_bonus_is_idle_stays_and_a_cooldown_one_may_go():
+    data = json.loads((EXAMPLES / "candidate-build-deadeye.json").read_text())
+    data["main_skill"]["supports"] = ["Exploit Weakness", "Mobility", "Rapid Attacks II"]
+    xml = engine.score(CandidateBuild.model_validate(data).to_driver())["xml"]
+    free = engine.own_supports(xml, {"max_evaluations": 800})["sets"][0]["swaps"]
+    assert next(s for s in free if s["from"] == "Exploit Weakness")["no_damage"] is True  # (its enemy's armour isn't broken)
+    kept = engine.own_supports(xml, {"max_evaluations": 800, "stays_when_idle": ["Exploit Weakness", "Rapid Attacks II"]})
+    froms = {s["from"] for s in kept["sets"][0]["swaps"]}
+    assert "Exploit Weakness" not in froms and "Mobility" in froms
+    # a slam with bleeding: Hourglass holds the bleeding back like the hits, so taking it out counts in full (when
+    # there's mana for using the slam nonstop)
+    data = json.loads((EXAMPLES / "candidate-build-titan.json").read_text())
+    data["main_skill"]["supports"] = ["Hourglass", "Bleed III", *data["main_skill"]["supports"][2:]]
+    xml = engine.score(CandidateBuild.model_validate(data).to_driver())["xml"]
+    assert engine.own_supports(xml, {"max_evaluations": 800})["sets"] == []
+    rich = re.sub(r"(<ConfigSet [^>]*>)", r'\1<Input name="customMods" string="Regenerate 5000 Mana per second"/>', xml, count=1)
+    assert engine.score_xml(rich)["manaSustain"]["regen"] > 1000
+    sets = engine.own_supports(rich, {"max_evaluations": 800})["sets"]
+    assert sets and "Hourglass" in {s["from"] for s in sets[0]["swaps"]}

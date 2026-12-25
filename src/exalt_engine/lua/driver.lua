@@ -1417,19 +1417,13 @@ local function uncountedSupportReason(gemData, mainSkill)
 	if UNCOUNTED_SUPPORTS[granted.id] then
 		return UNCOUNTED_SUPPORTS[granted.id], true
 	end
-	for _, family in ipairs(type(granted.gemFamily) == "table" and granted.gemFamily or {}) do
-		if family == "GrantsCooldown" then -- Hourglass, Expanse, Execrate, Excise
-			-- (a hit's own damage does wait for the cooldown; burning, bleeding and poison don't, when
-			-- they're 5% of the number or more. Still never added
-			-- without them, as it only makes the mana last by not using the skill. A full channel with a cooldown is
-			-- unverified, so there it may be swapped.)
-			local out = build.calcsTab.mainOutput or {}
-			local perUse = type(out.ExaltPerUse) == "table" and out.ExaltPerUse or {}
-			local overTime = not perUse.mistimed and (mainSkill and mainSkill.skillTypes
-				and mainSkill.skillTypes[SkillType.DamageOverTime] or (tonumber(out.TotalDotDPS) or 0) >= 0.05 * math.max(tonumber(out.CombinedDPS) or 0, 1))
-			return "its cooldown counts for the mana cost but not for the damage over time, which is counted as always on",
-				overTime and true or false
-		end
+	local level = type(granted.levels) == "table" and granted.levels[1]
+	if level and (tonumber(level.cooldown) or 0) > 0 then -- Hourglass, Expanse, Execrate, Excise, Burst Nova...
+		-- (hits wait for the cooldown, and so do the bleeding, burning and poison they inflict: Path of Building counts
+		-- how many are up from it. A skill's own damage over time doesn't. Never added all the same: it only makes
+		-- the mana last by not using the skill.)
+		return "its cooldown counts for the mana cost but not for the damage over time, which is counted as always on",
+			mainSkill and mainSkill.skillTypes and mainSkill.skillTypes[SkillType.DamageOverTime] or false
 	end
 	if (granted.id == "SupportCloseCombatPlayer" or granted.id == "SupportCloseCombatPlayerTwo")
 			and not (mainSkill and mainSkill.skillTypes and mainSkill.skillTypes[SkillType.Melee]) then
@@ -2228,6 +2222,42 @@ function ops.optimize_xml(req)
 	end
 	local result = optimizer.optimize(payload, type(req.options) == "table" and req.options or {}, xctx)
 	return result
+end
+
+-- Other supports for the main skill on a pasted build, everything else as its code has it (optimizer.lua ownSupports).
+-- req: {xml, name?, config?, reset_config?, options?}. Each set in the result also has `xml`: the code with only
+-- those supports changed, which score_xml (same config) scores the same.
+function ops.own_supports(req)
+	if type(req.xml) ~= "string" then
+		error("missing 'xml'", 0)
+	end
+	loadXml(req.xml, req.name, req.config, req.reset_config, {})
+	local xctx = {}
+	for k, v in pairs(ctx) do
+		xctx[k] = v
+	end
+	xctx.lastMainGroupIndex = function()
+		return build.mainSocketGroup
+	end
+	xctx.progress = function(done, total, message)
+		boot.emit({ id = req.id, progress = { done = done, total = total, message = message } })
+	end
+	local found = optimizer.ownSupports(xmlPayload(), type(req.options) == "table" and req.options or {}, xctx)
+	for _, set in ipairs(found.sets) do
+		loadXml(req.xml, req.name, req.config, req.reset_config, {})
+		local sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		for _, place in ipairs(set.places) do
+			local gem, gemData = sg.gemList[place.position], findSupport(place.name)
+			gem.gemId, gem.skillId, gem.nameSpec = gemData.id, nil, gemData.name
+			gem.level, gem.quality, gem.enabled, gem.corrupted, gem.corruptLevel = 1, 0, true, false, 0
+		end
+		build.skillsTab:ProcessSocketGroup(sg)
+		build.buildFlag = true
+		frame()
+		set.places = nil
+		set.xml = build:SaveDB("exalt-engine")
+	end
+	return found
 end
 
 ---------------------------------------------------------------------------

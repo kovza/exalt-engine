@@ -195,6 +195,11 @@ def search_supports(query: str = "", tags: list[str] | None = None, limit: int =
     return _search("supports", query, _tag_filter(tags), limit)
 
 
+def support_rows() -> list[dict]:
+    """Every support gem."""
+    return [dict(entry) for entry, _name, _hay in _load("supports")]
+
+
 def search_passives(
     query: str = "",
     node_type: str | None = None,
