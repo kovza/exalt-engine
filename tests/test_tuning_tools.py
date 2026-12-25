@@ -1852,6 +1852,7 @@ def test_a_weak_variation_never_replaces_a_re_tuned_build_of_theirs_by_lasting(m
     ((1001, True), (1000, False), [], 1001),
     ((800, True), (1000, False), [], 800),
     ((800, True), (1000, False), [(795, True)], 795),  # (theirs lasts too, and is as good)
+    ((1205, True), (1000, True), [(1200, True)], 1200),
 ])
 def test_a_re_tuned_build_goes_first_only_when_its_over_1_percent_stronger(monkeypatch, retuned, own, tried, score):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
@@ -1859,6 +1860,23 @@ def test_a_re_tuned_build_goes_first_only_when_its_over_1_percent_stronger(monke
     assert out["score"] == score and bool(out.get("kept_own")) is (score != retuned[0])
     if retuned == (1010, True):
         assert "scored 1,010, under 1% more than yours: too little" in server._kept_own_text(server._attempt(out))
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(out), baseline=True)
+        assert "highest" not in (why := server._picked_because(run, (*run.best(), None))) and "by under 1%" in why
+    if score == 1200:
+        assert "under 1% more than with this change" in server._kept_own_text(server._attempt(out))
+
+
+def test_a_re_tuned_build_that_isnt_enough_better_doesnt_lead_by_its_other_version(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    fix = {"other_version": {"score": 1290, "sustains": False, "pob_code": "code-most", "build": None}}
+    out = server._with_own_build(_made(905, fix=fix), _made(1000, False, name="mine"), [_swapped(900)])
+    assert out["score"] == 900 and out["kept_own"]["swaps"]
+    # it's still beside theirs where theirs leads anyway
+    for most in (1200, 1290):
+        fix["other_version"]["score"] = most
+        out = server._with_own_build(_made(905, fix=fix), _made(900, name="mine"))
+        assert out["score"] == 900 and out["sustain_fix"]["other_version"]["score"] == most
 
 
 def test_a_re_tuned_version_that_lasts_must_beat_theirs_by_over_1_percent_too(monkeypatch):
@@ -1898,8 +1916,19 @@ def test_a_variation_must_beat_the_users_own_build_by_over_1_percent(monkeypatch
     # theirs doesn't last: one that does may cost up to 30%, and must beat a version of theirs that lasts as well
     assert run_with(own(False), (700, True)).best()[0].name == "V0"
     kept = server._with_own_build(_made(500), _made(1000, False, name="mine"), [_swapped(695, True)])
-    assert kept["score"] == 1000 and run_with(kept, (701, True)).best()[0].name == "Mine"
+    kept_run = run_with(kept, (701, True))
+    assert kept["score"] == 1000 and kept_run.best()[0].name == "Mine"
     assert run_with(kept, (703, True)).best()[0].name == "V0"
+    assert "over 30% less, or isn't over 1% stronger" in server._why_unverified_won(kept_run.concepts[0].best, kept_run)
+    # theirs is beside the re-tuned build: a variation must beat it by over 1% all the same
+    beside = server._with_own_build(_made(5000, False), _made(1000, False, name="mine"), [_swapped(900)])
+    assert beside["score"] == 5000 and beside["sustain_fix"]["other_version"]["score"] == 900
+    assert run_with(beside, (905, True)).best()[0].name == "Mine"
+    # (also a stronger one judged by its version that lasts)
+    led = run_with(beside, (4000, False))
+    led.concepts[1].attempts[0].sustain_fix = {"over_limit": True, "damage_before": 4000, "damage_after": 905}
+    assert led.best()[0].name == "Mine"
+    assert run_with(beside, (915, True)).best()[0].name == "V0"
     # no margin between two builds made here
     retuned = server._with_own_build(_made(2000), _made(1000, name="mine"))
     assert run_with(retuned, (2001, True)).best()[0].name == "V0"

@@ -1770,12 +1770,22 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     if not unplayable and other and not other.get("unverified"):
         versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains"))})
     most, last = max(v["score"] for v in yours_all), max((v["score"] for v in yours_all if v["lasts"]), default=None)
-    versions = [v for v in versions if tuning.beats(v["score"], last if v["lasts"] else most)]
-    ranked = sorted([*yours_all, *versions], key=lambda v: (-v["score"], "own" not in v))
-    strongest, lasting = ranked[0], next((v for v in ranked if v["lasts"]), None)
-    paid = lasting is not None and (strongest["score"] <= 0 or round(1 - lasting["score"] / strongest["score"], 3)
-                                    <= MANA_LOSS_LIMIT)
-    pick, beside = (lasting, strongest) if paid else (strongest, lasting)
+    better = [v for v in versions if tuning.beats(v["score"], last if v["lasts"] else most)]
+
+    def ranking(rows: list[dict[str, Any]]) -> tuple[Any, ...]:
+        rows = sorted(rows, key=lambda v: (-v["score"], "own" not in v))
+        top, sound = rows[0], next((v for v in rows if v["lasts"]), None)
+        within = sound is not None and (top["score"] <= 0 or round(1 - sound["score"] / top["score"], 3)
+                                        <= MANA_LOSS_LIMIT)
+        return rows, top, sound, within, *((sound, top) if within else (top, sound))
+
+    ranked, strongest, lasting, paid, pick, beside = ranking([*yours_all, *better])
+    if "other" in pick and not pick["lasts"] and not yours_all[0]["lasts"] and any(
+            "answer" in v and v not in better for v in versions):
+        # (it would be led by the version whose mana lasts, which isn't enough better than theirs)
+        better = []
+        ranked, strongest, lasting, paid, pick, beside = ranking(yours_all)
+    versions = better
     first, third = yours_all[0], None
     if first["lasts"] and ("other" in pick or not pick["lasts"]):
         # theirs lasts, so it isn't put behind a build whose mana may not, unless that one has a version that lasts and
@@ -2006,9 +2016,8 @@ def _kept_own_text(a: Any) -> str:
     re_tuned = _finite((a.kept_own or {}).get("re_tuned")) or 0
     doubt = (a.kept_own or {}).get("unverified")
     why = ("" if re_tuned <= a.score else
-           (f", under {tuning.WORTH_CHANGING:.0%} more than yours: too little to be worth changing its gear, passives and "
-            "supports") if not tuning.beats(re_tuned, a.score) and not tuning.other_reason(doubt) and (a.unverified or not doubt)
-           else "" if not doubt else
+           (f", under {tuning.WORTH_CHANGING:.0%} more than {'with this change' if (a.kept_own or {}).get('swaps') else 'yours'}: "
+            "too little to be worth changing its gear, passives and supports") if _re_tuned_too_close(a) else "" if not doubt else
            ", but that number is unverified" if tuning.other_reason(doubt) else ", but its mana may not last")
     unplayable = (a.kept_own or {}).get("unplayable")
     result = f"wasn't playable ({unplayable})" if unplayable else f"scored {re_tuned:,.0f}{why}"
@@ -2539,7 +2548,7 @@ async def start_tuning_run(
                        "yardstick and is not tuned (re-tuned like-for-like, or, from a pasted code, as they gave it "
                        "when that is the better one). Then add 3-4 variations of it that "
                        f"{change}, and tune them. The report shows the user's build beside the best one; if no "
-                       "variation beats it, their build stays the answer.")
+                       f"variation beats it by over {tuning.WORTH_CHANGING:.0%}, their build stays the answer.")
     return out
 
 
@@ -3484,7 +3493,19 @@ def _none_counted(run: Run) -> str:
     base = run.baseline()
     copy = base is not None and base.best is not None and not base.best.kept_own
     return (f"every version whose mana lasts deals over {MANA_LOSS_LIMIT:.0%} less than your own build"
-            + (" as re-tuned here" if copy else ""))
+            + (" as re-tuned here" if copy else "") + _or_no_better(run))
+
+
+def _or_no_better(run: Run) -> str:
+    """Added to "over 30% less" when a version was within that but no better than theirs whose mana lasts."""
+    base = run.baseline()
+    own = base.best if base is not None else None
+    if own is None or not run.own_lasting() or not any(
+            (paid := tuning.counted(a)) and not a.broken and a is not own and not run.may_replace_own(a)
+            and round(1 - paid / own.score, 3) <= MANA_LOSS_LIMIT
+            for c in run.concepts if not c.alternative and c.status != tuning.DROPPED for a in c.attempts):
+        return ""
+    return f", or isn't over {tuning.WORTH_CHANGING:.0%} stronger than your version whose mana lasts"
 
 
 def _why_unverified_won(a: Any, run: Run) -> str:
@@ -3492,7 +3513,7 @@ def _why_unverified_won(a: Any, run: Run) -> str:
         if _none_counted(run) == _NONE_COUNTED:
             return f" It is your own build, {tuning.own_words(a)}: no version here beat it by over {tuning.WORTH_CHANGING:.0%}, and none has mana that lasts."
         return (f" It is your own build, {tuning.own_words(a)}: any version here whose mana lasts deals over "
-                f"{MANA_LOSS_LIMIT:.0%} less.")
+                f"{MANA_LOSS_LIMIT:.0%} less{_or_no_better(run)}.")
     paid = tuning.counted(a) if run.order(a)[1] else None
     return (f" It was picked by its version that pays for its mana ({paid:,.0f} Boss DPS)." if paid else
             " No fully counted build was found, so this is the best of the unverified ones."
@@ -3503,10 +3524,22 @@ def _too_close(run: Run, a: Any) -> bool:
     """Stronger than the user's own build, but not by enough to replace it (tuning.WORTH_CHANGING)."""
     base = run.baseline()
     own = base.best if base is not None else None
-    if a is None or own is None or a is own or not own.kept_own or run.may_replace_own(a):
+    if a is None or own is None or a is own or run.may_replace_own(a):
         return False
-    pairs = zip(tuning.by_mana(a), tuning.by_mana(own))
-    return any(this and that and this > that and not tuning.beats(this, that) for this, that in pairs)
+    (lasting, most), theirs = tuning.by_mana(a), run.own_lasting()
+    return _just_over(lasting, theirs) or bool(own.kept_own and _just_over(most, tuning.by_mana(own)[1]))
+
+
+def _just_over(this: float | None, theirs: float | None) -> bool:
+    return bool(this and theirs and this > theirs and not tuning.beats(this, theirs))
+
+
+def _re_tuned_too_close(a: Any) -> bool:
+    """The same of the re-tuned build, beside the user's own that was kept."""
+    kept = a.kept_own or {}
+    doubt = kept.get("unverified")
+    return (_just_over(_finite(kept.get("re_tuned")), a.score) and not tuning.other_reason(doubt)
+            and bool(a.unverified or not doubt))
 
 
 def _picked_because(run: Run, answer: Any) -> str:
@@ -3520,8 +3553,9 @@ def _picked_because(run: Run, answer: Any) -> str:
             f"best of the unverified builds ({_none_counted(run)})"
             if answer[1].unverified and not run.order(answer[1])[1] else
             f"your own build, {tuning.own_words(answer[1])}: a build made here is stronger, but by under "
-            f"{tuning.WORTH_CHANGING:.0%}, too little to be worth changing it for"
-            if getattr(answer[1], "kept_own", None) and any(_too_close(run, run.best_of(c)) for c in run.concepts) else
+            f"{tuning.WORTH_CHANGING:.0%} like for like, too little to be worth changing it for"
+            if getattr(answer[1], "kept_own", None) and (_re_tuned_too_close(answer[1]) or any(
+                _too_close(run, run.best_of(c)) for c in run.concepts if not c.alternative and c.status != tuning.DROPPED)) else
             "highest Boss DPS with its mana paid for" if answer[1].unverified else
             "best fully counted build" if run.unverified_rivals(answer[:2]) else
             "highest Boss DPS")
@@ -3957,7 +3991,7 @@ def improve_my_build(
     build: Annotated[str, Field(description="Your Path of Building code, or a few sentences describing your build.")],
     keep_skill: Annotated[str, Field(description="yes (default): keep your main skill. no: change anything, the main skill too.")] = "yes",
 ) -> str:
-    """Improve your own build: it's the original, variations of it are tuned, and it stays the answer if none beats it."""
+    """Improve your own build: it's the original, variations of it are tuned, and it stays the answer if none beats it by over 1%."""
     keep = _arg(keep_skill, 10).lower() not in ("no", "n", "false", "0")
     return (
         "Use the Exalt Engine tools to improve my Path of Exile 2 build.\n" + _MODE_LINES["improve"] + "\n"

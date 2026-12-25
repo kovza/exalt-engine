@@ -255,13 +255,20 @@ class Run:
         return (a.score / to.score if to.score > 0 else None), ""
 
     def may_replace_own(self, a: Attempt) -> bool:
-        """Whether a build may be the answer over the user's own (see order): beside one whose mana lasts, another that
-        lasts must be over WORTH_CHANGING stronger. Two builds made here need no such margin."""
+        """Whether a build may be the answer over the user's own (see order): when a version of theirs lasts, another
+        that lasts must be over WORTH_CHANGING stronger. Two builds made here need no such margin."""
+        base, floor = self.baseline(), self.own_lasting()
+        if floor and a is not base.best and counted(base.best) is not None and counted(a) is not None:
+            return beats(counted(a), floor)
+        return self.order(a)[0]
+
+    def own_lasting(self) -> float | None:
+        """The best version of the user's own build whose mana lasts (improve), leading or beside the original."""
         base = self.baseline()
         own = base.best if base is not None and base.status != DROPPED else None
-        if own is not None and own is not a and own.kept_own and counted(own) is not None and counted(a) is not None:
-            return beats(counted(a), counted(own))
-        return self.order(a)[0]
+        if own is None or not (own.kept_own or own.as_given):
+            return None
+        return (own.kept_own or own.as_given).get("lasting") or (counted(own) if own.kept_own else None)
 
     def leader(self) -> Concept | None:
         """The concept that leads the run among those that can be tuned (a refine-meta original can't be)."""
@@ -342,7 +349,8 @@ class Run:
         elif baseline:
             concept.status = SCORED
             attempt.verdict = ("scored as the original (the baseline the variations are measured against); it "
-                               "isn't tuned, and stays the answer only if no variation beats it")
+                               "isn't tuned, and stays the answer unless a variation beats it" + (
+                                   f" by over {WORTH_CHANGING:.0%}" if attempt.kept_own else ""))
         elif alternative:
             concept.status = SCORED
             attempt.verdict = ("scored as an alternative (the requested skill only clears); it isn't tuned and "
@@ -575,7 +583,8 @@ class Run:
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
             why = ("this round's build can't replace your own build (its mana lasts, but for over "
-                   f"{MANA_LOSS_LIMIT:.0%} less damage, or its mana may not last and it isn't over {WORTH_CHANGING:.0%} stronger), so it doesn't "
+                   f"{MANA_LOSS_LIMIT:.0%} less damage or without beating your version that lasts by over {WORTH_CHANGING:.0%}, or its "
+                   "mana may not last and it isn't enough stronger), so it doesn't "
                    f"count against the best so far {_fmt(best_before)}"
                    if too_weak and not other_reason(attempt.unverified) else
                    f"this round's build is unverified ({attempt.unverified}), so it doesn't count against the "

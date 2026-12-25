@@ -236,7 +236,7 @@ variation beats it by over 1%: less isn't worth new gear, passives and supports.
 your build, with the better supports found for it included. Two builds made here need no such margin between them. The mana rule above applies here too: if your build's mana doesn't last, a version whose
 mana does is the answer when it's at most 30% weaker. If yours does last, a stronger
 build whose mana may not last is only shown beside it. The exception: when that build also has a version whose mana
-lasts, and that version still beats yours, the stronger build is the answer by the same 30% rule, with its version that
+lasts, and that version still beats yours by over 1%, the stronger build is the answer by the same 30% rule, with its version that
 lasts beside it, and the gain is counted between the two whose mana lasts.
 
 It also tries other supports on your main skill, with your gear, tree and everything else left as they are: first
