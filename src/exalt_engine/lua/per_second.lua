@@ -294,6 +294,37 @@ local function stagesWithRelease(stages, minimum, release)
 	end })
 end
 
+-- PoB's "Channeling for # seconds" (Burgeon's damage, "after Channelling for 2 seconds") is a setting nobody has to
+-- fill in, so a full channel would count none of it. While the main skill is worked out it's the channel time of
+-- that same calculation instead (without the release), so it follows the build's cast speed and stages. PoB counts
+-- whole seconds. It replaces the build's own setting. Returns what was used, and a function that puts all back.
+local function channelTime(actor, activeSkill, release)
+	local used = {}
+	local multipliers = actor.modDB and actor.modDB.multipliers
+	if type(multipliers) ~= "table" or getmetatable(multipliers) or multipliers.ChannellingTime ~= nil then
+		return used, function() end
+	end
+	local mods = activeSkill.skillModList
+	local function configured()
+		return mods and mods.Sum and mods:Sum("BASE", activeSkill.skillCfg, "Multiplier:ChannellingTime") or 0
+	end
+	setmetatable(multipliers, { __index = function(_, var)
+		if var ~= "ChannellingTime" then
+			return nil
+		end
+		local hitTime = actor.output and actor.output.HitTime
+		if not finite(hitTime) then
+			-- read before the channel's own time is known (it would be going round in circles): PoB's setting stands
+			return nil
+		end
+		used.seconds, used.setting = math.max(hitTime - release, 0), configured()
+		return used.seconds - used.setting
+	end })
+	return used, function()
+		setmetatable(multipliers, nil)
+	end
+end
+
 -- Hook PoB's offence calculation once: the main skill's CombinedDPS becomes per second where it can be.
 function M.install(calcs)
 	if calcs.exaltPerSecond then
@@ -305,6 +336,7 @@ function M.install(calcs)
 		local main = actor and env and actor == env.player and activeSkill and activeSkill == actor.mainSkill
 		local ownTime, weapon, weaponRate, stages = nil, nil, nil, nil
 		local channel, preDamage, breakdown
+		local channelled, putBack
 		if main then
 			local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 			stages = effect and M.STAGES[effect.id] or nil
@@ -320,6 +352,9 @@ function M.install(calcs)
 			if full and type(effect.preDamageFunc) == "function" then
 				-- PoB's written breakdown needs the stages as a plain number, and nothing here reads it
 				breakdown, actor.breakdown = actor.breakdown, nil
+				if not M.ownChannelTime then
+					channelled, putBack = channelTime(actor, activeSkill, full.release)
+				end
 				channel, preDamage = effect, effect.preDamageFunc
 				effect.preDamageFunc = function(skill, ...)
 					preDamage(skill, ...)
@@ -334,6 +369,9 @@ function M.install(calcs)
 		local ok, r = pcall(offence, env, actor, activeSkill, ...)
 		if weaponRate then
 			weapon.AttackRate = weaponRate
+		end
+		if putBack then
+			putBack()
 		end
 		if channel then
 			channel.preDamageFunc, actor.breakdown = preDamage, breakdown
@@ -364,6 +402,11 @@ function M.install(calcs)
 					info.stages = { count = stages.stages, counted = counted, perStage = stages.perStage,
 						multiplier = multiplier, upTo = info.converted * multiplier }
 				end
+			end
+			if ok and info and info.fullChannel and channelled and channelled.seconds then
+				-- something in the build grows with the time spent channelling: the whole seconds counted for it
+				info.fullChannel.countedSeconds = math.floor(channelled.seconds + 0.0001)
+				info.fullChannel.settingSeconds = channelled.setting
 			end
 			if ok and info then
 				output.ExaltPerUse = info

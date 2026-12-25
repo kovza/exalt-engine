@@ -274,6 +274,58 @@ def test_the_hook_puts_the_release_into_path_of_buildings_hit_time():
 
 
 @needs_lua
+def test_what_grows_while_channelling_gets_the_channels_own_time():
+    # Burgeon's damage grows with PoB's "Channeling for # seconds", which nobody sets: a full channel counted none
+    assert run_lua("""
+		local calcs, seen = {}, nil
+		local setting = 0
+		local main = skill("FlameblastPlayer", { minChannelTime = 0.49 })
+		main.activeEffect.grantedEffect.preDamageFunc = function(activeSkill)
+			activeSkill.skillData.channelTimeMultiplier, activeSkill.skillData.hitTimeMultiplier = 10, 10
+		end
+		main.skillModList = { Sum = function(_, _, _, name) return name == "Multiplier:ChannellingTime" and setting or 0 end,
+			Flag = function() end }
+		local modDB = { multipliers = {} }
+		local perStage, early = 0.2, false
+		calcs.offence = function(env, actor, activeSkill)
+			actor.output = {}
+			if early then assert(modDB.multipliers.ChannellingTime == nil, "read before the channel's time is known") end
+			activeSkill.activeEffect.grantedEffect.preDamageFunc(activeSkill, {})
+			if activeSkill.fail then error("boom") end
+			local hitTime = math.max(perStage * activeSkill.skillData.hitTimeMultiplier, 0.49)
+			actor.output.HitTime = hitTime
+			seen = (modDB.multipliers.ChannellingTime or 0) + setting -- (as PoB adds the setting to it)
+			assert(modDB.multipliers.SomethingElse == nil)
+			actor.output = { CombinedDPS = 100, AverageDamage = 100, Speed = 5, Time = perStage, HitTime = hitTime,
+				HitSpeed = 1 / hitTime, TotalDPS = 100 / hitTime }
+		end
+		M.install(calcs)
+		local player = { mainSkill = main, modDB = modDB }
+		local function run() calcs.offence({ player = player }, player, main) return player.output.ExaltPerUse.fullChannel end
+		-- 10 stages of 0.2 s, without the 0.6 s release; the setting is replaced, not added to
+		local full = run()
+		assert(near(seen, 2) and full.countedSeconds == 2 and full.settingSeconds == 0)
+		setting = 4
+		full = run()
+		assert(near(seen, 2) and full.countedSeconds == 2 and full.settingSeconds == 4)
+		-- it follows the cast speed of the calculation it's in, and PoB counts whole seconds
+		perStage = 0.17
+		full = run()
+		assert(near(seen, 1.7) and full.countedSeconds == 1)
+		early = true
+		run()
+		-- Path of Building's own number keeps the build's own setting
+		M.ownChannelTime, early = true, false
+		assert(run().countedSeconds == nil and seen == 4)
+		M.ownChannelTime = nil
+		-- nothing is left behind, after an error too
+		main.fail = true
+		assert(not pcall(run) and getmetatable(modDB.multipliers) == nil and next(modDB.multipliers) == nil)
+		print("ok")
+	""") == "ok"
+
+
+@needs_lua
 def test_builds_are_set_to_full_channels_and_their_own_stages_kept():
     assert run_lua("""
 		local function gem(id, stages) return { gemData = { grantedEffect = { id = id } }, skillStageCount = stages } end

@@ -155,6 +155,13 @@ after moving 10 metres; Ferocity spends a Frenzy Charge, Rageforged spends Rage,
 spend flask charges. The optimizer never adds one, and a build that asks for one is scored but
 unverified.
 
+The optimizer also never adds a support whose cost, need or bonus isn't counted right. For example: ones that
+cost Runic Ward or life, need minions, need an ailment they stop the skill inflicting (Immolate, Bleed IV) or have a
+cooldown (Hourglass), Close Combat on a skill that isn't melee, and any that Path of Building marks as no longer
+obtainable. A build that already has one of those whose number can't be trusted keeps it in every version, and
+the result says what isn't counted; it isn't unverified for that. A support another skill uses can be used again,
+as in the game (Lineage supports, one per character, are never added).
+
 The main skill's mana has to last, too. What comes back each second is regeneration, leech with mana
 on hit, and one mana flask: the build's own (Flask 2), or else a plain one on the best base its level
 allows at 20% quality. The flask counts at the rate its charges come back (from "charges per second"
@@ -218,7 +225,8 @@ Channel time and burning at 10 stages, with 0.6 s added to every use for its rel
 game's data but Path of Building doesn't count it, so adding it is Exalt Engine's own assumption (it lowers
 the number). The card tags it **Full channels** and shows other numbers beside it: the same build releasing
 at one stage every time (and at two or more, when its shortest Channel reaches them), and Path of Building's
-own damage per use. Its mana cost goes up with cast speed, as its text says, which Path of Building leaves out
+own damage per use. What grows while you Channel (Burgeon) counts the Channel's own time, in whole seconds as
+Path of Building does, whatever the code's "Channeling for" setting says. Its mana cost goes up with cast speed, as its text says, which Path of Building leaves out
 too; the release is assumed to cost none. On a totem or with a cooldown its timing isn't known, so it's
 unverified, as other Channelled skills still are, and its number is worked out at 10 stages all the same.
 

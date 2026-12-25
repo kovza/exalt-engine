@@ -1373,6 +1373,90 @@ local function limitedSupportReason(gemData)
 	return granted and granted.id and LIMITED_SUPPORTS[granted.id] or nil
 end
 
+-- Supports the optimizer never adds, for what Path of Building counts wrongly or not at all (checked by hand
+-- against its skill data, 0.27.0). Unlike LIMITED_SUPPORTS they don't make a build unverified. One the build
+-- already has stays where it is, so every version of the build is ranked with it, and the result says so.
+local WARD = "it costs Runic Ward, and whether the build has enough isn't checked"
+local LIFE = "it spends life on every use, which isn't counted"
+local MINIONS = "it needs minions the build may not have, and what it takes from them isn't counted"
+local BOLTS = "its bolts are counted as minions that are always there"
+local OWN_AILMENT = "it stops the skill inflicting the ailment its bonus needs, so something else has to inflict it"
+local UNCOUNTED_SUPPORTS = {
+	SupportScouringFlamePlayer = WARD,
+	SupportRunicInfusionPlayer = WARD,
+	SupportRunicExtractionPlayer = WARD,
+	SupportFistOfKalguurPlayer = "it spends Runic Ward when it can, and neither that nor what it gives is counted",
+	SupportOlrothsConvictionPlayer = WARD,
+	SupportOlrothsHubrisPlayer = WARD,
+	SupportExtractionPlayer = LIFE,
+	SupportSacrificalOfferingPlayer = LIFE, -- (PoB's spelling)
+	SupportGuatelitzisAblationPlayer = LIFE,
+	SupportMinionPactPlayer = MINIONS,
+	SupportMinionPactPlayerTwo = MINIONS,
+	SupportLivingLightningPlayer = BOLTS,
+	SupportLivingLightningPlayerTwo = BOLTS,
+	SupportInevitableCriticalsPlayer = "its critical hit chance is counted at its highest on every hit, though a "
+		.. "critical hit resets it", -- Inexorable Critical
+	SupportBleedPlayerFour = OWN_AILMENT, -- Bleed IV
+	SupportBloodlustPlayer = OWN_AILMENT,
+	SupportImmolatePlayer = OWN_AILMENT,
+	SupportElementalFocusPlayer = "it stops the skill's own elemental ailments, and an enemy set as chilled, shocked "
+		.. "or ignited still counts as that",
+	SupportSwiftAfflictionPlayerThree = "its shorter duration is counted twice, so its bonus for lasting under a "
+		.. "second comes too easily", -- Acute Affliction
+}
+
+-- Why the optimizer never adds this support to the main skill, or nil; then whether its number can't be trusted, so
+-- one the build already has stays in its place (the others may be swapped for something better); then whether it's
+-- only that Path of Building marks it as no longer obtainable.
+local function uncountedSupportReason(gemData, mainSkill)
+	local granted = gemData and gemData.grantedEffect
+	if not granted or not granted.support then
+		return nil
+	end
+	if UNCOUNTED_SUPPORTS[granted.id] then
+		return UNCOUNTED_SUPPORTS[granted.id], true
+	end
+	for _, family in ipairs(type(granted.gemFamily) == "table" and granted.gemFamily or {}) do
+		if family == "GrantsCooldown" then -- Hourglass, Expanse, Execrate, Excise
+			-- (a hit's own damage does wait for the cooldown; burning, bleeding and poison don't, when
+			-- they're 5% of the number or more. Still never added
+			-- without them, as it only makes the mana last by not using the skill. A full channel with a cooldown is
+			-- unverified, so there it may be swapped.)
+			local out = build.calcsTab.mainOutput or {}
+			local perUse = type(out.ExaltPerUse) == "table" and out.ExaltPerUse or {}
+			local overTime = not perUse.mistimed and (mainSkill and mainSkill.skillTypes
+				and mainSkill.skillTypes[SkillType.DamageOverTime] or (tonumber(out.TotalDotDPS) or 0) >= 0.05 * math.max(tonumber(out.CombinedDPS) or 0, 1))
+			return "its cooldown counts for the mana cost but not for the damage over time, which is counted as always on",
+				overTime and true or false
+		end
+	end
+	if (granted.id == "SupportCloseCombatPlayer" or granted.id == "SupportCloseCombatPlayerTwo")
+			and not (mainSkill and mainSkill.skillTypes and mainSkill.skillTypes[SkillType.Melee]) then
+		return "its bonus needs the enemy right beside you, and this isn't a melee skill", true
+	end
+	if granted.legacy then
+		return "Path of Building marks it as no longer obtainable", false, true
+	end
+	return nil
+end
+
+-- The ones on the main skill a player should know about: { { gem = "Immolate", reason = "...", legacy = nil } }, or nil.
+local function collectUncountedSupports()
+	local env = build.calcsTab.mainEnv
+	local skill = env and env.player and env.player.mainSkill
+	local out, seen = {}, {}
+	for _, effect in ipairs(skill and skill.effectList or {}) do
+		local granted = effect.grantedEffect
+		local why, uncounted, legacy = uncountedSupportReason(effect, skill)
+		if why and (uncounted or legacy) and not seen[granted.id] then
+			seen[granted.id] = true
+			out[#out + 1] = { gem = granted.name, reason = why, legacy = legacy }
+		end
+	end
+	return #out > 0 and out or nil
+end
+
 -- The limited supports that apply to the main skill: { { gem = "Hit and Run", reason = "..." } }, or nil.
 local function collectLimitedSupports()
 	local env = build.calcsTab.mainEnv
@@ -1584,6 +1668,7 @@ local function collectStats()
 	local okNeed, resourceNeed = pcall(collectResourceNeed)
 	local okSplit, split = pcall(damageSplit, out)
 	local okLimited, limited = pcall(collectLimitedSupports)
+	local okUncounted, uncounted = pcall(collectUncountedSupports)
 	local okSustain, sustain = pcall(collectManaSustain, out)
 	local okSockets, sockets = pcall(collectSockets)
 	local perUse = type(out.ExaltPerUse) == "table" and out.ExaltPerUse or nil
@@ -1615,6 +1700,7 @@ local function collectStats()
 		damageSplit = okSplit and split or nil,
 		perUse = perUse,
 		limitedSupports = okLimited and limited or nil,
+		uncountedSupports = okUncounted and uncounted or nil,
 		manaSustain = okSustain and sustain or nil,
 		sockets = okSockets and #sockets > 0 and sockets or nil,
 		choicesNotPicked = #choiceNotes > 0 and choiceNotes or nil,
@@ -1742,6 +1828,7 @@ local ctx = {
 		return ok and yes
 	end,
 	limitedSupportReason = limitedSupportReason,
+	uncountedSupportReason = uncountedSupportReason,
 }
 
 -- A full-channel skill's number (per_second.lua) assumes full channels back to back, so two others go beside
@@ -1785,9 +1872,14 @@ local function addChannelNumbers(info)
 			info.fullChannel.shortestStages, info.fullChannel.shortest = shortest, at(shortest).converted
 		end
 		info.fullChannel.pobStages = own
-		info.fullChannel.pobPerUse = (own == full and info or own == 1 and one or at(own)).perUse
+		if info.fullChannel.countedSeconds then
+			perSecond.ownChannelTime = true -- (PoB's own number has the build's own "Channeling for" setting)
+			info.fullChannel.pobPerUse = at(own).perUse
+		else
+			info.fullChannel.pobPerUse = (own == full and info or own == 1 and one or at(own)).perUse
+		end
 	end)
-	perSecond.comparing = nil
+	perSecond.comparing, perSecond.ownChannelTime = nil, nil
 	gem.skillStageCount, gem.skillStageCountCalcs = full, fullCalcs
 	build.buildFlag = true
 	frame()
@@ -1987,8 +2079,9 @@ local function xmlPayload()
 	}
 end
 
+-- The support with this name (only supports are changed in a code). A few share theirs with a skill: Unleash.
 local supportByName
-local function findGem(name)
+local function findSupport(name)
 	if not supportByName then
 		supportByName = {}
 		local ids = {}
@@ -1998,7 +2091,7 @@ local function findGem(name)
 		table.sort(ids)
 		for _, id in ipairs(ids) do
 			local g = data.gems[id]
-			if type(g.name) == "string" and not supportByName[g.name] then
+			if type(g.name) == "string" and g.grantedEffect and g.grantedEffect.support and not supportByName[g.name] then
 				supportByName[g.name] = g
 			end
 		end
@@ -2068,7 +2161,7 @@ local function makeXmlAssemble(req, state)
 			for k, gem in ipairs(sg and group.gems or {}) do
 				local liveGem = sg.gemList[k]
 				if liveGem and type(gem.name) == "string" and gem.name ~= gemName(liveGem) then
-					local gemData = findGem(gem.name)
+					local gemData = findSupport(gem.name)
 					if not gemData then
 						table.insert(warnings, "unknown gem '" .. gem.name .. "'")
 					else
