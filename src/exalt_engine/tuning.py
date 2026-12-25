@@ -345,9 +345,11 @@ class Run:
         own = base.best if base is not None and base.status != DROPPED else None
         if own is None or not (own.kept_own or own.as_given):
             return None
-        # (runs saved before "lasting" was: re_tuned_fix says the version beside a re-tuned build is theirs)
-        theirs = own.kept_own or "re_tuned_fix" in (own.sustain_fix or {})
-        return (own.kept_own or own.as_given).get("lasting") or (counted(own) if theirs else None)
+        given = own.kept_own or own.as_given
+        # (runs saved before "lasting" was: re_tuned_fix says the version beside a re-tuned build is theirs, and it's the
+        # one that lasts when the re-tuned one may not)
+        theirs = own.kept_own or ("lasting" not in given and own.unverified and "re_tuned_fix" in (own.sustain_fix or {}))
+        return given.get("lasting") or (counted(own) if theirs else None)
 
     def leader(self) -> Concept | None:
         """The concept that leads the run among those that can be tuned (a refine-meta original can't be)."""

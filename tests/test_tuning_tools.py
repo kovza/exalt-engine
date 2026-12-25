@@ -2283,11 +2283,30 @@ def test_the_users_own_version_that_lasts_stays_in_reach_when_another_build_is_b
         assert r["score"] == first and r["other_version"]["score"] > lasting
         assert r["own_lasting"]["score"] == lasting and code(r["own_lasting"]) == f"<swapped{lasting}/>"
         assert f"change Fork -> Elemental Focus on its main skill, Spark. It then deals {lasting} Boss DPS" in r["own_lasting"]["summary"]
+        assert "on your build as you gave it" in r["own_lasting"]["summary"]
     # never twice: it's beside the answer, in the note on better supports, or the answer itself
     assert "own_lasting" not in report(both, _made(5000, False))
     r = report([(900, True)], _made(5000, False), _made(917))
     assert r["own_supports"]["score"] == 900 and "own_lasting" not in r
     assert "own_lasting" not in report([(900, True)])
+    # a re-tuned build that lasts, beside theirs that doesn't, is never taken for theirs
+    for tried in ([], [(1100, False)]):
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(
+            server._with_own_build(_made(880), _made(1000, False, name="mine"), [_swapped(*x) for x in tried])), baseline=True)
+        assert run.baseline().best.score == 880 and run.own_lasting() is None
+        run.add_concept("V", "i", {"boss": "Spark"}, server._attempt(_made(5000, False)))
+        beside = server._lasting_beside(run, run.best()[1])
+        assert beside["whose"] == "your build as re-tuned here" and beside["other_version"]["pob_code"] == "code-tuned"
+        run.concepts[1].attempts[0] = server._attempt(_made(885))
+        assert run.best()[1].score == 885  # (no margin between two builds made here)
+    # a run saved before the number of theirs was kept still knows it
+    run = tuning.Run.new({"mode": "improve"})
+    run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(
+        server._with_own_build(_made(5000, False), _made(1000, False, name="mine"), [_swapped(900)])), baseline=True)
+    for k in ("lasting", "most", "lasting_set"):
+        run.baseline().best.as_given.pop(k)
+    assert run.own_lasting() == 900
 
 
 def test_rounds_and_prices_follow_the_number_a_build_is_picked_by(monkeypatch):

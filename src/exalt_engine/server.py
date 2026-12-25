@@ -1848,7 +1848,8 @@ def _show_own_lasting(run: Run, a: Any, shown: Any) -> dict[str, Any] | None:
     beside = (_lasting_beside(run, a) or a.sustain_fix or {}).get("other_version") or {}
     if found["pob_code"] == beside.get("pob_code"):
         return None
-    row = {"summary": ("Your own build can also pay for its mana, with your own gear and tree: change "
+    row = {"summary": ("Your own build can also pay for its mana, with your own gear and tree: on your build as you gave it, "
+                       "change "
                        + "; ".join(f"{x['from']} -> {x['to']}" for x in found["swaps"])
                        + f" on its main skill, {found['skill']}. It then deals {found['score']:,.0f} Boss DPS, and its mana lasts. "
                        + _swap_caution(found["swaps"])),
