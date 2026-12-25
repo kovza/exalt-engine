@@ -753,7 +753,7 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     assert "Extraction" not in (summary.get("unverified") or "")
     assert said[0] in server._assumptions([], None, None, summary["warnings"])  # (the card and the viewer show it)
     # one that's only gone from the game is a warning, not something the number assumes
-    gone = [w for w in summary["warnings"] if "Shock Conduction II" in w]
+    gone = [w for w in summary["warnings"] if "no longer obtainable" in w]
     assert gone == ["Path of Building marks Shock Conduction II as no longer obtainable, so the optimizer never adds it"]
     assert gone[0] not in server._assumptions([], None, None, summary["warnings"])
     assert "uncountedSupports" not in score(SPARK)
