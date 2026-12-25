@@ -442,13 +442,13 @@ await test('better supports for the user\'s own build are one whole line in the 
   const h = await mount();
   try {
     const swap = 'Some Long Support Name III -> Another Long Support Name III';
-    const summary = `A smaller step: change ${Array(5).fill(swap).join('; ')} on its main skill. The two gains don't add up.`;
+    const summary = `A smaller step: change ${Array(5).fill(swap).join('; ')} on its main skill, Spark. ${'Keep any you need. '.repeat(20)}The two don't add up.`;
     const data = report({ concept: 'Spark' });
     data.result.own_supports = { summary, details: 'only for the AI' };
     h.sendResult(data);
     await until(() => h.visible('card'), 'the card');
     const lines = [...h.$('notes').children].map((n) => n.textContent);
-    ok(summary.length > 300 && lines.includes(`Your build: ${summary}`), 'the line, uncut');
+    ok(summary.length > 700 && lines.includes(`Your build: ${summary}`), 'the line, uncut');
     ok(!lines.some((l) => l.includes('only for the AI')), 'without the details');
   } finally {
     h.close();

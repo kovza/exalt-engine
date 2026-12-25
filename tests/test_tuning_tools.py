@@ -1853,14 +1853,17 @@ def test_better_supports_for_their_own_build_are_told_beside_another_answer(monk
             assert note is None
             continue
         assert note["score"] == picked[0] and note["original_score"] == 1000 and picked[1] in note["summary"]
-        assert f"deals {picked[0]:,} Boss DPS instead of 1,000" in note["summary"] and "don't add up" in note["summary"]
+        assert f"deals {picked[0]:,} Boss DPS instead of 1,000" in note["summary"] and "the two don't add up" in note["summary"]
+        assert "number isn't lower without Fork, so" in note["summary"] and "on its main skill, " in note["summary"]
+        assert ("while the mana of the build shown here does" in note["summary"]) is (picked[0] == 1500)
         assert "Fork -> Elemental Focus" in note["summary"] and "isn't lower without Fork" in note["details"]
         assert "one boss only" in note["details"] and note["build_id"] and "pob_code" not in note
 
 
 def test_better_supports_beside_an_answer_whose_mana_may_not_last_follow_the_30_percent_rule(monkeypatch):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
-    answer = tuning.Attempt(round=0, score=9900, stats={}, unverified=f"{tuning.CANT_SUSTAIN}: x")
+    why = f"{tuning.CANT_SUSTAIN}: x"
+    answer = tuning.Attempt(round=0, score=9900, stats={}, unverified=why, cannot_sustain=why)
     for lasting, shown in ((1050, 1050), (1000, 1500)):
         base = server._attempt(server._with_own_build(
             _made(9000), _made(1000, False, name="mine"), [_swapped(1500, False), _swapped(lasting)]))
@@ -1879,6 +1882,30 @@ def test_better_supports_are_not_told_twice(monkeypatch):
         run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
         assert server._show_own_supports(run, base) is None
         assert server._show_own_supports(run, variation)["score"] == tried[0][0]  # a variation has neither
+    # another set than the one beside it is told: this one fixes their mana
+    base = server._attempt(server._with_own_build(
+        _made(1100), _made(1000, False, name="mine"), [_swapped(1500, False), _swapped(900)]))
+    run = tuning.Run.new({"mode": "improve"})
+    run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+    assert base.sustain_fix["other_version"]["score"] == 1500 and server._show_own_supports(run, base)["score"] == 900
+
+
+def test_a_swap_that_only_costs_damage_elsewhere_says_what_the_number_counts(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    swapped = _swapped(1200)
+    swapped["swaps"][0].pop("no_damage")
+    swapped["swaps"] += [{"from": "Mobility", "to": "Deliberation"}]
+    def summary():
+        run = tuning.Run.new({"mode": "improve"})
+        run.add_concept("Mine", "i", {"boss": "Spark"}, server._attempt(
+            server._with_own_build(_made(9000), _made(1000, name="mine"), [swapped])), baseline=True)
+        return server._show_own_supports(run, run.baseline().attempts[0])["summary"]
+    assert "one boss only" in summary() and "credit" not in summary()
+    for x in swapped["swaps"]:
+        x["no_damage"] = True
+    assert "without Fork or Mobility" in summary() and "keep any you need" in summary()
+    # a set whose mana may not last is never told for a build whose mana lasts
+    assert server._better_supports({**_made(1000), "swaps": None}, [_swapped(2000, False)]) == []
 
 
 def test_a_weak_variation_never_replaces_a_re_tuned_build_of_theirs_by_lasting(monkeypatch):
