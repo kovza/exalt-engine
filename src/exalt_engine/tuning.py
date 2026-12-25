@@ -235,7 +235,7 @@ class Run:
         theirs."""
         base = self.baseline()
         own = base.best if base is not None and base.status != DROPPED else None
-        if own is None or own is a or not own.kept_own or own.score <= 0 or counted(own) is not None:
+        if own is None or own is a or not (own.kept_own or own.as_given) or own.score <= 0 or counted(own) is not None:
             return (True, *_rank(a))
         lasting, strongest = by_mana(a)
         if lasting and round(1 - lasting / own.score, 3) <= MANA_LOSS_LIMIT:  # (rounded as the optimizer does)
@@ -835,10 +835,8 @@ def by_mana(a: Any) -> tuple[float | None, float | None]:
     why, fix, score = (getattr(a, k, None) for k in ("unverified", "sustain_fix", "score"))
     own = None if other_reason(why) else score
     fix = fix if isinstance(fix, dict) else {}
-    if getattr(a, "kept_own", None):
-        # the user's own build stands for itself: a stronger version whose mana doesn't last is only its most damaging one
-        strongest = fix.get("damage_before") if not why else None
-        return (None if why else own), max(strongest or 0, own or 0) or None
+    if getattr(a, "kept_own", None):  # the user's own build: the fix's other number is another version's
+        return (None if why else own), own
     before, after = (x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
                      and not fix.get("other_unverified") else None
                      for x in (fix.get("damage_before"), fix.get("damage_after")))

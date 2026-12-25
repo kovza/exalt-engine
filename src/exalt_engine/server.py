@@ -1638,7 +1638,7 @@ async def _as_given(code: str, build: CandidateBuild, goal: Any) -> dict[str, An
         summary.setdefault("warnings", []).append(f"Path of Building's check of your own build: "
                                                   f"{playability.sentence(problems)}")
         summary["playability"] = {**summary["playability"], "problems": []}
-    return {"build": build, "summary": summary, "score": goal.score(summary), "xml": xml, "source": source,
+    return {"build": build, "summary": summary, "score": goal.score(summary), "xml": xml, "source": source, "mana": result.get("manaSustain"),
             "conditions": result.get("conditions") or []}
 
 
@@ -1659,22 +1659,23 @@ async def _own_supports(own: dict[str, Any] | str, goal: Any, ctx: Context | Non
 
     if _own_skipped(own):
         return []
-    options = {**goal.optimizer_options(), "max_evaluations": MAX_EVALUATIONS}
+    options = {**goal.optimizer_options(), "max_evaluations": MAX_EVALUATIONS,
+               "stays_when_idle": _conditional_supports()}
     relay = _progress_relay(ctx, "trying other supports on your own build")
     try:
         found = await _run(lambda: _engine.own_supports(own["source"], options, relay, goal.config, reset_keys(goal)))
     except ToolError:
         logging.getLogger(__name__).warning("other supports couldn't be tried on the user's own build", exc_info=True)
-        own["summary"].setdefault("warnings", []).append(
+        own.setdefault("notes", []).append(
             "Other supports couldn't be tried on your own build: Path of Building stopped or failed")
         return []
     if found.get("timed_out"):
-        own["summary"].setdefault("warnings", []).append(
+        own.setdefault("notes", []).append(
             "Trying other supports on your own build ran out of time on this computer, so a better set may exist")
     lasts = "cannot_sustain" not in own["summary"]
     out = []
     for found_set in found.get("sets") or []:
-        swaps = [{**x, "did": _support_line(x["from"]), "stops": _support_stops(x["to"])} for x in found_set["swaps"]]
+        swaps = [{**x, "did": _support_line(x["from"]), "gives": _support_line(x["to"])} for x in found_set["swaps"]]
         built = _with_swaps(own["build"], swaps)
         version = await _as_given(found_set["xml"], built, goal)
         if _own_skipped(version):
@@ -1688,20 +1689,21 @@ async def _own_supports(own: dict[str, Any] | str, goal: Any, ctx: Context | Non
 
 
 def _support_line(name: str) -> str | None:
-    """What a support does, in its gem's own words (all of them: the first line can be its drawback)."""
-    row = _support_row(name)
+    """What a support does, in its gem's own words (all of them: a drawback can come first or last)."""
+    row = next((x for x in _search().search_supports(name, limit=50) if x.get("name") == name), {})
     text = ", ".join(str(x) for x in row.get("stats") or []) or str(row.get("description") or "")
-    return (text if len(text) <= 220 else text[:220].rsplit(" ", 1)[0] + "...") or None
+    return (text if len(text) <= 300 else text[:300].rsplit(" ", 1)[0] + "...") or None
 
 
-def _support_row(name: str) -> dict[str, Any]:
-    return next((x for x in _search().search_supports(name, limit=50) if x.get("name") == name), {})
+# A bonus that needs something: "25% more Damage with Hits against Isolated targets", "30% more Damage while...".
+_BONUS = re.compile(r"\d+% (?:more|increased) [^,]*(?:Damage|Magnitude|Critically)|\d+% of Damage", re.I)
+_NEEDS = re.compile(r"\b(?:against|while|if you|when|after|for each|consum\w+|on (?:shocking|critically)|until)\b", re.I)
 
 
-def _support_stops(name: str) -> str | None:
-    """What a support stops its skill doing (inflicting ailments, critical hits...), in its gem's own words."""
-    return "; ".join(x for x in map(str, _support_row(name).get("stats") or [])
-                     if x.lower().startswith("supported skills cannot"))[:200] or None
+def _conditional_supports() -> list[str]:
+    """Supports whose damage needs something Path of Building may count as missing (the optimizer's stays_when_idle)."""
+    rows = _search().support_rows()
+    return sorted(x["name"] for x in rows if _BONUS.search(text := " ".join(x.get("stats") or [])) and _NEEDS.search(text))
 
 
 def _with_swaps(build: CandidateBuild, swaps: list[dict[str, Any]]) -> CandidateBuild:
@@ -1716,12 +1718,19 @@ def _with_swaps(build: CandidateBuild, swaps: list[dict[str, Any]]) -> Candidate
     return CandidateBuild.model_validate(data)
 
 
+def _mana_costs(own: dict[str, Any], theirs: dict[str, Any]) -> list[float] | None:
+    """What the main skill costs a second as they gave it and with the other supports, when both cost mana."""
+    costs = [_finite(x.get("costPerSecond")) if isinstance(x := v.get("mana"), dict)
+             else None for v in (own, theirs)]
+    return None if None in costs else [round(c, 1) for c in costs]
+
+
 def _swaps_text(swaps: list[dict[str, Any]]) -> str:
     def one(x: dict[str, Any]) -> str:
         said = [f"{x['from']}: {x['did']}" if x.get("did") else None,
-                f"Path of Building counts no damage from {x['from']} here, so what it does for you isn't in this number"
+                f"Path of Building's number isn't lower without {x['from']}, so this gives it no credit for what it does for you"
                 if x.get("no_damage") else None,
-                f"With {x['to']}: {x['stops']}" if x.get("stops") else None]
+                f"{x['to']}: {x['gives']}" if x.get("gives") else None]
         said = [s for s in said if s]
         return f"{x['from']} -> {x['to']}" + (f" ({'. '.join(said)})" if said else "")
 
@@ -1758,26 +1767,29 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     paid = lasting is not None and (strongest["score"] <= 0 or round(1 - lasting["score"] / strongest["score"], 3)
                                     <= MANA_LOSS_LIMIT)
     pick, beside = (lasting, strongest) if paid else (strongest, lasting)
-    first = yours_all[0]
+    first, third = yours_all[0], None
     if first["lasts"] and ("other" in pick or not pick["lasts"]):
-        # theirs lasts, so it isn't put behind a build whose mana may not: the best of theirs that lasts
+        # theirs lasts, so it isn't put behind a build whose mana may not: the best of theirs that lasts. The re-tuned
+        # build's own version that pays for its mana is the one beside it when it's stronger than theirs
         paid, lasting = True, next(v for v in ranked if "own" in v and v["lasts"])
         pick, beside = lasting, strongest
+        third = next((v for v in ranked if v["lasts"] and v["score"] > pick["score"]), None)
+        beside = third or beside
     if beside is pick:
         beside = None
     given = {"score": round(own["score"], 1), "stats": own["summary"].get("stats") or {},
              "unverified": own["summary"].get("unverified"), "full_dps": own["summary"].get("full_dps"),
              "pob_code": pobcode.encode(_inject_notes(own["xml"], own["build"]))}
     out = dict(o) if pick is first else {**o, "as_given": given}
+    if own.get("notes"):
+        out["summary"] = {**o["summary"], "warnings": [*(o["summary"].get("warnings") or []), *own["notes"]]}
     if ("own" not in pick and "own" not in (beside or {})) or "other" in pick:
         return out
     if "own" in pick:
         theirs = pick["own"]
         swaps = theirs.get("swaps") or []
-        warnings = [w for w in own["summary"].get("warnings") or [] if w not in (theirs["summary"].get("warnings") or [])
-                    and "other supports" in w.lower()]
         out.update(build=theirs["build"], summary={**theirs["summary"], "warnings": [
-                       *(theirs["summary"].get("warnings") or []), *warnings]}, score=theirs["score"],
+                       *(theirs["summary"].get("warnings") or []), *own.get("notes", [])]}, score=theirs["score"],
                    pob_code=pobcode.encode(_inject_notes(theirs["xml"], theirs["build"])),
                    changes=[f"Main skill support: {x['from']} -> {x['to']}" for x in swaps],
                    conditions=theirs["conditions"], runners_up=[], sustain_fix=None, socket_problems=[],
@@ -1788,6 +1800,7 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
                            "unverified": o["summary"].get("unverified"), "sustain_fix": fix or None}
         if swaps:
             out["kept_own"]["swaps"] = swaps
+            out["kept_own"]["mana_cost"] = _mana_costs(own, theirs)
     if beside is None:
         return out
     out["as_imported"] = None  # (the engine's copy of their build before re-tuning: theirs has its own number here)
@@ -1808,19 +1821,22 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
 
     yours, lasts = called(strongest), called(lasting)
     if yours == lasts:  # (two sets of supports on their build)
-        lasts = "it with a different set of supports"
+        lasts = "your build with a different set of supports"
+    better = "" if third is None else (f"The re-tuned build has a version that deals {third['score']:,.0f} with mana that "
+                                       "lasts: it's shown beside yours, which comes first as its mana lasts too")
     out["sustain_fix"] = {
         "damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost, "changes": [],
         **({} if paid else {"over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100}),
         # what the re-tuned build's own two versions were: the bar for the variations (tuning._re_tuned)
         **({"re_tuned_fix": {k: v for k, v in fix.items() if k != "other_version"} or None}
            if "own" in beside and "own" not in pick else {}),
-        "summary": (f"{yours[:1].upper()}{yours[1:]} deals " + (
+        "summary": better if third is strongest else (f"{yours[:1].upper()}{yours[1:]} deals " + (
                         f"as much ({before:,.0f})" if cost == 0 else f"more ({before:,.0f})")
                     + f", but its mana may not sustain by Path of Building's numbers; {lasts} pays for its mana"
                     + ("" if cost == 0 else f", for {cost:g}% less Boss DPS ({after:,.0f})")
                     + (", but yours comes first as its mana lasts" if paid and cost > MANA_LOSS_LIMIT * 100 else "")
-                    + ("" if paid else f", more than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first")),
+                    + ("" if paid else f", more than the {MANA_LOSS_LIMIT:.0%} limit, so the stronger one is shown first")
+                    + (f". {better}" if better else "")),
         "other_version": {
             "what": (called(beside) + (", as it came" if beside is first else "")
                      + (f" ({_swaps_text(beside['own']['swaps'])})" if beside.get("own", {}).get("swaps") else "")) + (
@@ -1990,9 +2006,11 @@ def _kept_own_text(a: Any) -> str:
                 f"{_swaps_text(swaps)}. Its gear, tree and everything else are as you gave them. As you gave it: {was:,.0f} Boss DPS"
                 + (" (its mana may not last)" if doubtful else "") + f"; with the change: {a.score:,.0f}"
                 + (" (its mana may not last)" if a.unverified else "")
+                + (f". Its main skill costs {costs[1]:,.0f} mana a second instead of {costs[0]:,.0f}, used nonstop"
+                   if (costs := (a.kept_own or {}).get("mana_cost")) and costs[1] > costs[0] * 1.1 else "")
                 + ". This counts damage to one boss only: a support taken out may be there for clearing, speed or safety, "
-                "so keep it if you need that. New supports are counted at level 1 with no quality, and you may have to "
-                f"get them. Re-tuned as a whole under the engine's gear rules your build {result}, so this one was kept.")
+                "so keep it if you need that. You may have to get the new supports. "
+                f"Re-tuned as a whole under the engine's gear rules your build {result}, so this one was kept.")
     return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
             f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
             "it can't be improved: of single changes to it only other supports on its main skill are tried, and versions made here "
@@ -2656,12 +2674,13 @@ def _run_hint(run: Run, a: Any) -> str:
     base = run.baseline()
     own = base.best if base is not None and base.status != tuning.DROPPED else None
     paid = tuning.counted(a)
-    if own is None or not own.kept_own or tuning.counted(own) is not None or all(run.order(a)[:2]) or (
+    if own is None or not (own.kept_own or own.as_given) or tuning.counted(own) is not None or all(run.order(a)[:2]) or (
             tuning.other_reason(a.unverified)):
         return _unverified_hint(a.unverified, paid)
+    whose = ("re-tuned here" if not own.kept_own else "with other supports" if own.kept_own.get("swaps") else "as they gave it")
     limit = f"its mana lasts and it deals at most {MANA_LOSS_LIMIT:.0%} less"
     return _unverified_hint(a.unverified, how=(
-        f"It's the user's own build, {'with other supports' if own.kept_own.get('swaps') else 'as they gave it'}: another replaces it only if it's stronger, or if {limit}. "
+        f"It's the user's own build, {whose}: another replaces it only if it's stronger, or if {limit}. "
         if own is a else f"It replaces the user's own build only if it's stronger, or if {limit}. "))
 
 
@@ -2880,12 +2899,15 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
         else:
             first = tuning.as_given(base.attempts[0])  # (their build exactly as they gave it, whatever was made of it)
             original = first.score  # (what its stats and its own build show; the gain is like for like)
-            this, that, compared = pair if a is not base.attempts[0] or first is not a else (1, 1, None)
+            made = bool(base.attempts[0].as_given)  # (the original here is another version of their build)
+            this, that, compared = pair if a is not base.attempts[0] else (
+                a.score, first.score, "Its mana lasts by Path of Building's numbers, and yours as you gave it may not."
+                if first.unverified and not a.unverified else None) if made else (1, 1, None)
             original_note = " ".join(x for x in (
                 compared, _as_imported_text(first.as_imported, first.score, first.sustain_fix)
                 if first.as_imported is not None else None,
                 "As you gave it, its mana may not last by Path of Building's numbers."
-                if first is not base.attempts[0] and first.unverified else None) if x)
+                if made and first.unverified and not (compared or "").startswith("Its mana") else None) if x)
             if own:
                 what = " ".join(x for x in (own.get("skill"), own.get("ascendancy")) if x)
                 label = (f"the {what} build you chose to tune (re-tuned like-for-like)" if own.get("source") == "run"
@@ -2897,14 +2919,14 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
                 "original": label,
                 "original_score": original, "gain": f"{this / that - 1:+.0%}",
                 **({"note": "no variation beat " + (
-                    "the original" if first is a else "your own build with other supports" if a.kept_own
+                    "the original" if not made else "your own build with other supports" if a.kept_own
                     else "your build as re-tuned here")} if c is base else {}),
                 # the two side by side (the card's original-vs-improved rows), and the original by id for the
                 # viewer's compare view
                 "original_stats": _headline(first.stats or {}),
                 **({"original_full_dps": first.full_dps["total"]}
                    if isinstance(getattr(first, "full_dps", None), dict) else {}),
-                **({"original_build_id": oid} if (oid := _stored_id(first.pob_code)) and (c is not base or first is not a) else {}),
+                **({"original_build_id": oid} if (oid := _stored_id(first.pob_code)) and (c is not base or made) else {}),
                 # the original with its own runes and soul cores; the gain is against it under engine rules
                 **({"original_as_imported": first.as_imported} if first.as_imported is not None else {}),
                 **({"original_note": original_note} if original_note else {})}
@@ -3435,8 +3457,12 @@ def _none_counted(run: Run) -> str:
                     # (or the user's own build is kept beside its re-tuned version whose mana lasts)
                     or bool(a.kept_own and a.unverified and a.sustain_fix)
                     for c in run.concepts if not c.alternative and c.status != tuning.DROPPED for a in c.attempts)
+    if not ruled_out:
+        return _NONE_COUNTED
+    base = run.baseline()
+    copy = base is not None and base.best is not None and not base.best.kept_own
     return (f"every version whose mana lasts deals over {MANA_LOSS_LIMIT:.0%} less than your own build"
-            if ruled_out else _NONE_COUNTED)
+            + (" as re-tuned here" if copy else ""))
 
 
 def _why_unverified_won(a: Any, run: Run) -> str:
@@ -3454,6 +3480,9 @@ def _why_unverified_won(a: Any, run: Run) -> str:
 def _picked_because(run: Run, answer: Any) -> str:
     """Why the run's answer was picked, in a few words (shown on its row)."""
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
+            f"your own build, {tuning.own_words(answer[1])}: it comes first as its mana lasts, and a stronger one is shown beside it"
+            if getattr(answer[1], "kept_own", None) and not answer[1].unverified and answer[1].sustain_fix
+            and (_finite(answer[1].sustain_fix.get("damage_before")) or 0) > answer[1].score else
             f"your own build, {tuning.own_words(answer[1])}: no version here beat it by the rule for mana that may not last"
             if getattr(answer[1], "kept_own", None) and answer[1].unverified else
             f"best of the unverified builds ({_none_counted(run)})"

@@ -2794,6 +2794,8 @@ local OWN_STAYS = {
 	SupportIceBitePlayerTwo = true,
 	SupportMomentumPlayer = true,
 }
+-- (options.stays_when_idle, by name: supports with a bonus that needs something, like Vorana's Siege and an enemy on
+-- its own. Such a one stays too when the number isn't lower without it: the player has it for that something.)
 -- A swap that adds less than this isn't worth telling a player to make: their own support goes back.
 M.SWAP_WORTH = 0.01
 
@@ -2845,9 +2847,13 @@ function M.ownSupports(b, options, ctx)
 		return done()
 	end
 	local original = {}
-	for k, o in ipairs(setup.original) do
-		original[k] = o.gemData
+	local function readSetup()
+		original = {}
+		for k, o in ipairs(setup.original) do
+			original[k] = o.gemData
+		end
 	end
+	readSetup()
 	applyGems(setup, original)
 	tracker.evaluations = tracker.evaluations + 1
 	local asIs = build.calcsTab:GetMiscCalculator()(nil, useFull)
@@ -2868,6 +2874,21 @@ function M.ownSupports(b, options, ctx)
 		applyGems(setup, original)
 		return without[4] < own[4] * 0.999
 	end
+	local whenIdle, stays, idle = {}, shallowCopy(OWN_STAYS), {}
+	for _, name in ipairs(type(options.stays_when_idle) == "table" and options.stays_when_idle or {}) do
+		whenIdle[name] = true
+	end
+	for k, g in ipairs(original) do
+		idle[g] = not addsDamage(k)
+		if idle[g] and whenIdle[g.name] then
+			stays[g.grantedEffect.id] = true
+		end
+	end
+	setup = supportSetup(ctx, b, stays)
+	if not setup or #setup.alternatives == 0 then
+		return done()
+	end
+	readSetup()
 	local function search(role, sustain, share)
 		local sopts = shallowCopy(opts)
 		sopts.allowed_short, sopts.allowed_deficit, sopts.sustain = short, own.deficit, sustain
@@ -2920,8 +2941,8 @@ function M.ownSupports(b, options, ctx)
 		local swaps, places = {}, {}
 		for k, g in ipairs(gems) do
 			if g ~= original[k] then
-				-- no_damage: its number says nothing about what is given up with it
-				swaps[#swaps + 1] = { from = original[k].name, to = g.name, no_damage = not addsDamage(k) or nil }
+				-- no_damage: the number isn't lower without it, so it says nothing about what is given up with it
+				swaps[#swaps + 1] = { from = original[k].name, to = g.name, no_damage = idle[original[k]] or nil }
 				places[#places + 1] = { position = setup.positions[k], name = g.name }
 			end
 		end

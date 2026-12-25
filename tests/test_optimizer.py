@@ -838,7 +838,7 @@ def test_the_optimizer_never_adds_a_support_whose_limit_pob_doesnt_count():
 NEVER_ADDED = {"Scouring Flame", "Runic Infusion", "Runic Extraction", "Fist of Kalguur", "Extraction", "Sacrificial Offering",
                "Guatelitzi's Ablation", "Minion Pact I", "Minion Pact II", "Living Lightning I", "Living Lightning II",
                "Inexorable Critical", "Bleed IV", "Immolate", "Elemental Focus", "Acute Affliction", "Hourglass", "Expanse",
-               "Execrate", "Excise", "Bloodlust", "Overextend"}
+               "Execrate", "Excise", "Burst Nova", "Bloodlust", "Overextend"}
 
 
 @needs_pob
@@ -849,7 +849,9 @@ def test_the_never_added_supports_are_still_path_of_buildings():
     data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
     assert len(ids) == 19
     assert [i for i in [*ids, "SupportCloseCombatPlayer", "SupportCloseCombatPlayerTwo"] if f'skills["{i}"]' not in data] == []
-    assert data.count('gemFamily = { "GrantsCooldown"') >= 4
+    # (a cooldown is read from the support's own first level)
+    assert all(re.search(rf'skills\["{i}"\] = {{.*?\[1\] = {{[^\n]*cooldown = ', data, re.S) for i in (
+        "SupportHourglassPlayer", "SupportExpansePlayer", "SupportExecratePlayer", "SupportExcisePlayer"))
 
 
 @slow
@@ -1119,3 +1121,26 @@ def test_the_supports_that_stay_on_an_own_build_are_still_path_of_buildings():
     ids = re.findall(r"^\t(Support\w+) = true", source[source.index("local OWN_STAYS"):], re.M)
     data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
     assert len(ids) == 5 and [i for i in ids if f'skills["{i}"]' not in data] == []
+
+
+@slow
+@needs_pob
+def test_an_own_support_whose_bonus_is_idle_stays_and_a_cooldown_one_may_go():
+    data = json.loads((EXAMPLES / "candidate-build-deadeye.json").read_text())
+    data["main_skill"]["supports"] = ["Exploit Weakness", "Mobility", "Rapid Attacks II"]
+    xml = engine.score(CandidateBuild.model_validate(data).to_driver())["xml"]
+    free = engine.own_supports(xml, {"max_evaluations": 800})["sets"][0]["swaps"]
+    assert next(s for s in free if s["from"] == "Exploit Weakness")["no_damage"] is True  # (its enemy's armour isn't broken)
+    kept = engine.own_supports(xml, {"max_evaluations": 800, "stays_when_idle": ["Exploit Weakness", "Rapid Attacks II"]})
+    froms = {s["from"] for s in kept["sets"][0]["swaps"]}
+    assert "Exploit Weakness" not in froms and "Mobility" in froms
+    # a slam with bleeding: Hourglass holds the bleeding back like the hits, so taking it out counts in full (when
+    # there's mana for using the slam nonstop)
+    data = json.loads((EXAMPLES / "candidate-build-titan.json").read_text())
+    data["main_skill"]["supports"] = ["Hourglass", "Bleed III", *data["main_skill"]["supports"][2:]]
+    xml = engine.score(CandidateBuild.model_validate(data).to_driver())["xml"]
+    assert engine.own_supports(xml, {"max_evaluations": 800})["sets"] == []
+    rich = re.sub(r"(<ConfigSet [^>]*>)", r'\1<Input name="customMods" string="Regenerate 5000 Mana per second"/>', xml, count=1)
+    assert engine.score_xml(rich)["manaSustain"]["regen"] > 1000
+    sets = engine.own_supports(rich, {"max_evaluations": 800})["sets"]
+    assert sets and "Hourglass" in {s["from"] for s in sets[0]["swaps"]}

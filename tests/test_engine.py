@@ -760,12 +760,11 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     # damage over time is counted as always on, whatever the cooldown
     ritual = score({**SPARK, "main_skill": {"name": "Profane Ritual", "supports": ["Hourglass"]}})
     assert [u["gem"] for u in ritual["uncountedSupports"]] == ["Hourglass"]
-    # and so is a hit skill's bleeding
+    # a hit skill's bleeding waits for it, like the hits: the support can be swapped, with nothing to say
     slam = {**MASTER_AT_ARMS, "main_skill": {"name": "Boneshatter", "supports": ["Bleed III", "Hourglass"]},
             "items": [{"base": "Oak Greathammer", "slot": "Weapon 1", "mods": []}]}
     bled = score(slam)
-    assert bled["damageSplit"]["bleed"] > 0
-    assert [u["gem"] for u in bled["uncountedSupports"]] == ["Hourglass"]
+    assert bled["damageSplit"]["bleed"] > 0 and "uncountedSupports" not in bled
 
 
 def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():

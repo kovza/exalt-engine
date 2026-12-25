@@ -239,8 +239,8 @@ version whose mana may not last is only shown beside it.
 It also tries other supports on your main skill, with your gear, tree and everything else left as they are: first
 for the most damage, short of no more mana or attributes than your build already is, then, if your mana doesn't
 last, for the most damage with mana that does. Your own supports keep their places, a swap that adds under 1%
-isn't made, and a few whose bonus Path of Building doesn't count in a boss fight (Zenith, Ice Bite, Momentum) stay. The
-answer lists every swap with what you'd give up, and still shows your build as you gave it, which the gain is
+isn't made, and one whose bonus needs something Path of Building counts as missing (Vorana's Siege and an enemy on its
+own, Zenith and full mana) stays. The answer lists every swap with what you'd give up, and still shows your build as you gave it, which the gain is
 counted from. It's damage to one boss: a support you use for clearing, speed or safety may be worth keeping.
 
 The card is one self-contained page (`src/exalt_engine/build_card.html`) that loads nothing from
