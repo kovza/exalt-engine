@@ -676,22 +676,32 @@ end
 -- How far the build is from being playable: unmet attribute requirements, the main skill's mana
 -- cost above the mana free to pay it, and spirit or mana reserved beyond what there is. A gear change
 -- that strips the mana a skill needs is worse than any damage it adds.
-local function requirementDeficit(out)
-	local total = 0
+local REQUIREMENTS = { "Str", "Dex", "Int", "cost", "Spirit" }
+
+-- What the build is short of, for each requirement.
+local function shortOf(out)
+	local short = {}
 	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
 		local req = out["Req" .. attr]
-		if type(req) == "number" and req > (out[attr] or 0) then
-			total = total + req - (out[attr] or 0)
-		end
+		short[attr] = type(req) == "number" and m_max(0, req - (out[attr] or 0)) or 0
 	end
 	-- ManaCostPayablePool is set in every calculation mode (Eldritch Battery's energy shield included)
 	local cost = out.ManaCost
 	if type(cost) == "number" and cost > 0 then
-		total = total + m_max(0, cost - (out.ManaCostPayablePool or out.ManaUnreserved or 0))
+		short.cost = m_max(0, cost - (out.ManaCostPayablePool or out.ManaUnreserved or 0))
 	else
-		total = total + m_max(0, -(out.ManaUnreserved or 0))
+		short.cost = m_max(0, -(out.ManaUnreserved or 0))
 	end
-	total = total + m_max(0, -(out.SpiritUnreserved or 0))
+	short.Spirit = m_max(0, -(out.SpiritUnreserved or 0))
+	return short
+end
+
+-- allowed: what the build may be short of, for each requirement (a player's own build: what it already is).
+local function requirementDeficit(out, allowed)
+	local total, short = 0, shortOf(out)
+	for _, kind in ipairs(REQUIREMENTS) do
+		total = total + (allowed and m_max(0, short[kind] - allowed[kind] - 1e-3) or short[kind])
+	end
 	return total
 end
 
@@ -729,7 +739,8 @@ local function sustainDeficit(out)
 end
 
 -- opts.sustain: nil, the shortfall doesn't count (the damage search); "deficit", a smaller shortfall comes
--- first (the sustain fix); "flag", a build that sustains beats one that doesn't (ranking the variants).
+-- first (the sustain fix); "flag", a build that sustains beats one that doesn't (ranking the variants); "cap", only
+-- a shortfall over opts.allowed_deficit counts (supports on a player's own build).
 -- key.deficit is the shortfall whatever the mode (not compared).
 local function makeKey(out, opts)
 	local deficit = finite(sustainDeficit(out))
@@ -738,9 +749,11 @@ local function makeKey(out, opts)
 		sustain = deficit
 	elseif opts.sustain == "flag" then
 		sustain = deficit > 0 and 1 or 0
+	elseif opts.sustain == "cap" then
+		sustain = finite(m_max(0, deficit - opts.allowed_deficit - 1e-3))
 	end
 	return {
-		finite(requirementDeficit(out)),
+		finite(requirementDeficit(out, opts.allowed_short)),
 		finite(constraintDeficit(out, opts.constraints)),
 		sustain,
 		finite(out[opts.objective]),
@@ -1359,8 +1372,9 @@ local function isSupport(gemData)
 	return gemData and gemData.grantedEffect and gemData.grantedEffect.support
 end
 
--- Setup for tuning: the main group's support positions and the compatible alternatives.
-local function supportSetup(ctx, b)
+-- Setup for tuning: the main group's support positions and the compatible alternatives. keepToo: ids of more
+-- supports that stay.
+local function supportSetup(ctx, b, keepToo)
 	local mainIndex = ctx.lastMainGroupIndex()
 	local sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
 	local env = build.calcsTab.mainEnv
@@ -1389,6 +1403,7 @@ local function supportSetup(ctx, b)
 			or (ctx.uncountedSupportReason and select(2, ctx.uncountedSupportReason(gem.gemData, mainSkill)))
 			or gem == mainSkill.activeEffect.srcInstance
 			or gem.enabled == false
+			or (keepToo and gem.gemData and gem.gemData.grantedEffect and keepToo[gem.gemData.grantedEffect.id])
 		if i > 1 and isSupport(gem.gemData) and not keep then
 			positions[#positions + 1] = i
 		elseif isSupport(gem.gemData) and gem.enabled ~= false then
@@ -2764,6 +2779,165 @@ function M.optimize(b, options, ctx)
 			sustain_evaluations = opts.sustain_evaluations, sustain_max_loss = opts.sustain_max_loss,
 		}),
 	}
+end
+
+---------------------------------------------------------------------------
+-- Other supports on a player's own build
+---------------------------------------------------------------------------
+
+-- Supports a player has for something Path of Building counts as nothing (Zenith needs nearly full mana, Ice Bite a
+-- frozen enemy, Momentum distance moved): trading one away would look free, so they stay.
+local OWN_STAYS = {
+	SupportZenithPlayer = true,
+	SupportZenithPlayerTwo = true,
+	SupportIceBitePlayer = true,
+	SupportIceBitePlayerTwo = true,
+	SupportMomentumPlayer = true,
+}
+-- A swap that adds less than this isn't worth telling a player to make: their own support goes back.
+M.SWAP_WORTH = 0.01
+
+-- The player's gems back in their own places; what's new fills the others, in order.
+local function inPlace(original, gems)
+	local out, rest, used = {}, {}, {}
+	for _, g in ipairs(gems) do
+		local at
+		for k = 1, #original do
+			if not used[k] and original[k] == g then
+				at = k
+				break
+			end
+		end
+		if at then
+			used[at], out[at] = true, g
+		else
+			rest[#rest + 1] = g
+		end
+	end
+	for k = 1, #original do
+		if not out[k] then
+			out[k] = table.remove(rest, 1)
+		end
+	end
+	return out
+end
+
+-- Try other supports for the main skill on the build exactly as it is loaded: gear, tree and other skills stay.
+-- First the most damage, short of no more mana a second and no more of any requirement than the build already is.
+-- Then, when its mana doesn't last, the most damage with mana that does. Each search has its own evaluation limit;
+-- the time budget is for both. Returns { sets = { { role, places, swaps = { { from, to, no_damage } },
+-- objective, deficit } }, own = { objective, deficit }, evaluations, elapsed_s, stopped_early, timed_out }.
+-- A search that finds nothing worth a swap adds no set. ctx: lastMainGroupIndex, progress and the support checks.
+function M.ownSupports(b, options, ctx)
+	local opts = readOptions(options)
+	opts.sustain = nil
+	local tracker = newTracker(ctx, opts.time_budget_s)
+	liveRunes = {}
+	local useFull = opts.objective == "FullDPS"
+	local out = { sets = {} }
+	local function done()
+		out.evaluations, out.elapsed_s = tracker.evaluations, m_floor(tracker.elapsed() * 100 + 0.5) / 100
+		out.stopped_early, out.timed_out = tracker.stoppedEarly, tracker.timedOut
+		return out
+	end
+	local setup = supportSetup(ctx, b, OWN_STAYS)
+	if not setup or #setup.alternatives == 0 then
+		return done()
+	end
+	local original = {}
+	for k, o in ipairs(setup.original) do
+		original[k] = o.gemData
+	end
+	applyGems(setup, original)
+	tracker.evaluations = tracker.evaluations + 1
+	local asIs = build.calcsTab:GetMiscCalculator()(nil, useFull)
+	local own = makeKey(asIs, opts)
+	out.own = { objective = own[4], deficit = own.deficit }
+	if own[4] <= 0 then
+		return done()
+	end
+	local short = shortOf(asIs)
+	-- Does the player's k-th support add damage, by Path of Building's count? (the build without it)
+	local function addsDamage(k)
+		applyGems(setup, original)
+		local gem = setup.sg.gemList[setup.positions[k]]
+		gem.enabled, gem.supportEffect = false, nil
+		tracker.evaluations = tracker.evaluations + 1
+		local without = makeKey(build.calcsTab:GetMiscCalculator()(nil, useFull), opts)
+		gem.enabled = true
+		applyGems(setup, original)
+		return without[4] < own[4] * 0.999
+	end
+	local function search(role, sustain, share)
+		local sopts = shallowCopy(opts)
+		sopts.allowed_short, sopts.allowed_deficit, sopts.sustain = short, own.deficit, sustain
+		local deadline = { evals = tracker.evaluations + opts.max_evaluations, time = tracker.start + opts.time_budget_s * share }
+		local message = role == "lasts" and "trying supports whose mana lasts" or "trying other supports"
+		local found = tuneSupports(ctx, setup, sopts, tracker, deadline, nil, message, 2)[1]
+		local want = found.key
+		if want[1] > 0 or want[2] > own[2] or want[3] > 0 then
+			return nil
+		end
+		local gems = inPlace(original, found.gems)
+		-- Put the player's supports back wherever that costs next to nothing, the cheapest first. The most all of it
+		-- may cost together is SWAP_WORTH. Any of theirs may go in any new one's place.
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+		while true do
+			local back, best
+			for j = 1, #original do
+				local gone = true
+				for _, g in ipairs(gems) do
+					gone = gone and g ~= original[j]
+				end
+				for k = 1, #gems do
+					local new = true
+					for _, g in ipairs(original) do
+						new = new and g ~= gems[k]
+					end
+					if gone and new and fitsState(gems, k, original[j]) then
+						local trial = { unpack(gems) }
+						trial[k] = original[j]
+						trial = inPlace(original, trial)
+						applyGems(setup, trial)
+						tracker.evaluations = tracker.evaluations + 1
+						local key = makeKey(calcFunc(nil, useFull), sopts)
+						if key[1] <= want[1] and key[2] <= want[2] and key[3] <= want[3]
+								and key[4] >= want[4] * (1 - M.SWAP_WORTH) and better(key, best) then
+							back, best = trial, key
+						end
+					end
+				end
+			end
+			if not back then
+				break
+			end
+			gems = back
+		end
+		applyGems(setup, gems)
+		tracker.evaluations = tracker.evaluations + 1
+		local key = makeKey(calcFunc(nil, useFull), sopts)
+		applyGems(setup, original)
+		local swaps, places = {}, {}
+		for k, g in ipairs(gems) do
+			if g ~= original[k] then
+				-- no_damage: its number says nothing about what is given up with it
+				swaps[#swaps + 1] = { from = original[k].name, to = g.name, no_damage = not addsDamage(k) or nil }
+				places[#places + 1] = { position = setup.positions[k], name = g.name }
+			end
+		end
+		return { role = role, swaps = swaps, places = places, objective = key[4], deficit = key.deficit }
+	end
+	local most = search("most damage", "cap", own.deficit > 0 and 0.6 or 1)
+	if most and #most.swaps > 0 and most.objective > own[4] * (1 + M.SWAP_WORTH) then
+		out.sets[1] = most
+	end
+	if own.deficit > 0 and not (out.sets[1] and most.deficit == 0) then
+		local lasts = search("lasts", "deficit", 1)
+		if lasts and #lasts.swaps > 0 and lasts.deficit == 0 and lasts.objective > 0 then
+			out.sets[#out.sets + 1] = lasts
+		end
+	end
+	return done()
 end
 
 return M

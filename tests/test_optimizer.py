@@ -1073,3 +1073,49 @@ def test_every_version_the_optimizer_makes_keeps_its_path_jewels():
         assert v["result"]["passivePointsUsed"] == 22 and v["result"]["pathJewels"][0]["equipped"]
         assert "From Nothing" in v["xml"]
     assert payload["path_jewels"] == [jewel]
+
+
+# -- other supports on a player's own build -------------------------------------------
+
+
+def _main_gems(xml: str) -> list[str]:
+    main = re.search(r'mainSocketGroup="(\d+)"', xml)[1]
+    group = re.findall(r"<Skill .*?</Skill>", xml, re.S)[int(main) - 1]
+    return re.findall(r"<Gem [^>]*/?>", group)
+
+
+@slow
+@needs_pob
+def test_other_supports_on_an_own_build_change_only_those_supports():
+    xml = engine.score_xml(engine.score(example("candidate-build-deadeye").to_driver())["xml"])["xml"]
+    # one of its supports is switched off: it isn't part of the build, so it stays as it is
+    gems = _main_gems(xml)
+    xml = xml.replace(gems[-1], gems[-1].replace('enabled="true"', 'enabled="false"'), 1)
+    before = engine.score_xml(xml)
+    found = engine.own_supports(xml, {"max_evaluations": 1500})
+    assert found["own"]["objective"] == pytest.approx(before["stats"]["CombinedDPS"], rel=1e-4)
+    assert found["sets"] and found["evaluations"] <= 2 * 1500 + 200
+    names = lambda x: [re.search(r'nameSpec="([^"]*)"', g)[1] for g in _main_gems(x)]  # noqa: E731
+    for found_set in found["sets"]:
+        again = engine.score_xml(found_set["xml"])
+        assert again["stats"]["CombinedDPS"] == pytest.approx(found_set["objective"], rel=1e-4)
+        was, now = names(xml), names(found_set["xml"])
+        assert [{"from": a, "to": b} for a, b in zip(was, now) if a != b] == [
+            {k: s[k] for k in ("from", "to")} for s in found_set["swaps"]]
+        assert 'enabled="false"' in _main_gems(found_set["xml"])[-1] and was[-1] == now[-1]
+        # the most damage never needs more mana than theirs; the lasting one's lasts
+        assert found_set["deficit"] <= (found["own"]["deficit"] + 1e-2 if found_set["role"] == "most damage" else 0)
+        if found_set["role"] == "most damage":
+            assert found_set["objective"] > found["own"]["objective"] * 1.01
+        assert re.search(r"<Items.*</Items>", again["xml"], re.S)[0] == re.search(r"<Items.*</Items>", before["xml"], re.S)[0]
+    # the search's size is measured in evaluations, so it finds the same again
+    same = engine.own_supports(xml, {"max_evaluations": 1500})
+    assert [s["swaps"] for s in same["sets"]] == [s["swaps"] for s in found["sets"]]
+
+
+@needs_pob
+def test_the_supports_that_stay_on_an_own_build_are_still_path_of_buildings():
+    source = (LUA_DIR / "optimizer.lua").read_text(encoding="utf-8")
+    ids = re.findall(r"^\t(Support\w+) = true", source[source.index("local OWN_STAYS"):], re.M)
+    data = "".join(p.read_text(encoding="utf-8") for p in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"))
+    assert len(ids) == 5 and [i for i in ids if f'skills["{i}"]' not in data] == []

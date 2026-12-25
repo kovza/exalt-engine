@@ -2230,6 +2230,42 @@ function ops.optimize_xml(req)
 	return result
 end
 
+-- Other supports for the main skill on a pasted build, everything else as its code has it (optimizer.lua ownSupports).
+-- req: {xml, name?, config?, reset_config?, options?}. Each set in the result also has `xml`: the code with only
+-- those supports changed, which score_xml (same config) scores the same.
+function ops.own_supports(req)
+	if type(req.xml) ~= "string" then
+		error("missing 'xml'", 0)
+	end
+	loadXml(req.xml, req.name, req.config, req.reset_config, {})
+	local xctx = {}
+	for k, v in pairs(ctx) do
+		xctx[k] = v
+	end
+	xctx.lastMainGroupIndex = function()
+		return build.mainSocketGroup
+	end
+	xctx.progress = function(done, total, message)
+		boot.emit({ id = req.id, progress = { done = done, total = total, message = message } })
+	end
+	local found = optimizer.ownSupports(xmlPayload(), type(req.options) == "table" and req.options or {}, xctx)
+	for _, set in ipairs(found.sets) do
+		loadXml(req.xml, req.name, req.config, req.reset_config, {})
+		local sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		for _, place in ipairs(set.places) do
+			local gem, gemData = sg.gemList[place.position], findSupport(place.name)
+			gem.gemId, gem.skillId, gem.nameSpec = gemData.id, nil, gemData.name
+			gem.level, gem.quality, gem.enabled, gem.corrupted, gem.corruptLevel = 1, 0, true, false, 0
+		end
+		build.skillsTab:ProcessSocketGroup(sg)
+		build.buildFlag = true
+		frame()
+		set.places = nil
+		set.xml = build:SaveDB("exalt-engine")
+	end
+	return found
+end
+
 ---------------------------------------------------------------------------
 -- Main loop
 ---------------------------------------------------------------------------

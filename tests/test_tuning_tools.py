@@ -4,6 +4,7 @@ The fake reads the score a build should get from its `why` field, so each test c
 """
 
 import asyncio
+import dataclasses
 import json
 import re
 from datetime import datetime, timezone
@@ -1743,6 +1744,92 @@ def test_improve_leaves_out_nodes_the_engines_path_of_building_lacks(monkeypatch
     assert verdict.startswith("scored")
 
 
+def _swapped(score, lasts=True):
+    return {**_made(score, lasts, name="mine"), "xml": f"<swapped{score}/>",
+            "swaps": [{"from": "Fork", "to": "Elemental Focus", "did": "Projectiles Fork", "no_damage": True,
+                       "stops": "Supported Skills cannot inflict Elemental Ailments"}]}
+
+
+@pytest.mark.parametrize("retuned, own, tried, score, swapped, beside", [
+    # (score, mana lasts) of the re-tuned build, theirs, and theirs with other supports -> the answer
+    ((900, True), (1000, True), [(1200, True)], 1200, True, None),
+    ((1300, True), (1000, True), [(1200, True)], 1300, False, None),
+    # theirs lasts: a much stronger build whose mana may not is shown beside it, never instead
+    ((5000, False), (1000, True), [], 1000, False, 5000),
+    ((5000, False), (1000, True), [(1200, True)], 1200, True, 5000),
+    # theirs doesn't last: the 30% rule, over every version
+    ((500, True), (1000, False), [(1500, False), (900, True)], 1500, True, 900),
+    ((500, True), (1000, False), [(1200, False), (900, True)], 900, True, 1200),
+    ((1100, True), (1000, False), [(1500, False), (900, True)], 1100, False, 1500),
+    ((500, True), (1000, False), [(1200, False)], 1200, True, 500),
+    ((500, False), (1000, False), [], 1000, False, None),
+])
+def test_improve_ranks_their_build_with_other_supports_as_theirs(monkeypatch, retuned, own, tried, score, swapped, beside):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    out = server._with_own_build(_made(*retuned), _made(*own, name="mine"), [_swapped(*t) for t in tried])
+    assert out["score"] == score and bool((out.get("kept_own") or {}).get("swaps")) is swapped
+    assert (out["sustain_fix"]["other_version"]["score"] if beside else out["sustain_fix"]) == beside
+    # their own number is always there when the answer is anything else
+    assert (out.get("as_given") or {}).get("score") == (None if score == own[0] else own[0])
+    attempt = server._attempt(out)
+    assert tuning.own_words(attempt) == ("with other supports" if swapped else "as you gave it" if score == own[0] else None)
+    if swapped:
+        text = server._kept_own_text(attempt)
+        assert f"As you gave it: {own[0]:,} Boss DPS" in text and "Fork -> Elemental Focus (Fork: Projectiles Fork" in text
+        assert "counts no damage from Fork" in text and "cannot inflict Elemental Ailments" in text and "one boss only" in text
+        assert out["pob_code"] == server.pobcode.encode(f"<swapped{score}/>")
+    if own[1] and beside:
+        assert "yours comes first as its mana lasts" in out["sustain_fix"]["summary"]
+
+
+def test_a_weaker_variation_whose_mana_lasts_never_replaces_their_build_with_other_supports(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    base = server._attempt(server._with_own_build(_made(50), _made(100, False, name="mine"),
+                                                  [_swapped(150, False), _swapped(90)]))
+    run = tuning.Run.new({"mode": "improve"})
+    run.add_concept("Mine", "i", {"boss": "Spark"}, base, baseline=True)
+    make = lambda score, why=None: tuning.Attempt(round=0, score=score, stats={}, unverified=why)  # noqa: E731
+    assert not run.may_replace_own(make(95)) and run.may_replace_own(make(110))
+    assert run.may_replace_own(make(160, f"{tuning.CANT_SUSTAIN}: x"))
+
+
+def test_a_gain_is_counted_from_the_build_as_they_gave_it(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    pick = lambda *a: server._attempt(server._with_own_build(*a))  # noqa: E731
+    for a, gain in ((pick(_made(900), _made(1000, name="mine"), [_swapped(1200)]), (1200, 1000)),
+                    (pick(_made(1300), _made(1000, name="mine")), (1300, 1000)),
+                    # theirs doesn't last: both at their most damaging
+                    (pick(_made(500), _made(1000, False, name="mine"), [_swapped(1200, False), _swapped(900)]), (1200, 1000))):
+        assert server._like_for_like(a, tuning.as_given(a))[:2] == gain
+        assert tuning.Attempt(**json.loads(json.dumps(dataclasses.asdict(a)))) == a
+
+
+@pytest.mark.parametrize("found, warning, count", [
+    (server.EngineFailure("stopped"), "Other supports couldn't be tried", 0),
+    ({"sets": [], "timed_out": True}, "ran out of time", 0),
+    ({"sets": [{"role": "most damage", "xml": "<a/>", "swaps": [{"from": "Fork", "to": "Deliberation"}]},
+               {"role": "lasts", "xml": "<b/>", "swaps": [{"from": "Fork", "to": "Efficiency II"}]}]}, None, 1),
+])
+def test_other_supports_are_scored_again_and_a_failed_search_changes_nothing(monkeypatch, found, warning, count):
+    async def run(fn):
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    async def again(code, b, goal):
+        return _made(1200, False, name="mine")  # (the "lasts" one doesn't, scored the usual way)
+
+    monkeypatch.setattr(server, "_run", run)
+    monkeypatch.setattr(server, "_as_given", again)
+    own = {**_made(1000, False, name="mine"), "source": "<x/>"}
+    tried = asyncio.run(server._own_supports(own, server.get_goal(), None))
+    assert len(tried) == count and any(warning in w for w in own["summary"]["warnings"]) if warning else len(tried) == count
+    if tried:
+        assert tried[0]["swaps"][0]["did"].startswith("Projectiles from Supported Skills Fork")
+    # theirs can't be compared: nothing is tried
+    assert asyncio.run(server._own_supports("its code couldn't be scored", server.get_goal(), None)) == []
+
+
 def test_improve_starts_from_the_users_code_and_shows_it_beside_the_best():
     # no meta data needed: the user's build is the starting point (this test has none)
     out, own = _own_run()
@@ -1813,7 +1900,10 @@ def test_improve_keeps_the_users_own_build_when_the_retune_is_weaker(monkeypatch
         attempt = server._attempt(out)
         assert "your own build, its gear, gems and tree unchanged, scored against this run's boss: 1,000" in server._kept_own_text(attempt)
     better = _made(1100)
-    assert pick(better, own(1000)) is better
+    won = pick(better, own(1000))
+    # the re-tuned one, with theirs as they gave it beside it: what the gain is counted from
+    assert {k: v for k, v in won.items() if k != "as_given"} == better
+    assert (won["as_given"]["score"], won["as_given"]["pob_code"]) == (1000, server.pobcode.encode("<mine/>"))
     # the mana rule is the optimizer's: a version that pays for its mana wins unless that costs over 30%
     paid = pick(_made(750), own(1000, False))
     assert paid["build"].name == "tuned" and "kept_own" not in paid

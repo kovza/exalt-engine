@@ -291,7 +291,8 @@ in Claude Desktop, for example) also get ready-made starters.
 - **Refine-meta**: start from the most popular build that fits your request and report how much
   better the tuned version is, measured like-for-like.
 - **Improve**: your own build, from its PoB code or a description. It's tuned like-for-like and
-  shown beside the improved version; if nothing beats it, yours stays the answer. You choose
+  shown beside the improved version; if nothing beats it, yours stays the answer. From a code, it
+  also tries other supports on your build as it is. You choose
   whether the main skill may change. If your build uses skills from both weapon sets, Path of
   Building's Full DPS of both sets is shown beside Boss DPS as an estimate.
 - **Surprise me**: the AI chooses the class, ascendancy and skill, for an unusual but strong build.

@@ -340,6 +340,29 @@ class PobEngine:
             "optimize_xml", on_progress=on_progress, timeout=max(120.0, budget + 60.0), **payload
         )
 
+    def own_supports(
+        self,
+        xml: str,
+        options: dict | None = None,
+        on_progress: Callable[[int, int, str], None] | None = None,
+        config: dict | None = None,
+        reset_config: list[str] | None = None,
+    ) -> dict:
+        """Try other supports for the main skill of a PoB XML build; everything else stays as it is.
+
+        `options` as in optimize (max_evaluations is for each of its two searches, time_budget_s for both).
+        Returns {sets: [{role ("most damage" | "lasts"), swaps: [{from, to, no_damage?}], objective, deficit, xml}], own,
+        evaluations, elapsed_s, stopped_early, timed_out}: no set when no swap is worth making.
+        """
+        options = _with_time_net(options)
+        payload: dict = {"xml": xml, "options": options}
+        if config:
+            payload["config"] = config
+        if reset_config:
+            payload["reset_config"] = sorted(reset_config)
+        return self.request("own_supports", on_progress=on_progress,
+                            timeout=max(120.0, options["time_budget_s"] + 60.0), **payload)
+
     def optimize(
         self,
         driver_build: dict,
