@@ -3662,8 +3662,8 @@ async def tuning_report(
                 "The result is the best fully counted build."))
     if answer and not concept_id and (rows := _show_totem_rivals(run, answer, ctx)):
         out["totem_rivals"] = rows
-        out["totem_note"] = ("Show these beside the result, not instead of it: Boss DPS is one totem's damage, and the user's own "
-                             "build deals more than these with all the totems each can keep up.")
+        out["totem_note"] = ("Show these beside the result, not instead of it: Boss DPS is one totem's damage, and none of "
+                             f"these deals over {tuning.WORTH_CHANGING:.0%} more than the user's own build with all the totems each can keep up.")
     alternatives = run.alternatives()
     for row in alternatives:
         alt = run.concept(row["concept_id"]).best
@@ -4009,7 +4009,7 @@ def _picked_because(run: Run, answer: Any) -> str:
     rivals = run.totem_rivals(answer[:2])
     ahead = base is not None and answer[1] is base.best and (answer[1].totem_behind or rivals)
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
-            f"your own build, {tuning.own_words(answer[1])}: another version hits harder with one totem, but none deals over "
+            f"your own build, {tuning.own_words(answer[1])}: another version hits harder with one totem, but it doesn't deal over "
             f"{tuning.WORTH_CHANGING:.0%} more than yours with all the totems each can keep up"
             if ahead and getattr(answer[1], "kept_own", None) else
             "the strongest build that also deals more than yours with all the totems each can keep up"

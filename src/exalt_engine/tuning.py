@@ -789,7 +789,8 @@ class Run:
             elif not self.order(a)[1]:
                 row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
             elif times >= OFFER_ABOVE:
-                row["note"] = "not offered: it deals less than your own build with all the totems each can keep up"
+                row["note"] = (f"not offered: it doesn't deal over {WORTH_CHANGING:.0%} more than your own build with all the totems "
+                               "each can keep up")
             else:
                 row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
             rows.append(row)
