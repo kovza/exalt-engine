@@ -138,7 +138,7 @@ class Attempt:
     # most damaging first): said beside an answer that isn't their build
     own_supports: list[dict[str, Any]] | None = None
     # a totem uses its main skill ({name, held, keeps, total}, server._totem_summary): `score` is one totem's damage,
-    # `total` what all it can keep up deal (never shown as Boss DPS)
+    # `totems_total` what all it can keep up deal (never shown as Boss DPS)
     totem: dict[str, Any] | None = None
     # improve: versions of the user's own build that hit harder with one totem, but deal less with all up
     # (server._with_own_build): shown beside it, never first
@@ -401,7 +401,8 @@ class Run:
             return []
         rows = [(c, a) for c in self.concepts
                 if c is not best[0] and not c.alternative and c.status != DROPPED
-                and (a := self.best_of(c)) is not None and a.unverified and a.score > best[1].score]
+                and (a := self.best_of(c)) is not None and a.unverified and a.score > best[1].score
+                and not self.loses_with_totems(a)]  # (those are totem_rivals)
         return sorted(rows, key=lambda r: -r[1].score)
 
     # -- step 1: first pass ---------------------------------------------------
@@ -579,6 +580,9 @@ class Run:
         if yard_base is not None:
             yard[base.id] = yard_base
         bar = [i for i, a in yard.items() if counted(a) is not None]
+        # (nor must one that can't go before the user's own with all totems counted, unless there is nothing else)
+        held_back = {i for i, a in yard.items() if self.loses_with_totems(a)}
+        bar = [i for i in bar if i not in held_back] or bar
         first = {i: rank_score(a) for i, a in yard.items()}
         top = max(first[i] for i in (bar or yard))
         whose = ("your own build's re-tuned" if base and yard_base and yard_base is not base.attempts[0] and top == first[base.id]
@@ -600,7 +604,7 @@ class Run:
                 c.attempts[0].verdict = c.reason
             else:
                 survivors.append(c)
-        survivors.sort(key=lambda c: (-first[c.id], self.concepts.index(c)))
+        survivors.sort(key=lambda c: (c.id in held_back, -first[c.id], self.concepts.index(c)))
         # the best fully counted concept always gets a kept slot: unverified numbers (a skill whose cost isn't
         # counted) mustn't take every slot and use up the rounds, though they may still be tuned into counted ones
         sure = next((c for c in survivors if counted(c.attempts[0]) is not None), None)
@@ -1032,7 +1036,7 @@ def _re_tuned(a: Attempt) -> Attempt | None:
         if a.kept_own.get("unplayable"):
             return None
         return replace(a, score=a.kept_own.get("re_tuned") or 0.0, unverified=a.kept_own.get("unverified"),
-                       sustain_fix=a.kept_own.get("sustain_fix"), kept_own=None)
+                       sustain_fix=a.kept_own.get("sustain_fix"), kept_own=None, totem=a.kept_own.get("totem"))
     if isinstance(a.sustain_fix, dict) and "re_tuned_fix" in a.sustain_fix:
         return replace(a, sustain_fix=a.sustain_fix["re_tuned_fix"])
     return a

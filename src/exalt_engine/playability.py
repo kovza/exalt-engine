@@ -38,6 +38,13 @@ _WEAPON_REASONS = frozenset({"Main Hand weapon is not usable with this skill", "
 _ATTRIBUTE = {"Str": "strength", "Dex": "dexterity", "Int": "intelligence"}
 _POOL = {"mana": "mana", "life": "life", "es": "energy shield", "rage": "rage"}
 
+# What each totem gem that holds a skill can use, by the game's own texts.
+TOTEM_USES = {
+    "Ancestral Warrior Totem": "it uses mace attacks only, and none that are channelled, triggered or have a cooldown",
+    "Spell Totem": "it uses spells only, and none that are triggered or have a cooldown",
+    "Mortar Cannon": "it fires grenades only, and none that are triggered",
+}
+
 # Stats that describe damage: a build that isn't playable reports none of them.
 DAMAGE_STATS = ("combined_dps", "hit_dps", "dot_dps", "average_hit", "uses_per_second", "crit_chance_pct",
                 "crit_multiplier", "hit_chance_pct")
@@ -121,8 +128,8 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
         out.append({"kind": "disabled", "text": f"Path of Building disables {skill}: {reason}"})
     if p.get("totemLost"):
         out.append({"kind": "totem", "text": (
-            f"its {p['totemLost']} can't use {skill} with these supports (such as one that gives the skill a cooldown or "
-            "has it triggered): change them")})
+            f"its {p['totemLost']} can't use {skill} as it is here: {TOTEM_USES.get(p['totemLost'], 'no totem uses a triggered skill')}. "
+            "Change the skill, or a support that gives it a cooldown or has it triggered")})
     for short in p.get("costShort") or []:
         cost, have = _n(short.get("cost")), _n(short.get("available"))
         pool = _POOL.get(short.get("pool"), str(short.get("pool")))

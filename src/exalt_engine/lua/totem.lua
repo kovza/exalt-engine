@@ -122,7 +122,7 @@ local function lifetime(placing, output)
 end
 
 -- What placing one totem costs, by Path of Building's rules (CalcOffence, "Calculate costs"): mana, and life when a
--- support makes it cost that.
+-- support or passive makes it cost that. The base cost is what moves to life; each then has its own modifiers.
 local function placingCost(placing)
 	local mods, cfg = placing.skillModList, placing.skillCfg
 	local level = placing.activeEffect.grantedEffectLevel
@@ -130,18 +130,24 @@ local function placingCost(placing)
 	if base <= 0 or not mods or mods:Flag(cfg, "HasNoCost") then
 		return 0, 0
 	end
-	local cost = math.floor(base * floor(mods:More(cfg, "SupportManaMultiplier"), 4))
-	local inc = 1 + mods:Sum("INC", cfg, "ManaCost", "Cost") / 100
-	for _, by in ipairs({ inc, mods:More(cfg, "ManaCost"), mods:More(cfg, "Cost") }) do
-		cost = math.max(0, by < 1 and math.ceil(by * cost) or math.floor(by * cost))
+	base = math.floor(base * floor(mods:More(cfg, "SupportManaMultiplier"), 4))
+	local function paid(kind, cost, flat)
+		local inc = 1 + mods:Sum("INC", cfg, kind .. "Cost", "Cost") / 100
+		for _, by in ipairs({ inc, mods:More(cfg, kind .. "Cost"), mods:More(cfg, "Cost") }) do
+			cost = math.max(0, by < 1 and math.ceil(by * cost) or math.floor(by * cost))
+		end
+		return math.max(0, round(cost / calcLib.mod(mods, cfg, kind .. "CostEfficiency", "CostEfficiency")) + flat)
 	end
-	cost = math.max(0, round(cost / calcLib.mod(mods, cfg, "ManaCostEfficiency", "CostEfficiency"))
-		+ mods:Sum("BASE", cfg, "ManaCost", "Cost"))
-	if mods:Flag(cfg, "CostLifeInsteadOfMana") then
-		return 0, cost
+	local flatMana = mods:Sum("BASE", cfg, "ManaCost")
+	local moved = mods:Flag(cfg, "CostLifeInsteadOfMana") and 1
+		or math.min(mods:Sum("BASE", cfg, "HybridManaAndLifeCost_Life"), 100) / 100
+	local extra = mods:Sum("BASE", cfg, "BaseManaCostAsLifeCost") / 100
+	local mana = math.floor((1 - moved) * paid("Mana", base, mods:Sum("BASE", cfg, "ManaCost", "Cost")))
+	if moved <= 0 and extra <= 0 then
+		return mana, 0
 	end
-	local life = math.min(mods:Sum("BASE", cfg, "HybridManaAndLifeCost_Life"), 100) / 100
-	return math.floor(cost * (1 - life)), round(cost * life)
+	return mana, paid("Life", round(round(base * moved) + base * extra),
+		mods:Sum("BASE", cfg, "LifeCost", "Cost") + round(math.max(0, flatMana) * moved))
 end
 
 -- What Path of Building's cost a second of the main skill is multiplied by to be what is really paid, and what
@@ -239,9 +245,17 @@ function M.describe(env, output, sustain, tolerance)
 	local effect = placing and placing.activeEffect.grantedEffect
 	local info = { held = held or nil, name = effect and effect.name or nil, id = effect and effect.id or nil, keeps = 1,
 		bond = env.player.modDB:Flag(nil, "AncestralBond") and true or nil, limit = finite(output.ActiveTotemLimit),
-		dot = finite(output.TotalDotDPS) or 0 }
+		dot = finite(output.TotalDotDPS) or 0,
+		-- (what Boss DPS multiplies the hits by, not rounded)
+		times = (finite(output.CullMultiplier) or 1) * (finite(output.ReservationDpsMultiplier) or 1) }
 	if not placing then
 		return info
+	end
+	if not held and placing ~= skill then
+		-- (the limit is the placing part's: the part that hits has none of its own)
+		local mods, cfg = placing.skillModList, placing.skillCfg
+		info.limit = finite(mods:Override(cfg, "ActiveTotemLimit", "ActiveBallistaLimit"))
+			or finite(mods:Sum("BASE", cfg, "ActiveTotemLimit", "ActiveBallistaLimit") * calcLib.mod(mods, cfg, "ActiveTotemLimit"))
 	end
 	if info.id == "MetaMortarCannonPlayer" then
 		-- one cannon has no gap while it stands at least as long as it takes to be ready again: its own cooldown and the
@@ -252,6 +266,11 @@ function M.describe(env, output, sustain, tolerance)
 	end
 	if not info.bond then
 		return info
+	end
+	local short = sustain and (sustain.deficit or 0) > 0
+	info.short = short or nil
+	if short then
+		return info -- (its mana doesn't even pay for one)
 	end
 	local most = math.max(1, math.floor(info.limit or 1))
 	most = math.min(most, spiritRoom(env, output, placing) or 1)

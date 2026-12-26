@@ -187,10 +187,11 @@ puts this right:
 - **Charges.** A totem that takes charges to place needs a way to gain them, or its number is
   unverified. With Ancestral Bond none are needed.
 
-With Ancestral Bond the result also says how many totems the build's Spirit and mana can keep up. That
+With Ancestral Bond the result also says how many totems the build can keep up (by its totem limit, Spirit and mana). That
 count never multiplies Boss DPS. It matters in one place: when you improve a build that keeps up several
 totems, another version goes before yours only if it also deals over 1% more with all the totems each
-can keep up (every totem's hits, and damage over time once). One that only hits harder with one totem is
+can keep up (every totem's hits, and damage over time once). When your build with better supports deals
+the most that way, that is the version to beat. One that only hits harder with one totem is
 shown beside yours, with the reason.
 
 The optimizer first finds the most damaging build. If that one can't pay, it buys sustain back at the

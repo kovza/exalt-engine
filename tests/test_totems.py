@@ -98,6 +98,9 @@ def test_a_totem_that_cant_use_the_skill_is_said_and_never_scored():
     problems = server._summarise(lost)["playability"]["problems"]
     assert problems[0]["kind"] == "totem" and "Ancestral Warrior Totem can't use Sunder" in problems[0]["text"]
     assert playability.structural(problems)  # (refused before any optimizing)
+    # ... and when the skill itself is the reason, the supports aren't blamed
+    text = server._summarise(score(WARRIOR, "Ancestral Cry", AWT))["playability"]["problems"][0]["text"]
+    assert "it uses mace attacks only" in text and "with these supports" not in text
     fine = server._summarise(score(WARRIOR, "Sunder", AWT, ["Heavy Swing"]))
     assert not any(p["kind"] == "totem" for p in fine["playability"]["problems"])
 
@@ -157,6 +160,24 @@ def test_a_totem_gem_with_a_part_that_hits():
     bolts = second_skill(score(CROSSBOW, "Siege Ballista"))
     assert bolts["manaSustain"]["costPerSecond"] == pytest.approx(121 / 12, rel=0.01)
     assert any("bolts are taken to cost no mana" in w for w in server._summarise(bolts)["warnings"])
+    # the limit is the placing part's (Ancestral Bond raises it to 2): the part that hits has none of its own
+    bond = {"passives": ["Ancestral Bond"], "items": [*CROSSBOW["items"], {
+        "base": "Solar Amulet", "mods": ["+300 to Spirit", "Regenerate 500 Mana per second"], "slot": "Amulet"}]}
+    whole = score(CROSSBOW, "Siege Ballista", **bond)
+    assert whole["totem"]["limit"] == second_skill(whole)["totem"]["limit"] == 2
+    assert whole["totem"]["keeps"] == second_skill(whole)["totem"]["keeps"] == 2
+
+
+@needs_pob
+def test_placing_paid_in_life_follows_path_of_building():
+    def life(line=None):
+        ring = {"base": "Iron Ring", "mods": [line], "slot": "Ring 1"}
+        held = score(CROSSBOW, "Explosive Grenade", CANNON, ["Lifetap"], items=[*CROSSBOW["items"], *([ring] if line else [])])
+        return held["manaSustain"]["life"]["costPerSecond"]
+    # the cost moves to life before mana's own modifiers, so what makes mana cheaper changes nothing here
+    plain = life()
+    assert plain == pytest.approx(24.76, abs=0.01) and life("30% increased Mana Cost Efficiency") == plain
+    assert life("30% increased Cost Efficiency") < plain
 
 
 @needs_pob
@@ -177,6 +198,8 @@ def test_font_of_mana_pays_for_the_skill_while_you_stand_near():
     assert "Font of Mana" in text and "while you stand near the totem" in text
     summary = server._summarise({**result, "manaSustain": {**mana, "deficit": 0, "manaDeficit": 0, "needsFont": True}})
     assert any("within 4 metres of a totem" in w for w in summary["warnings"])
+    # ... and isn't also listed as left out
+    assert not any(u["gem"] == "Font of Mana" for u in summary.get("not_modelled") or [])
     # it does nothing for a skill you use yourself
     assert "font" not in score(WARRIOR, "Sunder", None, ["Font of Mana"])["manaSustain"]
 
@@ -198,6 +221,8 @@ def test_charges_to_place_a_totem_and_ancestral_bond():
     bond = {"passives": ["Ancestral Bond"]}
     one = score(WARRIOR, "Sunder", AWT, **bond)
     assert "resourceNeed" not in one and one["totem"]["bond"] and one["totem"]["keeps"] == 1
+    # (its mana doesn't pay for even one, so it isn't said to)
+    assert server._sustain_verdict(one["manaSustain"]) and not any("pays for one" in w for w in server._summarise(one)["warnings"])
     assert not any("Endurance Charge" in w for w in server._summarise(one)["warnings"])
     many = score(WARRIOR, "Sunder", AWT, **bond, items=[
         *WARRIOR["items"], {"base": "Solar Amulet", "mods": ["+300 to Spirit", "Regenerate 500 Mana per second"], "slot": "Amulet"}])
@@ -237,13 +262,23 @@ def attempt(score, total=None, keeps=None, why=None, **extra):
     return tuning.Attempt(round=0, score=score, stats={}, unverified=why, cannot_sustain=why, totem=totem, pob_code="c", **extra)
 
 
-def improve_run(*variations, total=5000.0):
-    own = attempt(1000, total, 5, kept_own={"re_tuned": 900, "lasting": 1000, "totems_total": total})
+OWN = {"name": AWT, "held": True, "keeps": 5, "totems_total": 5000.0}
+
+
+def improve_run(*variations, total=5000.0, re_tuned=900):
+    own = attempt(1000, total, 5, kept_own={"re_tuned": re_tuned, "lasting": 1000, "totems_total": total,
+                                            "totem_reference": OWN if total else None,
+                                            "totem": {"name": AWT, "held": True, "keeps": 1, "totems_total": re_tuned}})
     run = tuning.Run.new({"mode": "improve"})
     run.add_concept("Mine", "i", {"boss": "Sunder"}, own, baseline=True)
     for i, a in enumerate(variations):
         run.add_concept(f"V{i}", "i", {"boss": "Sunder"}, a)
     return run
+
+
+def close(run):
+    while run.phase == tuning.FIRST_PASS:  # (a run with few concepts is asked once for more)
+        run.close_first_pass()
 
 
 @pytest.mark.parametrize("variation, wins", [
@@ -272,9 +307,71 @@ def test_a_blocked_build_never_changes_the_answer():
     assert [c.name for c, _ in run.totem_rivals(run.best())] == ["V0"]
     # a round that may not go first never hides one that may
     run = improve_run(good)
-    run.close_first_pass(), run.close_first_pass()
+    close(run)
     out = run.record_round("c2", replace(blocked))
     assert run.best_of(run.concept("c2")) is good and "with all the totems each can keep up" in out["verdict"]
+
+
+def test_a_blocked_build_never_sets_the_first_pass_bar():
+    winner = attempt(1400, 7000, 5)
+    # their re-tuned copy, or another variation, that hits harder but keeps one up: neither may knock the winner out
+    for run in (improve_run(winner, re_tuned=2900), improve_run(attempt(4000), winner)):
+        close(run)
+        mine = next(c for c in run.concepts if c.attempts[0] is winner)
+        assert mine.status == tuning.KEPT and run.best()[1] is winner
+    assert server._picked_because(run, (mine, winner, None)) == (
+        "the strongest build that also deals more than yours with all the totems each can keep up")
+    # ... nor take both tuning slots
+    run = improve_run(attempt(1900), attempt(1800), winner)
+    close(run)
+    assert run.concepts[3].status == tuning.KEPT
+    # with nothing else to go by they are tuned as before, and the round says why it can't win yet
+    run = improve_run(attempt(1900), attempt(1800))
+    close(run)
+    assert len(run.active()) == 2
+    note = server._totem_verdict(run, run.concepts[1].attempts[0])
+    assert "can't be the answer as it is" in note and server._totem_verdict(run, run.baseline().best) is None
+
+
+def test_a_blocked_build_whose_mana_may_not_last_is_in_one_list():
+    a = attempt(3000, 3000, 1, f"{tuning.CANT_SUSTAIN}: x",
+                sustain_fix={"over_limit": True, "damage_before": 3000, "damage_after": 1500, "totems_total": 1500})
+    run = improve_run(a)
+    assert run.unverified_rivals() == [] and [x for _, x in run.totem_rivals(run.best())] == [a]
+
+
+@needs_pob
+def test_the_total_is_right_with_a_culling_support():
+    # (Path of Building's multiplier isn't a round number: rounded to 1.05, part of the hits counted once)
+    culls = score(WARRIOR, "Sunder", AWT, ["Culling Strike I"])
+    split = culls["damageSplit"]
+    assert split["cullMultiplier"] == 1.05 and culls["totem"]["times"] == pytest.approx(1 / 0.95)
+    culls["totem"]["keeps"] = 4
+    dot = sum(split.get(k) or 0 for k in ("bleed", "ignite", "poison", "otherDot", "skillDot")) / 0.95
+    dps = culls["stats"]["CombinedDPS"]
+    assert server._totem_summary(culls, culls["stats"])["totems_total"] == pytest.approx(4 * (dps - dot) + dot, rel=2e-4)
+
+
+def test_the_reason_a_build_stays_behind_is_the_true_one():
+    theirs = {"keeps": 5, "totems_total": 5000}
+    step = lambda score, keeps, total: server._totem_step({"keeps": keeps, "totems_total": total}, score, theirs)  # noqa: E731
+    assert server._totems_text(step(2000, 1, 2000)) == (
+        "one of its totems hits harder, but it can keep up 1 totem where yours keeps up 5, so yours deals more in a fight")
+    # four totems of 1,500 would be more: it's the damage over time, which counts once
+    for keeps in (4, 6):
+        text = server._totems_text(step(1500, keeps, 4000))
+        assert "damage is over time" in text and "more totems don't add to" in text and f"it can keep up {keeps} totems, yours 5" in text
+    assert "no totem uses its skill" in server._totems_text(server._totem_step(None, 4000, theirs))
+
+
+def test_an_import_goes_on_when_the_totem_cant_be_checked(monkeypatch):
+    import asyncio
+
+    async def stopped(*_):
+        raise server.EngineFailure("stopped")
+    monkeypatch.setattr(server, "_plain_summary", stopped)
+    imported = pob_import.ImportResult(made(WARRIOR, "Sunder", AWT).model_dump(by_alias=True, mode="json"))
+    assert asyncio.run(server._with_working_totem(imported)) is imported
 
 
 def test_the_version_that_pays_for_its_mana_is_the_one_whose_totems_count():
@@ -317,7 +414,7 @@ def test_their_totem_build_is_kept_when_the_others_keep_fewer_up(monkeypatch):
     assert kept.score == 1000 and tuning.own_words(kept) == "as you gave it" and kept.kept_own["totems_total"] == 5000
     assert [(x["score"], x["pob_code"]) for x in kept.totem_behind] == [(2000, "code2000"), (1500, pobcode.encode("<b1500/>"))]
     assert "it can keep up 1 totem where yours keeps up 5" in kept.totem_behind[0]["why"]
-    assert "one of its totems hits harder" in server._kept_own_text(kept)
+    assert "scored 2,000 with one totem, but it can keep up 1 totem where yours keeps up 5, so yours was kept" in server._kept_own_text(kept)
     # a set of supports that loses with all totems up never raises what others must beat
     assert kept.kept_own["lasting"] == 1000
     # ... and is said that way beside a build that does win
@@ -325,7 +422,13 @@ def test_their_totem_build_is_kept_when_the_others_keep_fewer_up(monkeypatch):
     assert better.score == 3000 and better.as_given["totems_total"] == 5000 and not better.totem_behind
     run = tuning.Run.new({"mode": "improve"})
     run.add_concept("Mine", "i", {"boss": "Sunder"}, better, baseline=True)
-    assert "with all of them up yours deals more as you gave it" in server._show_own_supports(run, better)["summary"]
+    assert "With all of them up your build deals more as you gave it" in server._show_own_supports(run, better)["summary"]
+    # a version made here must beat the most their own versions deal with all totems up, better supports included
+    out = server._with_own_build(version(1600, 4, 6000), version(1000, 5), [version(1500, 6, swaps=SWAP)])
+    assert out["score"] == 1500 and out["kept_own"]["totems_total"] == 9000 and [x["score"] for x in out["totem_behind"]] == [1600]
+    # ... also when that version of theirs keeps up a single, much stronger totem
+    out = server._with_own_build(version(6000, 1, 5500), version(1000, 5), [version(5900, 1, swaps=SWAP)])
+    assert out["score"] == 5900 and out["kept_own"]["totem_reference"]["keeps"] == 1 and "yours 1" in out["totem_behind"][0]["why"]
     a = attempt(4000, 4500, 1)
     assert run.loses_with_totems(a) and not run.may_replace_own(a)
 

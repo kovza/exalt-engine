@@ -1195,6 +1195,7 @@ local unmodelledCache = {}
 local COUNTED_HERE = {
 	["ancestral_warrior_totem_total_use_time_%_as_idle_after_animation"] = true,
 	["allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana"] = true,
+	["font_of_mana_radius"] = true, -- (one line says both)
 }
 
 -- stageStat: a main skill's "per additional stage" stat while its number leaves stages out (per_second.lua).
