@@ -467,8 +467,9 @@ def test_a_support_that_allows_one_totem_makes_it_one():
     many, one = (engine.score(made(WARRIOR, "Sunder", AWT, supports, **BOND).to_driver())["totem"]
                  for supports in ((), ("Splinter Totem I",)))
     r = engine.score(made(WARRIOR, "Sunder", AWT, ["Splinter Totem I"], **BOND).to_driver())
-    assert r["totem"].pop("onlyOne") and r["totem"].pop("short", True)
-    summary = server._summarise({**r, "totem": {**r["totem"], "onlyOne": True}})
+    assert r["totem"]["onlyOne"]
+    # (this small build's mana may not pay for one totem, which has a sentence of its own)
+    summary = server._summarise({**r, "totem": {k: v for k, v in r["totem"].items() if k != "short"}})
     assert any("A support on it allows only one totem at a time" in w for w in summary["warnings"])
     assert not any("one active totem" in str(x).casefold() for x in summary.get("not_modelled") or [])
     assert many["limit"] > 1 and one["limit"] == 1 and one["keeps"] == 1
