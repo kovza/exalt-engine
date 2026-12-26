@@ -700,7 +700,7 @@ class Run:
             flat = gain is not None and gain < MIN_GAIN
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
-            why = ("this round's build deals less than your own with all the totems each can keep up, so it doesn't "
+            why = (f"this round's build doesn't deal over {WORTH_CHANGING:.0%} more than your own with all the totems each can keep up, so it doesn't "
                    f"count against the best so far {_fmt(best_before)}"
                    if too_weak and self.loses_with_totems(attempt) else
                    "this round's build can't replace your own build (its mana lasts, but for over "

@@ -1879,6 +1879,8 @@ def _totem_step(totem: dict[str, Any] | None, score: Any, theirs: dict[str, Any]
     total = totem["totems_total"] if totem else _finite(score)
     mine = totem["keeps"] if totem else 0
     return {"keeps": mine, "theirs": theirs["keeps"], "loses": tuning.loses_with_totems(total, theirs["totems_total"]),
+            # (it deals more than theirs, but by too little)
+            "close": total is not None and total >= theirs["totems_total"], "supports": bool(theirs.get("supports")),
             # (it loses for damage over time, not for its number of totems alone)
             "dot": bool(mine and not tuning.loses_with_totems((_finite(score) or 0) * mine, theirs["totems_total"]))}
 
@@ -1886,18 +1888,22 @@ def _totem_step(totem: dict[str, Any] | None, score: Any, theirs: dict[str, Any]
 def _totems_why(step: dict[str, Any]) -> str:
     """What makes a build deal less than the user's own with all the totems each can keep up."""
     mine, theirs = step["keeps"], step["theirs"]
+    yours = "your build with better supports" if step["supports"] else "yours"
+    if step["close"]:
+        return f"with all the totems each can keep up it deals under {tuning.WORTH_CHANGING:.0%} more than {yours}"
     if not mine:
-        return f"no totem uses its skill, while yours keeps up {theirs} totem{'' if theirs == 1 else 's'}"
+        return f"no totem uses its skill, while {yours} keeps up {theirs} totem{'' if theirs == 1 else 's'}"
     if step["dot"]:
         return ("much of its damage is over time (bleeding, poison or ignite), which more totems don't add to; it can keep up "
-                f"{mine} totem{'' if mine == 1 else 's'}, yours {theirs}")
-    return f"it can keep up {mine} totem{'' if mine == 1 else 's'} where yours keeps up {theirs}"
+                f"{mine} totem{'' if mine == 1 else 's'}, {yours} {theirs}")
+    return f"it can keep up {mine} totem{'' if mine == 1 else 's'} where {yours} keeps up {theirs}"
 
 
 def _totems_text(step: dict[str, Any]) -> str:
     """Why a build that hits harder isn't put before the user's own."""
     harder = "one of its totems hits harder" if step["keeps"] else "it hits harder than one of your totems"
-    return f"{harder}, but {_totems_why(step)}, so yours deals more in a fight"
+    return f"{harder}, but {_totems_why(step)}, " + (
+        "too little to be worth changing gear, passives and supports for" if step["close"] else "so yours deals more in a fight")
 
 
 def _lasting_beside(run: Run, a: Any) -> dict[str, Any] | None:
@@ -1953,7 +1959,9 @@ def _show_own_supports(run: Run, a: Any) -> dict[str, Any] | None:
             if found["lasts"] else "but its mana may not last, as with the build you gave"
             + (", while the mana of the build shown here does" if sustains else ""))
     if (found.get("totems") or {}).get("loses"):
-        mana += f". That number is one totem's. With all of them up your build deals more as you gave it: with this change {_totems_why(found['totems'])}"
+        mana += ". That number is one totem's. " + (
+            f"With all the totems each can keep up this change adds under {tuning.WORTH_CHANGING:.0%}" if found["totems"]["close"] else
+            f"With all of them up your build deals more as you gave it: with this change {_totems_why(found['totems'])}")
     if found.get("needs_font"):
         mana += f" (with {_FONT_NOTE})"
     row = {
@@ -2062,9 +2070,14 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
         yours_all = [v for v in yours_all if not loses(v)]
         # (a version made here must beat the most any of theirs that may go first deals with all totems up)
         best = max((v for v in yours_all if v["lasts"] and v["totem"]), key=lambda v: v["totem"]["totems_total"])
-        reference, all_up = best["totem"], best["totem"]["totems_total"]
-        behind += [v for v in versions if loses(v)]
-        versions = [v for v in versions if not loses(v)]
+        yard, reference, all_up = reference, best["totem"], best["totem"]["totems_total"]
+        if best.get("own") is not own:
+            reference = {**reference, "supports": True}
+        if reference["keeps"] < 2:  # (then its total is its score: the ordinary 1% rule says the same)
+            reference, all_up = yard, None
+        else:
+            behind += [v for v in versions if loses(v)]
+            versions = [v for v in versions if not loses(v)]
     most, last = max(v["score"] for v in yours_all), max((v["score"] for v in yours_all if v["lasts"]), default=None)
     better = [v for v in versions if tuning.beats(v["score"], last if v["lasts"] else most)]
 
@@ -3740,8 +3753,10 @@ def _run_totems_text(run: Run, a: Any) -> str:
 
 def _totem_verdict(run: Run, a: Any) -> str | None:
     """Said with a concept or a round that can't be the answer for its totems, so the next one can change that."""
-    if not run.loses_with_totems(a):
-        return None
+    base = run.baseline()
+    if not run.loses_with_totems(a) or not tuning.beats(tuning.rank_score(a), tuning.counted(base.best)) or any(
+            c.alternative and a in c.attempts for c in run.concepts):
+        return None  # (one that is weaker with one totem too has its ordinary verdict; an alternative is never the answer)
     return (f"This build can't be the answer as it is: {_run_totems_text(run, a)}. To go before the user's own it must also deal over "
             f"{tuning.WORTH_CHANGING:.0%} more with all the totems it can keep up: more damage from hits, or the Spirit and mana "
             "for more totems (such as Font of Mana).")
@@ -3994,8 +4009,8 @@ def _picked_because(run: Run, answer: Any) -> str:
     rivals = run.totem_rivals(answer[:2])
     ahead = base is not None and answer[1] is base.best and (answer[1].totem_behind or rivals)
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
-            f"your own build, {tuning.own_words(answer[1])}: another version hits harder with one totem, but yours deals more with "
-            "all the totems each can keep up"
+            f"your own build, {tuning.own_words(answer[1])}: another version hits harder with one totem, but none deals over "
+            f"{tuning.WORTH_CHANGING:.0%} more than yours with all the totems each can keep up"
             if ahead and getattr(answer[1], "kept_own", None) else
             "the strongest build that also deals more than yours with all the totems each can keep up"
             + (", with its mana paid for" if answer[1].unverified else "") if rivals else

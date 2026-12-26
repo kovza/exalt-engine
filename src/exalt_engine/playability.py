@@ -129,7 +129,8 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
     if p.get("totemLost"):
         out.append({"kind": "totem", "text": (
             f"its {p['totemLost']} can't use {skill} as it is here: {TOTEM_USES.get(p['totemLost'], 'no totem uses a triggered skill')}. "
-            "Change the skill, or a support that gives it a cooldown or has it triggered")})
+            "Change the skill, or a support that " + ("" if p["totemLost"] == "Mortar Cannon" else "gives it a cooldown or ")
+            + "has it triggered")})
     for short in p.get("costShort") or []:
         cost, have = _n(short.get("cost")), _n(short.get("available"))
         pool = _POOL.get(short.get("pool"), str(short.get("pool")))

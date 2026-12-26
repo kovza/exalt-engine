@@ -331,6 +331,8 @@ def test_a_blocked_build_never_sets_the_first_pass_bar():
     assert len(run.active()) == 2
     note = server._totem_verdict(run, run.concepts[1].attempts[0])
     assert "can't be the answer as it is" in note and server._totem_verdict(run, run.baseline().best) is None
+    # (one that is weaker with one totem too isn't said to hit harder)
+    assert run.loses_with_totems(attempt(900, 4500, 5)) and server._totem_verdict(run, attempt(900, 4500, 5)) is None
 
 
 def test_a_blocked_build_whose_mana_may_not_last_is_in_one_list():
@@ -361,6 +363,9 @@ def test_the_reason_a_build_stays_behind_is_the_true_one():
     for keeps in (4, 6):
         text = server._totems_text(step(1500, keeps, 4000))
         assert "damage is over time" in text and "more totems don't add to" in text and f"it can keep up {keeps} totems, yours 5" in text
+    # more with all of them up, but by under 1%: not "yours deals more"
+    text = server._totems_text(step(1005, 5, 5025))
+    assert "under 1% more than yours, too little" in text and "yours deals more" not in text
     assert "no totem uses its skill" in server._totems_text(server._totem_step(None, 4000, theirs))
 
 
@@ -426,9 +431,11 @@ def test_their_totem_build_is_kept_when_the_others_keep_fewer_up(monkeypatch):
     # a version made here must beat the most their own versions deal with all totems up, better supports included
     out = server._with_own_build(version(1600, 4, 6000), version(1000, 5), [version(1500, 6, swaps=SWAP)])
     assert out["score"] == 1500 and out["kept_own"]["totems_total"] == 9000 and [x["score"] for x in out["totem_behind"]] == [1600]
-    # ... also when that version of theirs keeps up a single, much stronger totem
-    out = server._with_own_build(version(6000, 1, 5500), version(1000, 5), [version(5900, 1, swaps=SWAP)])
-    assert out["score"] == 5900 and out["kept_own"]["totem_reference"]["keeps"] == 1 and "yours 1" in out["totem_behind"][0]["why"]
+    assert "your build with better supports keeps up 6" in out["totem_behind"][0]["why"]
+    # ... and when that version of theirs keeps up a single, much stronger totem, the ordinary 1% rule is the same rule
+    out = server._with_own_build(version(5950, 1), version(1000, 5), [version(5900, 1, swaps=SWAP)])
+    assert out["score"] == 5900 and out["kept_own"]["totem_reference"] is None and not out.get("totem_behind")
+    assert server._with_own_build(version(6000, 1), version(1000, 5), [version(5900, 1, swaps=SWAP)])["score"] == 6000
     a = attempt(4000, 4500, 1)
     assert run.loses_with_totems(a) and not run.may_replace_own(a)
 
