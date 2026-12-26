@@ -2250,6 +2250,7 @@ function ops.optimize_xml(req)
 	xctx.assemble = makeXmlAssemble(req, state)
 	xctx.pickAttributes = false -- the imported tree, attribute picks included, is kept as it is
 	xctx.mainSkillName = loadedMain
+	xctx.ownTotems = ((build.calcsTab.mainOutput or {}).ExaltTotem or {}).keeps or 1
 	xctx.lastItems = function()
 		return state.lastItems
 	end

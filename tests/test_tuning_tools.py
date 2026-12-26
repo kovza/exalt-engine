@@ -36,7 +36,7 @@ def build(name, score, **kw):
 
 
 async def fake_optimized(b: CandidateBuild, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True,
-                         own_code=None):
+                         own_code=None, totems=None):
     CALLS.append({"label": label, "constraints": constraints, "name": b.name, "locked_mods": locked_mods,
                   "own_code": own_code})
     if b.why == "crash":
@@ -604,7 +604,7 @@ def test_an_unplayable_survivable_version_is_not_kept(monkeypatch):
 
 
 def test_optimize_build_shows_no_damage_for_an_unplayable_result(monkeypatch):
-    async def short(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+    async def short(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True, **kw):
         return _mana_short(await fake_optimized(b, ctx, label, constraints, goal_key, locked_mods))
 
     monkeypatch.setattr(server, "_optimized", short)
@@ -1194,7 +1194,7 @@ UNVERIFIED = ("Path of Building doesn't count Eviscerate's Frenzy Charge cost (i
               "and this build has no way to gain Frenzy Charges")
 
 
-async def fake_with_unverified(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+async def fake_with_unverified(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True, totems=None):
     """A `why` ending in "u" is a build whose main skill spends a charge it has no way to get."""
     spends = b.why.endswith("u")
     o = await fake_optimized(b.model_copy(update={"why": b.why.removesuffix("u")}), ctx, label, constraints,
@@ -1397,6 +1397,9 @@ def test_why_the_answer_was_picked():
         def totem_rivals(self, answer):
             return []
 
+        def short_of_given(self):
+            return False
+
         def order(self, a):
             return True, tuning.counted(a) is not None, 0.0
 
@@ -1532,7 +1535,7 @@ FIX = {"damage_before": 5871.0, "damage_after": 4720.0, "cost_pct": 19.6, "short
                   "for it cost 19.6% of Boss DPS (5,871 -> 4,720)"}
 
 
-async def fake_with_fix(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+async def fake_with_fix(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True, totems=None):
     """A build named "Fix" needed the optimizer to pay for its mana cost."""
     o = await fake_optimized(b, ctx, label, constraints, goal_key, locked_mods)
     if b.name == "Fix":
@@ -1663,7 +1666,7 @@ def test_an_imported_build_is_set_against_the_version_with_the_same_mana():
 RUNED = {"Weapon 1": ["Perfect Iron Rune"], "Body Armour": ["Perfect Body Rune", "Perfect Desert Rune"]}
 
 
-async def fake_with_runes(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True):
+async def fake_with_runes(b, ctx, label, constraints=None, goal_key=None, locked_mods=None, own_runes=True, totems=None):
     """The optimizer filled every socket by the rule. A build named "Own" came with its own runes (imported)
     and scored 1.5x as it came; one named "Holes" has a socket the rule left empty."""
     o = await fake_optimized(b, ctx, label, constraints, goal_key, locked_mods)
