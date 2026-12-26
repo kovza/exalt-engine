@@ -29,7 +29,7 @@ PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tre
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
 # Problems the optimizer can't fix (it changes rares and supports, never passives, weapons or gem levels).
-STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level"})
+STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level", "totem"})
 
 # PoB's disable reasons that are about the equipped weapons (CalcActiveSkill.lua); others are shown as they are.
 _WEAPON_REASONS = frozenset({"Main Hand weapon is not usable with this skill", "Off Hand weapon is not usable with this skill",
@@ -119,6 +119,10 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
             f"{skill} {need}, and the {'off hand' if off else 'main hand'} holds {held} (Path of Building: {reason})")})
     elif reason:
         out.append({"kind": "disabled", "text": f"Path of Building disables {skill}: {reason}"})
+    if p.get("totemLost"):
+        out.append({"kind": "totem", "text": (
+            f"its {p['totemLost']} can't use {skill} with these supports (such as one that gives the skill a cooldown or "
+            "has it triggered): change them")})
     for short in p.get("costShort") or []:
         cost, have = _n(short.get("cost")), _n(short.get("available"))
         pool = _POOL.get(short.get("pool"), str(short.get("pool")))

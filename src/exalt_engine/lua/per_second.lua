@@ -15,6 +15,8 @@
 -- It hooks PoB's calcs.offence once, so the optimizer, which reads PoB's output table directly, ranks
 -- the same converted number.
 
+local totem = require("totem")
+
 local M = {}
 
 -- Per-use skills whose use rate is known, by granted effect id, with where the rate comes from. Checked
@@ -338,6 +340,7 @@ function M.install(calcs)
 		local channel, preDamage, breakdown
 		local channelled, putBack
 		if main then
+			pcall(totem.beforeOffence, env, activeSkill)
 			local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 			stages = effect and M.STAGES[effect.id] or nil
 			local attackTime = activeSkill.skillData and activeSkill.skillData.attackTime

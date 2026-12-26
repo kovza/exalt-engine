@@ -23,7 +23,7 @@ from typing import Any
 from . import pobcode
 from .build_format import (GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_PASSIVES, MAX_RUNES_PER_ITEM,
                            MAX_SET_PASSIVES, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SPLIT_PERSONALITY_CLASSES,
-                           CandidateBuild, _gem_name)
+                           TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -180,6 +180,12 @@ def _gem_names() -> dict[str, tuple[str, bool]]:
         if entry.get("skillId"):
             out[entry["skillId"]] = (entry["name"], True)
     return out
+
+
+@cache
+def _active_skills() -> dict[str, int]:
+    """gem name -> the active skills it gives, for a gem with more than one (Ancestral Cry)."""
+    return {e["name"]: e["activeSkills"] for e in _load_json("skills") if e.get("activeSkills")}
 
 
 @cache
@@ -1111,6 +1117,13 @@ class _Importer:
         supports = [gem for gem in main["gems"] if gem["support"]]
         pick = _int(main["el"].get("mainActiveSkill"), 1)
         active = actives[pick - 1] if 1 <= pick <= len(actives) else actives[0]
+        totem = None
+        if not main["source"] and any(gem["name"] in TOTEM_GEMS for gem in actives):
+            # "main active skill" counts skills, not gems: a gem before it can have several
+            skills = [gem for gem in actives for _ in range(_active_skills().get(gem["name"], 1))]
+            active = skills[pick - 1] if 1 <= pick <= len(skills) else active
+            if active["name"] not in TOTEM_GEMS:
+                totem = next(gem for gem in actives if gem["name"] in TOTEM_GEMS)
         if main["source"]:
             self.warn(f"main skill '{active['name']}' is granted by {main['source'].split(':')[0].lower()} in PoB; it is imported as a gem of its own")
         if not main["enabled"]:
@@ -1129,13 +1142,14 @@ class _Importer:
             "quality": active["quality"],
             "supports": [self._gem_ref(s, support=True) for s in supports],
             "full_dps": main["el"].get("includeInFullDPS") == "true",
+            **({"totem": {k: totem[k] for k in ("name", "level", "quality")}} if totem else {}),
         }
         self._main_elsewhere = self._group_sets(main["el"], weapon_set) == [2]
         if self._main_elsewhere:
             self.warn("the main skill is used only in the build's other weapon set; it's scored with this set's weapons")
 
         other: list[dict] = []
-        extra_actives = [gem for gem in actives if gem is not active]
+        extra_actives = [gem for gem in actives if gem is not active and gem is not totem]
         if extra_actives:
             other.append({"gems": [self._gem_ref(g, support=False) for g in extra_actives]})
             self.warn("other active gems in the main skill group are imported as a separate group without its supports")

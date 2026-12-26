@@ -444,6 +444,7 @@ await test('better supports for the user\'s own build are one whole line in the 
     const swap = 'Some Long Support Name III -> Another Long Support Name III';
     const summary = `A smaller step: change ${Array(5).fill(swap).join('; ')} on its main skill, Spark. ${'Keep any you need. '.repeat(20)}The two don't add up.`;
     const data = report({ concept: 'Spark' });
+    data.totem_rivals = [{ concept: 'The re-tuned build', score: 199324, note: 'Shown beside, not first: one of its totems hits harder.' }];
     data.result.own_supports = { summary, details: 'only for the AI' };
     data.result.own_lasting = { summary: 'Your own build can also pay for its mana.', details: 'only for the AI' };
     h.sendResult(data);
@@ -452,6 +453,8 @@ await test('better supports for the user\'s own build are one whole line in the 
     ok(summary.length > 700 && lines.includes(`Your build: ${summary}`), 'the line, uncut');
     ok(lines.includes('Your build, mana paid for: Your own build can also pay for its mana.'), 'and the one whose mana lasts');
     ok(!lines.some((l) => l.includes('only for the AI')), 'without the details');
+    ok(lines.includes('One totem: The re-tuned build (199,324). Shown beside, not first: one of its totems hits harder.'),
+      'and a build that hits harder with one totem, with why it is not first');
   } finally {
     h.close();
   }

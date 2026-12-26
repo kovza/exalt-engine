@@ -17,6 +17,8 @@
 -- It hooks PoB's calcs.perform once and puts the result in the output table as ExaltManaSustain, so the
 -- optimizer (which reads PoB's what-if output) and the scored build see the same numbers.
 
+local totem = require("totem")
+
 local M = {}
 
 M.TOLERANCE = 0.05 -- mana a second: a shortfall this small is float noise
@@ -163,51 +165,6 @@ local function leechPerSecond(output, resource, rate)
 	return leech
 end
 
--- How long the main skill's totem lasts, in seconds, or nil when nothing says. A totem gem that holds another
--- skill (Ancestral Warrior Totem) keeps its duration on its own gem: PoB doesn't carry it over to the skill it
--- holds, whose TotemDuration is then 0, so it's read from that gem.
-local function totemDuration(env, output)
-	local own = finite(output.TotemDuration)
-	if own and own > 0 then
-		return own
-	end
-	local skill = env.player.mainSkill
-	for _, effect in ipairs(skill.effectList or {}) do
-		local holder = effect.gemData and effect.gemData.grantedEffect
-		for _, set in ipairs(holder and holder.statSets or {}) do
-			for _, stat in ipairs(set.constantStats or {}) do
-				if stat[1] == "base_totem_duration" and finite(stat[2]) and stat[2] > 0 then
-					local mods, cfg = skill.skillModList, skill.skillCfg
-					local inc = mods and mods:Sum("INC", cfg, "TotemDuration") or 0
-					local more = mods and mods:More(cfg, "TotemDuration") or 1
-					local seconds = stat[2] / 1000 * (1 + inc / 100) * more
-					return seconds > 0 and seconds or nil
-				end
-			end
-		end
-	end
-	return nil
-end
-
--- PoB charges a totem skill's cost as if a new totem were placed nonstop. A totem stays and fights until its
--- time is up, so only replacing it costs anything: this is the share of PoB's cost a second that's really paid
--- (1 for any other skill, and when nothing says how long the totem lasts). PoB's hit damage is one totem's,
--- whatever the limit, so one totem's upkeep is counted beside it. (Its bleeding, poison and ignite can count
--- stacks from every totem allowed: the mana of the others isn't counted then.)
-local function totemShare(env, output)
-	local skill = env.player.mainSkill
-	local placed = finite(output.TotemPlacementSpeed) -- (PoB works it out for totem skills only)
-	if not (skill and placed and placed > 0) then
-		return 1
-	end
-	local seconds = totemDuration(env, output)
-	if not seconds then
-		return 1
-	end
-	-- (PoB divides the cost a second by how often a placement repeats, so that's put back)
-	return math.min(1, (finite(output.Repeats) or 1) / seconds / placed)
-end
-
 -- Skills whose text says "Modifiers to cast speed also affect this skill's cost" (the stat
 -- cast_speed_modifiers_apply_to_over_time_cost, which PoB shows but doesn't count), by granted effect id. Only
 -- those whose number needs it: without it cast speed would look free.
@@ -245,15 +202,23 @@ function M.compute(env)
 	if not output then
 		return nil
 	end
-	local ok, share = pcall(totemShare, env, output)
-	share = ok and share or 1
+	-- (a totem's: what is really paid of Path of Building's cost a second, and placing it on top)
+	local ok, share, placingMana, placingLife = pcall(totem.cost, env, output)
+	if not ok then
+		share, placingMana, placingLife = 1, 0, 0
+	end
 	local speedOk, speedCost = pcall(castSpeedCost, env)
 	speedCost = speedOk and finite(speedCost) or 1
 	local channelling = channelShare(output)
 	share = share * speedCost * channelling
 	local cost = (finite(output.ManaPerSecondCost) or 0) * share
-	local lifeCost = (finite(output.LifePerSecondCost) or 0) * share
+	local lifeCost = (finite(output.LifePerSecondCost) or 0) * share + placingLife
 	local esCost = (finite(output.ESPerSecondCost) or 0) * share
+	if placingMana > 0 and env.player.modDB:Flag(nil, "EnergyShieldProtectsMana") then
+		esCost = esCost + placingMana
+	else
+		cost = cost + placingMana
+	end
 	if cost <= 0 and lifeCost <= 0 and esCost <= 0 then
 		return nil
 	end
@@ -262,7 +227,8 @@ function M.compute(env)
 	local s = { costPerSecond = cost, costPerUse = finite(output.ManaCost),
 		pool = finite(output.ManaCostPayablePool) or finite(output.Mana), deficit = 0, manaDeficit = 0,
 		castSpeedCost = speedCost ~= 1 and speedCost or nil,
-		channelShare = channelling ~= 1 and channelling or nil }
+		channelShare = channelling ~= 1 and channelling or nil,
+		placing = placingMana > 0 and placingMana or nil } -- (the part of the cost that is placing the totem)
 	if battery then
 		-- Eldritch Battery: one check for both pools
 		s.costPerSecond = cost + esCost
@@ -274,10 +240,18 @@ function M.compute(env)
 		s.leech = leechPerSecond(output, "Mana", rate)
 		local flaskOk, flask = pcall(flaskIncome, env, env.build or build)
 		s.flask = flaskOk and flask or nil
-		s.income = s.regen + s.leech + (s.flask and s.flask.perSecond or 0)
+		local fontOk, font = pcall(totem.font, env, output)
+		s.font = fontOk and font or nil
+		if s.font then
+			s.font.perSecond = finite(totem.fontIncome(s.font, 1)) or 0
+		end
+		s.income = s.regen + s.leech + (s.flask and s.flask.perSecond or 0) + (s.font and s.font.perSecond or 0)
 			+ (battery and s.battery.regen + s.battery.leech or 0)
 		s.manaDeficit = math.max(0, s.costPerSecond - s.income)
 		s.deficit = s.manaDeficit > M.TOLERANCE and s.manaDeficit or 0
+		-- (it lasts only because of Font of Mana, which works near a totem)
+		s.needsFont = s.font and s.deficit == 0
+			and s.costPerSecond - s.income + s.font.perSecond > M.TOLERANCE or nil
 	end
 	local parts = { { "life", lifeCost, "Life", "LifeRegenRecovery" } }
 	if not battery then
@@ -296,7 +270,8 @@ function M.compute(env)
 	return s
 end
 
--- Hook PoB's calcs.perform once: every calculation's output gets ExaltManaSustain.
+-- Hook PoB's calcs.perform once: every calculation's output gets ExaltManaSustain, and ExaltTotem when a totem uses the
+-- main skill (totem.lua).
 function M.install(calcs)
 	if calcs.exaltManaSustain then
 		return
@@ -304,11 +279,14 @@ function M.install(calcs)
 	local perform = calcs.perform
 	calcs.exaltManaSustain = true
 	calcs.perform = function(env, ...)
+		pcall(totem.beforePerform, env)
 		local r = perform(env, ...)
 		local output = env and env.player and env.player.output
 		if output then
 			local ok, sustain = pcall(M.compute, env)
 			output.ExaltManaSustain = ok and sustain or nil
+			local described, info = pcall(totem.describe, env, output, output.ExaltManaSustain, M.TOLERANCE)
+			output.ExaltTotem = described and info or nil
 		end
 		return r
 	end

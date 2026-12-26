@@ -37,7 +37,9 @@ MAX_SET_PASSIVES = 60
 # skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
 IMPORT_ONLY_FIELDS = ("set1_passives", "set2_passives", "path_jewels")
-IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets")
+IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets", "totem")
+# The totem gems that use another skill, and how a skill is said to be used by each.
+TOTEM_GEMS = {"Ancestral Warrior Totem": "used by", "Spell Totem": "cast by", "Mortar Cannon": "fired by"}
 
 # The unique tree jewels an import keeps: they only change which passives can be taken without a path (no other
 # stat), and are "Limited to: 1" each. The classes whose start Split Personality comes with.
@@ -98,6 +100,15 @@ ACTIVE_DEFAULT_LEVEL = 20
 SUPPORT_DEFAULT_LEVEL = 1  # PoE2 support gems have a single level (tiers are separate gems)
 
 
+class Totem(BaseModel):
+    """The totem gem that uses the main skill (lua/totem.lua)."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Literal["Ancestral Warrior Totem", "Spell Totem", "Mortar Cannon"]
+    level: int = Field(20, ge=1, le=40)
+    quality: int = Field(0, ge=0, le=30)
+
+
 class MainSkill(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80, description="Active skill gem name.")
@@ -105,6 +116,7 @@ class MainSkill(BaseModel):
     quality: int = Field(0, ge=0, le=30)
     supports: list[GemRef] = Field(default_factory=list, max_length=8, description="Support gem names (or {name, level}); supports default to level 1.")
     full_dps: bool | None = Field(None, description="Set by the importer only (Path of Building's 'Include in Full DPS').")
+    totem: Totem | None = Field(None, description="Set by the importer only: the totem gem that uses this skill in the player's place.")
 
     @field_validator("name")
     @classmethod
@@ -324,7 +336,8 @@ class CandidateBuild(BaseModel):
         groups = [
             {
                 "main": True,
-                "gems": [Gem(name=main.name, level=main.level, quality=main.quality).model_dump()]
+                "gems": ([Gem(**main.totem.model_dump()).model_dump()] if main.totem else [])
+                + [Gem(name=main.name, level=main.level, quality=main.quality).model_dump()]
                 + [_as_gem(s, SUPPORT_DEFAULT_LEVEL).model_dump() for s in main.supports],
             }
         ]
@@ -335,6 +348,8 @@ class CandidateBuild(BaseModel):
             ]
             groups.append({"main": False, "gems": gems, **_skill_sets(group)})
         groups[0].update(_skill_sets(main))
+        if main.totem:
+            groups[0]["held"] = True  # the skill comes after the gem of the totem that uses it
         return {
             "class": self.class_name,
             "ascendancy": self.ascendancy,
@@ -356,16 +371,17 @@ class CandidateBuild(BaseModel):
         used only in set 2 (the main skill is set 1's)."""
         return any(g.full_dps and g.weapon_sets == [2] for g in self.other_skills)
 
-    def without_import_only(self, keep_path_jewels: bool = False) -> "CandidateBuild":
-        """The build without the fields only the importer sets (a build written by hand never has them).
-        keep_path_jewels: only the weapon-set data goes (an imported build's tree still needs its jewels)."""
+    def without_import_only(self, only_sets: bool = False) -> "CandidateBuild":
+        """The build without the fields only the importer sets (a build written by hand never has them). only_sets:
+        only the weapon-set data goes (an imported build's tree still needs its jewels, and its totem its skill)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            if not (keep_path_jewels and key == "path_jewels"):
+            if not (only_sets and key == "path_jewels"):
                 data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:
-                group.pop(key, None)
+                if not (only_sets and key == "totem"):
+                    group.pop(key, None)
         return CandidateBuild.model_validate(data)
 
 

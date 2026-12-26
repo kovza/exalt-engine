@@ -170,10 +170,28 @@ full flask is noted but not counted, as no fight length is assumed ("increased f
 isn't counted either, so the flask is if anything undercounted). A cost paid in life instead
 (Lifetap) is checked the same way against life regeneration and leech. With Eldritch Battery,
 energy shield pays first and mana after, so both pools' regeneration and leech count, and the mana
-flask (energy shield recharge isn't counted: being hit stops it). A totem's cost is counted for
-keeping one totem up (placed again each time it runs out), as Path of Building's hit damage is one
-totem's. Bleeding, poison and ignite can count stacks from several totems: the mana of the others
-isn't counted then.
+flask (energy shield recharge isn't counted: being hit stops it).
+
+A skill a totem uses (Ancestral Warrior Totem, Spell Totem, Mortar Cannon, or a totem gem's own
+attack) is scored as one totem's. An imported build keeps such a totem, and so do variations of it with
+the same main skill. Path of Building leaves some of it out or counts it differently, so Exalt Engine
+puts this right:
+
+- **Attack rate.** An Ancestral Warrior Totem conjures a warrior "every 150% of socketed Attack time",
+  so its skill is used a third less often than Path of Building has it.
+- **One totem everywhere.** Its hits, bleeding, bonuses per totem, defences and mana are all for one
+  totem. "# of Summoned Totems" in the configuration isn't used.
+- **Mana.** You pay the skill's cost each time a totem uses it, and the cost of placing a totem (if it
+  has one) once in its lifetime. Font of Mana's leech counts as income; the result then says it works
+  only while you stand within 4 metres of a totem.
+- **Charges.** A totem that takes charges to place needs a way to gain them, or its number is
+  unverified. With Ancestral Bond none are needed.
+
+With Ancestral Bond the result also says how many totems the build's Spirit and mana can keep up. That
+count never multiplies Boss DPS. It matters in one place: when you improve a build that keeps up several
+totems, another version goes before yours only if it also deals over 1% more with all the totems each
+can keep up (every totem's hits, and damage over time once). One that only hits harder with one totem is
+shown beside yours, with the reason.
 
 The optimizer first finds the most damaging build. If that one can't pay, it buys sustain back at the
 lowest damage cost it can, one change at a time: a cheaper support, or a rare affix for mana

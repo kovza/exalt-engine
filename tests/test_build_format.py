@@ -123,7 +123,7 @@ def test_path_jewels_are_the_importers_and_one_of_each():
     assert build.to_driver()["path_jewels"] == [FROM_NOTHING, SPLIT]
     assert "path_jewels" not in CandidateBuild.model_validate(BASE).to_driver()
     assert build.without_import_only().path_jewels == []
-    kept = build.without_import_only(keep_path_jewels=True)
+    kept = build.without_import_only(only_sets=True)
     assert kept.path_jewels == build.path_jewels and kept.set1_passives == []
     for bad in ([FROM_NOTHING, {**FROM_NOTHING, "socket": 7}],  # "Limited to: 1"
                 [FROM_NOTHING, {**SPLIT, "socket": 34483}],  # one socket, two jewels

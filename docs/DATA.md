@@ -64,7 +64,8 @@ Skull", "usual": true }, ...]`. Every build gets the `usual` ones (`lua/quest_re
 { "name": "Spark", "gemId": "Metadata/Items/Gems/SkillGemSpark", "skillId": "SparkPlayer",
   "tags": ["spell", "lightning", "projectile"], "color": "int",     // str | dex | int | none
   "reqLevel": 1, "description": "...", "stats": ["..."],         // stats: readable lines at natural max level
-  "weaponReq": "One Hand Mace, Two Hand Mace" }                  // optional: weapon types the skill needs
+  "weaponReq": "One Hand Mace, Two Hand Mace",                   // optional: weapon types the skill needs
+  "activeSkills": 2 }                                             // optional, skills.json: active skills the gem gives, when more than one
 ```
 
 Gems granted only by items, the passive tree or ascendancies, and legacy gems, are left out.

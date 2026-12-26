@@ -33,7 +33,7 @@ from mcp.types import Completion, CompletionArgument, CompletionContext, PromptR
 from pydantic import Field
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
-from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, CandidateBuild
+from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, TOTEM_GEMS, CandidateBuild
 from .goal import SCORE_VERSION, get_goal
 from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
 from .saved_builds import SavedBuildError, SavedBuilds
@@ -58,7 +58,8 @@ the top Spark build", "check the meta": start from a popular build and report th
 build": the user's own build, from their PoB code or their description, is the original; show it beside the best
 build found). Without poe.ninja data, off-meta and refine-meta runs are open: when start_tuning_run or a result has a mode_note, tell the user that sentence in your reply (before the
 run starts and with the result), not only in the data. When presenting a result, pass on its untuned_note,
-assumptions (what its Boss DPS assumes or leaves out), unverified and unverified_rivals (higher numbers that
+assumptions (what its Boss DPS assumes or leaves out), totem_rivals (one of their totems hits harder, but the user's own build deals more with all of its totems up: show them
+beside the result with their note, never as the winner), unverified and unverified_rivals (higher numbers that
 aren't comparable: show them beside the result, never as the winner), damage_split (what Boss DPS is made of;
 converted: a skill PoB shows per use made per second, damage per use x uses a second; per_use: the number is still
 damage per use; full_channel: the number assumes full Channels back to back: always say so, with its one-stage and
@@ -273,6 +274,14 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     words = str(need.get("resource") or "charge").split(" or ")
     kind = " or ".join(w.removesuffix(" charge").title() for w in words) + " Charge"
     amount = need.get("amount")
+    if need.get("placing"):  # spent to place each totem, not on every use of the skill it holds
+        cost = f"the {f'{amount} ' if isinstance(amount, int) and amount > 1 else ''}{kind}s it takes to place each {need.get('neededBy') or 'totem'}"
+        found = [str(x) for x in need.get("sources") or [] if x]
+        if not found:
+            return (f"Path of Building doesn't count {cost}, and this build has no way to gain {kind}s in a boss fight "
+                    "(the Ancestral Bond passive takes that cost away)"), None
+        return None, (f"Assumes: you always have {cost} (from {', '.join(found)}); Path of Building doesn't count "
+                      "the cost")
     many = f", {amount} per use" if isinstance(amount, int) and amount > 1 else ""
     sources = [str(x) for x in need.get("sources") or [] if x]
     if not sources:
@@ -479,7 +488,7 @@ def _sustain_verdict(raw: Any) -> str | None:
     mana on hit, and one mana flask at the rate its charges allow (lua/mana_sustain.lua). A cost paid in life or
     energy shield instead (Lifetap, Eldritch Battery) is checked against that pool's regeneration and leech.
     Its number is then unverified: by Path of Building's numbers the build can't keep using its skill. "May",
-    because Path of Building leaves some mana out (a mark's or a totem's leech, mana remnants)."""
+    because Path of Building leaves some mana out (a mark's leech, mana remnants)."""
     if not isinstance(raw, dict):
         return None
     clauses, shares = [], []
@@ -509,11 +518,15 @@ def _sustain_verdict(raw: Any) -> str | None:
         flask = _flask_text(raw.get("flask"))
         if flask:
             got.append(flask)
+        if isinstance(raw.get("font"), dict):
+            got.append(f"Font of Mana {_finite(raw['font'].get('perSecond')) or 0:,.1f}, while you stand near the totem")
         if battery:
             got.append("energy shield recharge not counted, as being hit stops it")
         per_use, pool = _finite(raw.get("costPerUse")), _finite(raw.get("pool"))
         use = f" ({per_use:,.0f} a use, from {pool:,.0f} mana)" if per_use and pool and not battery else ""
         paid = " (energy shield first, with Eldritch Battery)" if battery else ""
+        if _finite(raw.get("placing")):
+            paid += f" ({_finite(raw.get('placing')):,.1f} of it for placing the totem again)"
         if _finite(raw.get("channelShare")):
             paid += " (counted by Exalt Engine: more with cast speed, none during the release)"
         clauses.append(f"costs {cost:,.1f} mana a second{use}{paid} and gets back {income:,.1f} "
@@ -534,6 +547,71 @@ def _sustain_verdict(raw: Any) -> str | None:
         return None
     return (f"{tuning.CANT_SUSTAIN}: its main skill {'; it also '.join(clauses)}, so it can keep that up only about "
             f"{min(shares):.0%} of the time")
+
+
+_TOTEM_NOTE = "Totem: "  # starts each note about a build whose main skill a totem uses (see _assumptions)
+_FONT_NOTE = "Font of Mana, which works only while you stand within 4 metres of a totem"
+
+
+def _totem_summary(result: dict[str, Any], stats: dict[str, Any]) -> dict[str, Any] | None:
+    """The totem that uses the main skill (lua/totem.lua), how many of them the build can keep up, and what those deal
+    together: each one's hits, and damage over time once (hits of several totems share one bleed or ignite). That total
+    only decides whether a build may go before the user's own (tuning.loses_with_totems); it is never shown as damage."""
+    raw = result.get("totem")
+    dps = _finite(stats.get("CombinedDPS"))
+    if not isinstance(raw, dict) or dps is None:
+        return None
+    keeps = max(1, int(_finite(raw.get("keeps")) or 1))
+    split = result.get("damageSplit") if isinstance(result.get("damageSplit"), dict) else {}
+    times = 1.0
+    for key in ("cullMultiplier", "reservationMultiplier"):
+        times *= _finite(split.get(key)) or 1
+    hits = min(dps, ((_finite(split.get("hit")) or 0) + (_finite(split.get("impale")) or 0)) * times)
+    return {"name": str(raw.get("name") or "a totem")[:60], "held": bool(raw.get("held")), "keeps": keeps,
+            "totems_total": round(hits * keeps + dps - hits, 1),
+            **({"needs_font": True} if (result.get("manaSustain") or {}).get("needsFont") else {})}
+
+
+def _totem_notes(totem: dict[str, Any], raw: dict[str, Any]) -> list[str]:
+    """What the number of a build whose main skill a totem uses means, in plain words."""
+    name, keeps, bond, held = totem["name"], totem["keeps"], raw.get("bond"), totem["held"]
+    one = "Boss DPS is one totem's damage"
+    notes = []
+    if name == "Mortar Cannon":
+        notes.append(f"{one}. More cannons wouldn't add to it, as they share the grenade's cooldown. The wait before a cannon "
+                     "can be placed again isn't in Path of Building; one cannon stands longer than that wait, so nothing is "
+                     "taken off for it")
+    elif keeps > 1:
+        notes.append(f"{one}. By these numbers the build can keep up to {keeps} totems standing (its mana and Spirit pay for "
+                     "that many); each adds its hits while it reaches the boss, so damage in play is higher than this number")
+    elif bond:
+        notes.append(f"{one}. By these numbers the build pays for one totem at a time")
+    elif held:
+        charges = "3 Power or Endurance Charges" if name == "Spell Totem" else "3 Endurance Charges"
+        notes.append(f"{one}. Each totem takes {charges} to place and charges aren't counted here, so more than one totem isn't "
+                     "assumed")
+    else:
+        notes.append(one)
+    if held and name == "Ancestral Warrior Totem":
+        notes.append("Path of Building shows a higher number: it leaves out the wait between a totem's attacks and counts the "
+                     "per-totem bonuses for every totem allowed")
+    if held and name == "Spell Totem" and not bond:
+        notes.append("the bonus Spell Totem gets from the charges spent on it (20% more damage for each Power Charge) isn't counted")
+    if name.endswith("Ballista"):
+        notes.append("its bolts are taken to cost no mana, as in Path of Building's data; only placing it does")
+    if totem.get("needs_font"):
+        notes.append(f"the mana for this comes from {_FONT_NOTE}")
+    return [_TOTEM_NOTE + n for n in notes]
+
+
+def _cannon_gap(raw: Any) -> str | None:
+    """Unverified when a Mortar Cannon would be gone before it can be placed again."""
+    raw = raw if isinstance(raw, dict) else {}
+    ready, lasts = _finite(raw.get("ready")), _finite(raw.get("lasts"))
+    if ready is None or lasts is None or ready <= lasts:
+        return None
+    return (f"its Mortar Cannon stands {lasts:.1f} s but takes {ready:.1f} s to be placed again, which Path of Building "
+            "doesn't count")
 
 
 def _summarise(result: dict[str, Any]) -> dict[str, Any]:
@@ -586,12 +664,18 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     sustain = _sustain_verdict(result.get("manaSustain"))
     if sustain:
         summary["cannot_sustain"] = sustain  # also a reason the number is unverified (below)
+    totem = _totem_summary(result, stats)
+    if totem:
+        summary["totem"] = totem
+        if totem["held"] and totem["name"] in TOTEM_GEMS:
+            summary["main_skill"] = f"{result.get('mainSkill')} ({TOTEM_GEMS[totem['name']]} {totem['name']})"
+        summary["warnings"].extend(_totem_notes(totem, result["totem"]))
     limited = _limited_verdict(result.get("limitedSupports"))
     if limited:
         summary["limited_supports"] = [u["gem"] for u in result["limitedSupports"]
                                        if isinstance(u, dict) and isinstance(u.get("gem"), str)][:4]
     summary["warnings"].extend(_uncounted_supports(result.get("uncountedSupports")))
-    for extra in (_per_use_verdict(result.get("perUse")), limited, sustain):
+    for extra in (_per_use_verdict(result.get("perUse")), limited, _cannon_gap(result.get("totem")), sustain):
         if extra:
             unverified = f"{unverified}; also, {extra}" if unverified else extra
     if unverified:
@@ -1129,6 +1213,7 @@ async def import_pob_code(
         result = await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes)
     except pob_import.PobImportError as exc:
         raise ToolError(f"could not import this PoB code: {exc}") from exc
+    result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
     out["note"] = ("Uniques come back with average rolls, rares keep their mods, and item quality is not kept, so the "
                    "imported build can score a little below the original; the warnings list what changed.")
@@ -1332,6 +1417,8 @@ def _check_realistic(build: CandidateBuild, goal_key: str | None = None) -> None
     """Refuse, before any optimizing, builds the optimizer can't make honest: gems above their real
     level or quality, or config that changes the enemy the goal is measured against."""
     gems = [("main skill", build.main_skill.name, build.main_skill.level, build.main_skill.quality)]
+    if build.main_skill.totem:
+        gems.append(("totem", *(getattr(build.main_skill.totem, k) for k in ("name", "level", "quality"))))
     for ref in build.main_skill.supports:
         if not isinstance(ref, str):
             gems.append(("support", ref.name, ref.level, ref.quality))
@@ -1566,6 +1653,9 @@ async def _optimized(
                               [c for c in other.get("changes") or [] if c not in best_changes])
         fix["other_version"] = _other_version(other, goal.score(paid_summary), score, sustains=True,
                                               unverified=tuning.other_reason(paid_summary.get("unverified")))
+        if paid_summary.get("totem"):  # (the version it's ranked by, for tuning.totems_total)
+            fix["totems_total"] = paid_summary["totem"]["totems_total"]
+            fix["other_version"]["totem"] = paid_summary["totem"]
         if why := tuning.other_reason(paid_summary.get("unverified")):
             fix["other_unverified"] = why  # so it isn't the number this build is ranked by
     elif paid:
@@ -1632,6 +1722,11 @@ async def _as_given(code: str, build: CandidateBuild, goal: Any) -> dict[str, An
         logging.getLogger(__name__).warning("the user's own code couldn't be scored as it is", exc_info=True)
         return "Path of Building couldn't score it"
     xml = result.pop("xml", None)
+    totem, scored = build.main_skill.totem, result.get("totem")
+    scored = scored.get("name") if isinstance(scored, dict) and scored.get("held") else None
+    if xml and _skill_key(result.get("mainSkill")) == _skill_key(build.main_skill.name) and scored != (totem and totem.name):
+        return (f"its code scores {build.main_skill.name} " + (f"used by {scored}" if scored else "without its totem")
+                + ", which this one doesn't")
     if not xml or _skill_key(result.get("mainSkill")) != _skill_key(build.main_skill.name):
         return f"its code is set to score {result.get('mainSkill') or 'no skill'}, not {build.main_skill.name}"
     summary = _summarise(result)
@@ -1758,8 +1853,40 @@ def _better_supports(own: dict[str, Any], tried: list[dict[str, Any]]) -> list[d
                                 and round(1 - v["score"] / was, 3) <= MANA_LOSS_LIMIT):
             out.append({"score": round(v["score"], 1), "lasts": lasts, "was": round(was, 1), "was_lasting": was_lasting,
                         "skill": own["build"].main_skill.name, "swaps": v["swaps"], "mana_cost": _mana_costs(own, v),
-                        "pob_code": pobcode.encode(_inject_notes(v["xml"], v["build"]))})
+                        "pob_code": pobcode.encode(_inject_notes(v["xml"], v["build"])),
+                        **({"totems": totems} if (totems := _totems_compared(v["summary"], own["summary"])) else {}),
+                        **({"needs_font": True} if (v["summary"].get("totem") or {}).get("needs_font") else {})})
     return sorted(out, key=lambda x: -x["score"])
+
+
+def _totems_reference(own: dict[str, Any]) -> float | None:
+    """What the user's own build deals with all the totems it keeps up, when that's more than one."""
+    totem = own["summary"].get("totem") or {}
+    return totem.get("totems_total") if totem.get("keeps", 1) > 1 else None
+
+
+def _totems_compared(summary: dict[str, Any], theirs: dict[str, Any]) -> dict[str, Any] | None:
+    """How a version compares with the user's own build when that keeps up several totems: how many each keeps up, and
+    whether it deals too little with all of them to go before theirs. None when theirs doesn't keep up several."""
+    return _totem_step(summary.get("totem"), (summary.get("stats") or {}).get("combined_dps"), theirs.get("totem"))
+
+
+def _totem_step(totem: dict[str, Any] | None, score: Any, theirs: dict[str, Any] | None) -> dict[str, Any] | None:
+    if (theirs or {}).get("keeps", 1) < 2:
+        return None
+    total = totem["totems_total"] if totem else _finite(score)
+    return {"keeps": totem["keeps"] if totem else 0, "theirs": theirs["keeps"],
+            "loses": tuning.loses_with_totems(total, theirs["totems_total"])}
+
+
+def _totems_text(step: dict[str, Any]) -> str:
+    """Why a build that hits harder isn't put before the user's own: "one of its totems hits harder, but ..."."""
+    mine, theirs = step["keeps"], step["theirs"]
+    if not mine:
+        return (f"it hits harder than one of your totems, but yours keeps up {theirs}, so yours deals more in a fight")
+    fewer = (f"it can keep up {mine} totem{'' if mine == 1 else 's'} where yours keeps up {theirs}" if mine != theirs else
+             "more of its damage is over time, which counts once, not once for each totem")
+    return f"one of its totems hits harder, but {fewer}, so yours deals more in a fight"
 
 
 def _lasting_beside(run: Run, a: Any) -> dict[str, Any] | None:
@@ -1814,6 +1941,10 @@ def _show_own_supports(run: Run, a: Any) -> dict[str, Any] | None:
     mana = (("and its mana still lasts" if found["was_lasting"] else "and its mana lasts, which it may not as you gave it")
             if found["lasts"] else "but its mana may not last, as with the build you gave"
             + (", while the mana of the build shown here does" if sustains else ""))
+    if (found.get("totems") or {}).get("loses"):
+        mana += f". That number is one totem's: with all of them up yours deals more as you gave it, as {_totems_text(found['totems'])}"
+    if found.get("needs_font"):
+        mana += f" (with {_FONT_NOTE})"
     row = {
         # (the card's line, so without what each gem does)
         "summary": ("A smaller step, with your own gear and tree: on your build as you gave it, change "
@@ -1851,7 +1982,8 @@ def _show_own_lasting(run: Run, a: Any, shown: Any) -> dict[str, Any] | None:
     row = {"summary": ("Your own build can also pay for its mana, with your own gear and tree: on your build as you gave it, "
                        "change "
                        + "; ".join(f"{x['from']} -> {x['to']}" for x in found["swaps"])
-                       + f" on its main skill, {found['skill']}. It then deals {found['score']:,.0f} Boss DPS, and its mana lasts. "
+                       + f" on its main skill, {found['skill']}. It then deals {found['score']:,.0f} Boss DPS, and its mana lasts"
+                       + (f" (with {_FONT_NOTE}). " if found.get("needs_font") else ". ")
                        + _swap_caution(found["swaps"])),
            "details": f"{_swaps_text(found['swaps'])}. {_SWAP_CAUTION}", "score": found["score"]}
     _share(row, found["pob_code"], replace_notes=False, notes={"standing": "Your own build with supports that make its mana last"})
@@ -1860,6 +1992,23 @@ def _show_own_lasting(run: Run, a: Any, shown: Any) -> dict[str, Any] | None:
 
 _SWAP_CAUTION = ("This counts damage to one boss only: a support taken out may be there for clearing, speed or safety, "
                  "so keep it if you need that. You may have to get the new supports.")
+
+
+def _behind_row(v: dict[str, Any], own: dict[str, Any], o: dict[str, Any], other: dict[str, Any] | None) -> dict[str, Any]:
+    """A version that hits harder than the user's own build with one totem but deals less with all of them up, kept
+    beside theirs with its code (see _with_own_build)."""
+    if "own" in v:
+        x = v["own"]
+        what = "your own build with other supports (" + "; ".join(f"{s['from']} -> {s['to']}" for s in x["swaps"]) + ")"
+        code, built = pobcode.encode(_inject_notes(x["xml"], x["build"])), None
+    elif "answer" in v:
+        what, code, built = "the re-tuned build", o["pob_code"], o["build"].model_dump(by_alias=True, mode="json", exclude_defaults=True)
+    else:
+        what, code, built = "another re-tuned version", (other or {}).get("pob_code"), (other or {}).get("build")
+    step = _totem_step(v["totem"], v["score"], own["summary"]["totem"])
+    return {"what": what, "score": round(v["score"], 1), "why": _totems_text(step), "pob_code": code, "build": built,
+            **({"details": f"{_swaps_text(v['own']['swaps'])}. {_SWAP_CAUTION}"} if "own" in v else {}),
+            **({"needs_font": True} if (v["totem"] or {}).get("needs_font") else {})}
 
 
 def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
@@ -1872,7 +2021,9 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     one whose mana doesn't, whatever that costs, unless that one also has a version that lasts and beats theirs.
     A re-tuned version goes before theirs only when it's over tuning.WORTH_CHANGING stronger than the best of theirs,
     lasting against lasting or else at their most damaging; one whose mana lasts needs no margin over one whose mana
-    doesn't. When the answer isn't the build exactly as they gave it, that one goes with it as as_given."""
+    doesn't. When theirs keeps up several totems, a version whose mana lasts must also deal more with all of its own up
+    (tuning.loses_with_totems); one that doesn't goes with the answer as totem_behind. When the answer isn't the build
+    exactly as they gave it, that one goes with it as as_given."""
     skipped = _own_skipped(own)
     if skipped:
         o["summary"].setdefault("warnings", []).append(
@@ -1882,14 +2033,22 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
         o = {**o, "own_supports": better_sets}
     fix = o.get("sustain_fix") or {}
     other = fix.get("other_version") if isinstance(fix.get("other_version"), dict) else None
-    yours_all = [{"own": x, "score": x["score"], "lasts": "cannot_sustain" not in x["summary"]}
+    all_up = _totems_reference(own)
+    yours_all = [{"own": x, "score": x["score"], "lasts": "cannot_sustain" not in x["summary"], "totem": x["summary"].get("totem")}
                  for x in (own, *(tried or []))]
-    versions = [{"answer": True, "score": o["score"], "lasts": "cannot_sustain" not in o["summary"]}]
+    versions = [{"answer": True, "score": o["score"], "lasts": "cannot_sustain" not in o["summary"], "totem": o["summary"].get("totem")}]
     unplayable = _broken_reason(o["summary"], o["build"], o["score"])
     if unplayable or tuning.other_reason(o["summary"].get("unverified")):
         versions = []  # (its number isn't comparable)
     if not unplayable and other and not other.get("unverified"):
-        versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains"))})
+        versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains")), "totem": other.get("totem")})
+    behind: list[dict[str, Any]] = []
+    if all_up is not None:  # (theirs lasts then: one whose mana may not is never put before it)
+        def loses(v: dict[str, Any]) -> bool:
+            step = _totem_step(v["totem"], v["score"], own["summary"].get("totem"))
+            return v["lasts"] and v.get("own") is not own and bool(step and step["loses"])
+        behind = [v for v in (*yours_all, *versions) if loses(v)]
+        yours_all, versions = ([v for v in rows if not loses(v)] for rows in (yours_all, versions))
     most, last = max(v["score"] for v in yours_all), max((v["score"] for v in yours_all if v["lasts"]), default=None)
     better = [v for v in versions if tuning.beats(v["score"], last if v["lasts"] else most)]
 
@@ -1919,13 +2078,15 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
         beside = None
     paid_set = next((v["own"] for v in sorted(yours_all, key=lambda v: -v["score"]) if v["lasts"] and v["own"].get("swaps")), None)
     paid_set = {"score": round(paid_set["score"], 1), "swaps": paid_set["swaps"], "skill": own["build"].main_skill.name,
+                **({"needs_font": True} if (paid_set["summary"].get("totem") or {}).get("needs_font") else {}),
                 "pob_code": pobcode.encode(_inject_notes(paid_set["xml"], paid_set["build"]))} if (
         paid_set and not yours_all[0]["lasts"]) else None
     given = {"score": round(own["score"], 1), "stats": own["summary"].get("stats") or {},
              "unverified": own["summary"].get("unverified"), "full_dps": own["summary"].get("full_dps"),
              "pob_code": pobcode.encode(_inject_notes(own["xml"], own["build"])),
              # (the best of theirs whose mana lasts, and at its most damaging: what a variation must beat)
-             "lasting": last, "most": most, "lasting_set": paid_set}
+             "lasting": last, "most": most, "lasting_set": paid_set, "totems_total": all_up,
+             "totem": own["summary"].get("totem")}
     out = dict(o) if pick is first else {**o, "as_given": given}
     if own.get("notes"):
         out["summary"] = {**o["summary"], "warnings": [*(o["summary"].get("warnings") or []), *own["notes"]]}
@@ -1944,7 +2105,9 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
         out["kept_own"] = {"re_tuned": None, "stats": {}, "unplayable": unplayable} if unplayable else {
                            "re_tuned": round(o["score"], 1), "stats": o["summary"].get("stats") or {},
                            "unverified": o["summary"].get("unverified"), "sustain_fix": fix or None}
-        out["kept_own"].update(lasting=last, lasting_set=paid_set)
+        out["kept_own"].update(lasting=last, lasting_set=paid_set, totems_total=all_up, totem=o["summary"].get("totem"))
+        if rows := [_behind_row(v, own, o, other) for v in sorted(behind, key=lambda v: -v["score"]) if v["score"] > theirs["score"]]:
+            out["totem_behind"] = rows
         if swaps:
             out["kept_own"]["swaps"] = swaps
             out["kept_own"]["mana_cost"] = _mana_costs(own, theirs)
@@ -1972,7 +2135,7 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     # (third is beside theirs only when the re-tuned build's own number can't be compared)
     better = "" if third is None else (f"The re-tuned build has a version that deals {third['score']:,.0f} with mana that "
                                        "lasts. It's shown beside yours, which comes first as the re-tuned build's own number "
-                                       "is unverified")
+                                       + ("is less with all its totems up" if any("answer" in v for v in behind) else "is unverified"))
     out["sustain_fix"] = {
         "damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost, "changes": [],
         **({} if paid else {"over_limit": True, "limit_pct": MANA_LOSS_LIMIT * 100}),
@@ -1990,7 +2153,7 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
                      + (f" ({_swaps_text(beside['own']['swaps'])})" if beside.get("own", {}).get("swaps") else "")) + (
                 ", which pays for its mana" if beside["lasts"] else
                 ": its mana may not sustain by Path of Building's numbers"),
-            "sustains": beside["lasts"], "score": round(beside["score"], 1),
+            "sustains": beside["lasts"], "score": round(beside["score"], 1), "totem": beside["totem"],
             "vs_this": f"{beside['score'] / pick['score'] - 1:+.1%}" if pick["score"] > 0 else None,
             "pob_code": code, "build": built}}
     return out
@@ -2027,7 +2190,9 @@ def _show_other_version(fix: dict[str, Any] | None) -> dict[str, Any] | None:
     other = (fix or {}).get("other_version")
     if not isinstance(other, dict):
         return None
-    row = {k: v for k, v in other.items() if k not in ("pob_code", "build")}
+    row = {k: v for k, v in other.items() if k not in ("pob_code", "build", "totem")}
+    if (other.get("totem") or {}).get("needs_font"):
+        row["what"] = f"{row['what']} (with {_FONT_NOTE})"
     _share(row, other.get("pob_code"), replace_notes=False, build=other.get("build"),
            notes={"standing": f"{other['what'][:1].upper()}{other['what'][1:]}",
                   **({"unverified": other["unverified"]} if other.get("unverified") else {})})
@@ -2143,7 +2308,9 @@ def _kept_own_text(a: Any) -> str:
     doubt = (a.kept_own or {}).get("unverified")
     why = ("" if re_tuned <= a.score else
            (f", under {tuning.WORTH_CHANGING:.0%} more than {'with this change' if (a.kept_own or {}).get('swaps') else 'yours'}: "
-            "too little to be worth changing its gear, passives and supports") if _re_tuned_too_close(a) else "" if not doubt else
+            "too little to be worth changing its gear, passives and supports") if _re_tuned_too_close(a) else
+           f". But {_totems_text(step)}" if not doubt and (step := _totem_step((a.kept_own or {}).get("totem"), re_tuned, a.totem))
+           and step["loses"] else "" if not doubt else
            ", but that number is unverified" if tuning.other_reason(doubt) else ", but its mana may not last")
     unplayable = (a.kept_own or {}).get("unplayable")
     result = f"wasn't playable ({unplayable})" if unplayable else f"scored {re_tuned:,.0f}{why}"
@@ -2196,6 +2363,8 @@ def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
         kept_own=None if broken else o.get("kept_own"),
         as_given=None if broken else o.get("as_given"),
         own_supports=None if broken else o.get("own_supports"),
+        totem=None if broken else o["summary"].get("totem"),
+        totem_behind=None if broken else o.get("totem_behind"),
     )
 
 
@@ -2621,9 +2790,9 @@ async def start_tuning_run(
     run = Run.new(request)
     if imported is not None:
         # a popular build is scored on one weapon set, as every build the engine writes: weapon-set data is the
-        # user's own imported build's only (improve). Its tree still needs its path jewels.
+        # user's own imported build's only (improve). Its tree still needs its path jewels, and its totem stays.
         run.starter_build = _compact(CandidateBuild.model_validate(imported.build).without_import_only(
-            keep_path_jewels=True).model_dump(by_alias=True, mode="json"))
+            only_sets=True).model_dump(by_alias=True, mode="json"))
     elif own is not None:
         run.starter_build = _compact(own.build)
         if own.source == "code":  # (a code by its id too: the Start wizard and a kept original give one)
@@ -2703,8 +2872,9 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
             _check_realistic(build)
         except ToolError as exc:
             raise ToolError(f"original_build: {exc}; fix it before starting the run") from exc
-        build = build.without_import_only()  # weapon-set data and path jewels come only from a code
-        return _OwnBuild(build.model_dump(by_alias=True, mode="json"), [], "description")
+        dropped = [_totem_dropped(build)] if build.main_skill.totem else []
+        build = build.without_import_only()  # weapon-set data, path jewels and a totem come only from a code
+        return _OwnBuild(build.model_dump(by_alias=True, mode="json"), dropped, "description")
     from . import pob_import
 
     try:
@@ -2718,7 +2888,26 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
     except ToolError as exc:
         raise ToolError(f"the user's build, as imported: {exc}. Tell the user what to change in Path of Building, "
                         "or describe the build instead") from exc
+    imported = await _with_working_totem(imported)
     return _OwnBuild(imported.build, list(imported.warnings), "code")
+
+
+def _totem_dropped(build: CandidateBuild) -> str:
+    return (f"its {build.main_skill.totem.name} is left out, so {build.main_skill.name} is scored as used by the player: a skill "
+            "used by a totem is only kept from an imported Path of Building code")
+
+
+async def _with_working_totem(imported: Any) -> Any:
+    """An imported build whose totem can really use its main skill, by Path of Building: when its own supports stop that
+    (one that gives the skill a cooldown), the code scores the skill as used by the player, so the import does too."""
+    build = CandidateBuild.model_validate(imported.build)
+    totem = build.main_skill.totem
+    if totem is None or not any(p.get("kind") == "totem" for p in _problems(await _engine_retry(_plain_summary, build))):
+        return imported
+    data = {**imported.build, "main_skill": {k: v for k, v in imported.build["main_skill"].items() if k != "totem"}}
+    note = (f"its {totem.name} can't use {build.main_skill.name} with these supports, so the skill is scored as used by the "
+            "player, as in its code")
+    return replace(imported, build=data, warnings=[*imported.warnings, note])
 
 
 async def _run_build(bid: str) -> _OwnBuild:
@@ -2747,7 +2936,8 @@ async def _run_build(bid: str) -> _OwnBuild:
             parsed = CandidateBuild.model_validate(imported.build)
         except (pob_import.PobImportError, ValueError) as exc:
             raise ToolError(f"build {bid} couldn't be read: {exc}") from exc
-        warnings = list(imported.warnings)
+        imported = await _with_working_totem(imported)
+        parsed, warnings = CandidateBuild.model_validate(imported.build), list(imported.warnings)
     try:
         _check_realistic(parsed)
     except ToolError as exc:
@@ -2811,6 +3001,8 @@ async def add_concept(
     verdict["stats"] = _headline(attempt.stats)
     verdict["changes"] = _short(attempt.changes)
     verdict["warnings"] = attempt.warnings[:15]
+    if sent.main_skill.totem and not build.main_skill.totem:
+        verdict["warnings"].append(_totem_dropped(sent))
     verdict["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
         verdict["unverified"] = _run_hint(run, attempt)
@@ -2860,8 +3052,9 @@ def _unverified_hint(why: str, paid: float | None = None, how: str | None = None
     fixes = []
     if other:
         fixes.append("To fix it, give the build a way to gain what the skill spends without kills (a boss gives "
-                     "none): a skill in its own group, an item or a passive that grants it; or choose another main "
-                     "skill.")
+                     "none): a skill in its own group, an item or a passive that grants it; "
+                     + ("or take the Ancestral Bond passive, which lets totems be placed without charges; "
+                        if "Ancestral Bond" in why else "") + "or choose another main skill.")
     if sustain:
         fixes.append(pay + ("" if other else " Or choose another main skill."))
     return head + " ".join(fixes)
@@ -2871,7 +3064,7 @@ async def _import_starter(code: str) -> Any:
     from . import pob_import
 
     try:
-        return await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes)
+        return await _with_working_totem(await anyio.to_thread.run_sync(pob_import.import_pob_code, code, _known_nodes))
     except pob_import.PobImportError:
         logging.getLogger(__name__).warning("the meta snapshot's starter build could not be imported")
         return None
@@ -2901,18 +3094,20 @@ _SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
 
 
 def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
-    """A variation with what only the run's imported starter can give it: its weapon-set data (improve) and
-    its path jewels (improve and refine-meta), as the variation is that same character. Any other build has
-    neither, whatever was written in it."""
+    """A variation with what only the run's imported starter can give it: its weapon-set data (improve), and its path
+    jewels and the totem that uses its main skill, when the variation has the same one (improve and refine-meta), as
+    the variation is that same character. Any other build has none of them, whatever was written in it."""
     build = _with_starter_sets(run, build)
     starter = run.starter_build if run.request.get("mode") in ("improve", "refine-meta") else None
-    if not isinstance(starter, dict) or not starter.get("path_jewels"):
+    if not isinstance(starter, dict):
         return build
     try:
-        jewels = CandidateBuild.model_validate(starter).path_jewels
+        given = CandidateBuild.model_validate(starter)
     except ValueError:
         return build
-    return build.model_copy(update={"path_jewels": jewels})
+    if given.main_skill.totem and _skill_key(given.main_skill.name) == _skill_key(build.main_skill.name):
+        build = build.model_copy(update={"main_skill": build.main_skill.model_copy(update={"totem": given.main_skill.totem})})
+    return build.model_copy(update={"path_jewels": given.path_jewels}) if given.path_jewels else build
 
 
 def _with_lost_jewel(run: Run, attempt: Attempt, sent: CandidateBuild) -> Attempt:
@@ -3203,6 +3398,8 @@ async def tune_concept(
     out["stats"] = _headline(attempt.stats)
     out["changes"] = _short(attempt.changes)
     out["warnings"] = attempt.warnings[:15]
+    if sent.main_skill.totem and not build.main_skill.totem:
+        out["warnings"].append(_totem_dropped(sent))
     out["conditions_flagged"] = _flagged_conditions(attempt.conditions)
     if attempt.unverified:
         out["unverified"] = _run_hint(run, attempt)
@@ -3422,6 +3619,10 @@ async def tuning_report(
                 if _any_too_close(run, answer) else
                 "The result is the best one with its mana paid for." if answer[1].unverified else
                 "The result is the best fully counted build."))
+    if answer and not concept_id and (rows := _show_totem_rivals(run, answer, ctx)):
+        out["totem_rivals"] = rows
+        out["totem_note"] = ("Show these beside the result, not instead of it: Boss DPS is one totem's damage, and the user's own "
+                             "build deals more than these with all the totems each can keep up.")
     alternatives = run.alternatives()
     for row in alternatives:
         alt = run.concept(row["concept_id"]).best
@@ -3487,12 +3688,48 @@ def _standing(run: Run, c: Any, a: Any, answer: Any) -> str | None:
     if c.alternative:
         return f"An alternative (it scores another skill against bosses){share}"
     if part is not None and part > 1:
+        if run.loses_with_totems(a):
+            return f"Not picked{share}: {_run_totems_text(run, a)}"
         if getattr(c, "status", None) != tuning.DROPPED and _too_close(run, a):
             return (f"Not picked{share}: under {tuning.WORTH_CHANGING:.0%} more than your own build isn't worth changing its "
                     "gear, passives and supports")
         # an unverified number, or a build passed over for its cost: higher, but not the answer
         return f"Not picked, though it scores higher{share} (its labels say why)"
     return f"Runner-up{share}"
+
+
+def _run_totems_text(run: Run, a: Any) -> str:
+    """_totems_text for a build of an improve run beside the user's own."""
+    base = run.baseline()
+    own = base.best if base is not None else None
+    totem = a.totem
+    if a.unverified and a.sustain_fix:  # (it's compared by its version that pays for its mana)
+        totem = (a.sustain_fix.get("other_version") or {}).get("totem")
+    theirs = (own.totem if own.kept_own and not own.kept_own.get("swaps") else (own.as_given or {}).get("totem")) if own else None
+    step = _totem_step(totem, tuning.rank_score(a), theirs)
+    return _totems_text(step) if step else "yours deals more with all its totems up"
+
+
+def _show_totem_rivals(run: Run, answer: Any, ctx: Context) -> list[dict[str, Any]]:
+    """Builds that hit harder than the answer with one totem, but deal less than the user's own build with all the totems
+    each can keep up (tuning.loses_with_totems): shown beside it, each with the reason and its own code."""
+    rows = []
+    for c, a in run.totem_rivals(answer[:2]):
+        version = (a.sustain_fix or {}).get("other_version") or {} if a.unverified else {"pob_code": a.pob_code}
+        why = _run_totems_text(run, a)
+        row = {"concept_id": c.id, "concept": c.name, "score": tuning.rank_score(a), "note": f"Shown beside, not first: {why}."}
+        _share(row, version.get("pob_code"), ctx, card=True, notes={"standing": f"Not picked: {why}"}, replace_notes=False)
+        rows.append(row)
+    base = run.baseline()
+    if base is not None and answer[1] is base.best:
+        for x in answer[1].totem_behind or []:
+            row = {"concept": x["what"][:1].upper() + x["what"][1:], "score": x["score"],
+                   "note": f"Shown beside, not first: {x['why']}." + (f" Its mana comes from {_FONT_NOTE}." if x.get("needs_font") else ""),
+                   **({"details": x["details"]} if x.get("details") else {})}
+            _share(row, x["pob_code"], ctx, card=True, notes={"standing": f"Not picked: {x['why']}"}, replace_notes=False,
+                   build=x.get("build"))
+            rows.append(row)
+    return rows
 
 
 def _tags(a: Any) -> list[dict[str, str]]:
@@ -3553,7 +3790,7 @@ def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, res
     build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
-    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith(_UNCOUNTED)]
+    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith((_UNCOUNTED, _TOTEM_NOTE))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -3716,7 +3953,12 @@ def _any_too_close(run: Run, answer: Any) -> bool:
 
 def _picked_because(run: Run, answer: Any) -> str:
     """Why the run's answer was picked, in a few words (shown on its row)."""
+    base = run.baseline()
+    ahead = base is not None and answer[1] is base.best and (answer[1].totem_behind or run.totem_rivals(answer[:2]))
     return (f"cheaper uniques, within {metagame.TIE_WITHIN:.0%} of the best" if answer[2] else
+            f"your own build, {tuning.own_words(answer[1])}: a build made here hits harder with one totem, but yours deals more with "
+            "all the totems each can keep up"
+            if ahead and getattr(answer[1], "kept_own", None) else
             f"your own build, {tuning.own_words(answer[1])}: it comes first as its mana lasts, and a stronger one is shown beside it"
             if getattr(answer[1], "kept_own", None) and not answer[1].unverified and answer[1].sustain_fix
             and (_finite(answer[1].sustain_fix.get("damage_before")) or 0) > answer[1].score else
@@ -3745,14 +3987,14 @@ def _picked_because(run: Run, answer: Any) -> str:
 
 _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Building shows per use, such as Leap Slam, "
               "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
-              "unverified, counting a totem's only when it's placed again; every socket filled with common runes by "
-              "one rule), so its Boss DPS may be damage per use, "
+              "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
+              "runes by one rule), so its Boss DPS may be damage per use, "
               "count all of Worldcutter's stages, need mana it doesn't have or leave sockets empty, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
-            "makes it unverified, counting a totem's only when it's placed again; every socket filled with common runes "
-            "by one rule), so some of its Boss DPS numbers "
+            "makes it unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with "
+            "common runes by one rule), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have or leave "
             "sockets empty; start a new run to compare them with new builds")
 

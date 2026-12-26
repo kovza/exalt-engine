@@ -11,7 +11,8 @@
       "supports": [
         "Lightning Penetration"
       ],
-      "full_dps": null
+      "full_dps": null,
+      "totem": null
     },
     "other_skills": [
       {

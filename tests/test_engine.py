@@ -784,30 +784,6 @@ def test_a_support_whose_cost_isnt_counted_is_said_but_isnt_unverified():
     assert bled["damageSplit"]["bleed"] > 0 and "uncountedSupports" not in bled
 
 
-def test_a_totems_mana_is_its_upkeep_not_nonstop_placement():
-    # Path of Building charges a totem skill as if totems were placed nonstop (a Shaman's Sunder: 813 mana a second).
-    # One totem is placed again each time it runs out, as the hit damage shown is one totem's.
-    import xml.etree.ElementTree as ET
-
-    warrior = {"name": "x", "class": "Warrior", "ascendancy": "Titan", "level": 90,
-               "items": [{"base": "Massive Greathammer", "slot": "Weapon 1"}]}
-    own = score({**warrior, "main_skill": {"name": "Shockwave Totem"}})["manaSustain"]
-    assert own["costPerSecond"] == pytest.approx(own["costPerUse"] / 12, rel=0.01)  # it lasts 12 s
-    # a totem gem that holds another skill: Path of Building leaves its 8 s off the skill it holds
-    alone = score({**warrior, "main_skill": {"name": "Sunder"}})
-    root = ET.fromstring(alone["xml"])
-    group = next(g for g in root.iter("Skill") if any(x.get("nameSpec") == "Sunder" for x in g))
-    group.insert(0, ET.Element("Gem", {**group.find("Gem").attrib, "nameSpec": "Ancestral Warrior Totem",
-                                       "skillId": "AncestralWarriorTotemPlayer", "variantId": "AncestralWarriorTotem",
-                                       "gemId": "Metadata/Items/Gems/SkillGemAncestralWarriorTotem"}))
-    group.set("mainActiveSkill", "2")
-    held = engine.score_xml(ET.tostring(root, encoding="unicode"))
-    assert held["mainSkill"] == "Sunder"
-    assert held["manaSustain"]["costPerSecond"] == pytest.approx(held["manaSustain"]["costPerUse"] / 8, rel=0.01)
-    # any other skill still pays on every use
-    assert alone["manaSustain"]["costPerSecond"] > alone["manaSustain"]["costPerUse"] / 8 * 2
-
-
 def test_a_mana_cost_it_cant_keep_paying_makes_the_number_unverified():
     # A Worldcutter build: 454 mana a swing from 487, 19.5 back a second, 0.36 swings a second (about 162 a second).
     # One mana flask is counted, at the rate its charges come back; with nothing refilling them, it gives nothing.

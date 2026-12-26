@@ -118,6 +118,16 @@ local function isSocketable(gem)
 	return (gem.reqStr or 0) + (gem.reqDex or 0) + (gem.reqInt or 0) > 0
 end
 
+-- How many active skills one gem gives, when it's more than one (Ancestral Cry): Path of Building's "main active skill"
+-- of a group counts skills, not gems, and the importer has to tell which gem it means.
+local function activeSkills(gem)
+	local n = 0
+	for _, effect in ipairs(gem.grantedEffectList or {}) do
+		n = n + (effect.support and 0 or 1)
+	end
+	return n > 1 and n or nil
+end
+
 local skills, supports = {}, {}
 local seenGemName = { skills = {}, supports = {} }
 local gemIds = {}
@@ -154,6 +164,9 @@ for _, gemId in ipairs(gemIds) do
 				stats = gemStatLines(gem),
 				weaponReq = gem.weaponRequirements,
 			}
+			if kind == "skills" then
+				entry.activeSkills = activeSkills(gem)
+			end
 			if kind == "supports" then
 				supports[#supports + 1] = entry
 			else

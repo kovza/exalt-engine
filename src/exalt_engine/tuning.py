@@ -137,6 +137,12 @@ class Attempt:
     # improve: the user's own build with better supports, when the search found some (server._better_supports, the
     # most damaging first): said beside an answer that isn't their build
     own_supports: list[dict[str, Any]] | None = None
+    # a totem uses its main skill ({name, held, keeps, total}, server._totem_summary): `score` is one totem's damage,
+    # `total` what all it can keep up deal (never shown as Boss DPS)
+    totem: dict[str, Any] | None = None
+    # improve: versions of the user's own build that hit harder with one totem, but deal less with all up
+    # (server._with_own_build): shown beside it, never first
+    totem_behind: list[dict[str, Any]] | None = None
 
 
 @dataclass
@@ -237,6 +243,8 @@ class Run:
         MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, which must beat
         theirs, by more than WORTH_CHANGING when it's the user's own and not a re-tuned one (as the lasting one must
         beat the best version of theirs that lasts)."""
+        if self.loses_with_totems(a):
+            return (False, *_rank(a))
         if self._behind(a):
             return (True, False, a.score)
         base = self.baseline()
@@ -263,9 +271,32 @@ class Run:
         """Whether a build may be the answer over the user's own (see order): when a version of theirs lasts, another
         that lasts must be over WORTH_CHANGING stronger. Two builds made here need no such margin."""
         base, floor = self.baseline(), self.own_lasting()
+        if self.loses_with_totems(a):
+            return False
         if floor and a is not base.best and counted(base.best) is not None and counted(a) is not None:
             return beats(counted(a), floor) or self.over_lasting(a)
         return self.over_lasting(a) or self.order(a)[0]
+
+    def loses_with_totems(self, a: Attempt) -> bool:
+        """Whether a build deals too little with all its totems up to go before the user's own, which keeps up several
+        (improve). Boss DPS is one totem's, so a build that hits harder but keeps up fewer could be a step down. One
+        fixed number to beat: builds made here aren't compared with each other this way. (A build that keeps up several
+        has mana that lasts, so the rules for mana that may not never meet this one.)"""
+        base = self.baseline()
+        own = base.best if base is not None and base.status != DROPPED else None
+        if own is None or a is own or a.broken:
+            return False
+        return loses_with_totems(totems_total(a), (own.kept_own or own.as_given or {}).get("totems_total"))
+
+    def totem_rivals(self, answer: tuple[Concept, Attempt]) -> list[tuple[Concept, Attempt]]:
+        """Each concept's strongest build that deals more than the answer with one totem and isn't put before the user's
+        own for loses_with_totems: shown beside the answer, with that reason."""
+        rows = []
+        for c in self.concepts:
+            held = [a for a in c.attempts if self.loses_with_totems(a) and rank_score(a) > rank_score(answer[1])]
+            if held and not c.alternative and c.status != DROPPED:
+                rows.append((c, max(held, key=rank_score)))
+        return sorted(rows, key=lambda r: -rank_score(r[1]))
 
     def _own_short(self) -> tuple[Attempt, float] | None:
         """(this run's original, theirs at its most damaging) when the mana of the build the user pasted doesn't last
@@ -380,7 +411,7 @@ class Run:
         if self.score_version < SCORE_VERSION:
             raise RunError("this run started before Exalt Engine's current scoring (skills Path of Building shows "
                            "per use made per second, Worldcutter at one stage, a mana cost it may not sustain "
-                           "makes a number unverified, a totem's counted only when it's placed again, runes filled "
+                           "makes a number unverified, what a totem does and costs, runes filled "
                            "by one rule), so its numbers can't be compared with new ones; start a new run")
 
     def check_can_add(self) -> None:
@@ -665,7 +696,10 @@ class Run:
             flat = gain is not None and gain < MIN_GAIN
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
-            why = ("this round's build can't replace your own build (its mana lasts, but for over "
+            why = ("this round's build deals less than your own with all the totems each can keep up, so it doesn't "
+                   f"count against the best so far {_fmt(best_before)}"
+                   if too_weak and self.loses_with_totems(attempt) else
+                   "this round's build can't replace your own build (its mana lasts, but for over "
                    f"{MANA_LOSS_LIMIT:.0%} less damage or without beating your version that lasts by over {WORTH_CHANGING:.0%}, or its "
                    "mana may not last and it isn't enough stronger), so it doesn't "
                    f"count against the best so far {_fmt(best_before)}"
@@ -741,7 +775,7 @@ class Run:
             row = {"concept_id": c.id, "concept": c.name, "skills": c.skills, "score": a.score,
                    "vs_result": _times(times) if times is not None else None,
                    # an unverified number is offered only when there's no answer to compare
-                   "offered": times is None or (times >= OFFER_ABOVE and self.order(a)[1]),
+                   "offered": times is None or (times >= OFFER_ABOVE and self.order(a)[1] and not self.loses_with_totems(a)),
                    **({"unverified": a.unverified} if a.unverified else {})}
             if times is None:
                 row["offer"] = f"{pairing}: no build that scores {skill} worked; this one does {_fmt(a.score)}"
@@ -750,6 +784,8 @@ class Run:
                                 f"{note}")
             elif not self.order(a)[1]:
                 row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
+            elif times >= OFFER_ABOVE:
+                row["note"] = "not offered: it deals less than your own build with all the totems each can keep up"
             else:
                 row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
             rows.append(row)
@@ -918,6 +954,24 @@ WORTH_CHANGING = 0.01
 def beats(score: float | None, theirs: float | None) -> bool:
     """Whether a number is enough above one of the user's own build to replace it (anything is, when they have none)."""
     return bool(score) and (not theirs or score > theirs * (1 + WORTH_CHANGING))
+
+
+def totems_total(a: Any) -> float | None:
+    """What a build deals with all the totems it can keep up, for the version of it whose mana lasts (counted): its own
+    score when no totem uses its skill. None when it has no such version."""
+    lasts = counted(a)
+    if lasts is None:
+        return None
+    holder = a.sustain_fix if a.unverified else a.totem
+    total = (holder or {}).get("totems_total")
+    return lasts if total is None else total
+
+
+def loses_with_totems(total: float | None, theirs: float | None) -> bool:
+    """Whether a build that deals `total` with all its totems up may not go before the user's own, which keeps up several
+    and deals `theirs` (None when theirs doesn't, or a number is missing: then this rule says nothing)."""
+    return total is not None and theirs is not None and not beats(total, theirs)
+
 
 _LESS_DAMAGE = re.compile(r"\b(less|reduced|lower|takes?|taken|penetrates?)\b", re.I)
 
