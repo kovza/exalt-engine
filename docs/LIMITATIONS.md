@@ -15,7 +15,8 @@ check a build in Path of Building before you spend currency on it.
   scratch never have one. Controlled Metamorphosis does the same but changes resistances too, and isn't kept: a build that needs it can go over
   its passive points here. The import says so first, and a tuning run's refusal repeats it. Builds are
   ranked on one weapon set: Boss DPS is the main skill alone, in the set it is used in. An imported
-  build saved on weapon set 2 is scored with its set-2 weapons (set 1's are kept as swap gear).
+  build saved on weapon set 2 is scored with its set-2 weapons (set 1's are kept as swap gear), and as set 2:
+  Rigwald's Ferocity gives other bonuses in each set. A build that isn't imported is always scored as set 1.
   Weapon-set passives are kept per set only for an imported build that includes a skill of its other set in
   Path of Building's Full DPS: that build also gets PoB's Full DPS of both sets, shown beside Boss DPS
   as an estimate (every included skill as if it ran all the time, swap time not counted); it never

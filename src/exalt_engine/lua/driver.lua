@@ -19,6 +19,7 @@ local optimizer = require("optimizer")
 local perSecond = require("per_second")
 local manaSustain = require("mana_sustain")
 local totem = require("totem")
+local weaponSet = require("weapon_set")
 local runes = require("runes")
 local questRewards = require("quest_rewards")
 
@@ -516,7 +517,7 @@ local function applyAttributePreference(spec, pref, split)
 	local main = type(pref) == "string" and lower(pref) or nil
 	local ids, setTwo = {}, {}
 	for id, node in pairs(spec.allocNodes) do
-		if node.isAttribute and node.allocMode == 2 then
+		if node.isAttribute and node.allocMode == weaponSet.set(2) then
 			setTwo[#setTwo + 1] = id -- weapon set 2's own: they give the main attribute
 		elseif node.isAttribute then
 			ids[#ids + 1] = id
@@ -568,7 +569,7 @@ end
 local function attributeNodeCounts(spec)
 	local counts, any = {}, false
 	for id, node in pairs(spec.allocNodes) do
-		if node.isAttribute and node.allocMode ~= 2 then -- weapon set 2's own aren't the build's split
+		if node.isAttribute and node.allocMode ~= weaponSet.set(2) then -- weapon set 2's own aren't the build's split
 			local override = spec.hashOverrides and spec.hashOverrides[id]
 			local name = lower((override or node).dn or "")
 			for _, a in ipairs(SPLIT_ORDER) do
@@ -605,7 +606,7 @@ local function claimSlot(item, slotName, claimed, warnings)
 		table.insert(warnings, "item '" .. item.name .. "' replaces '" .. claimed[slotName] .. "' in " .. slotName)
 	end
 	claimed[slotName] = item.name
-	build.itemsTab.slots[slotName]:SetSelItemId(item.id)
+	build.itemsTab.slots[weaponSet.slot(slotName)]:SetSelItemId(item.id)
 end
 
 -- Slots whose item takes runes (runes.lua): the weapons and armour that count (not the swap set).
@@ -620,7 +621,7 @@ local function itemLabel(item)
 end
 
 local function equippedItem(slotName)
-	local slot = build.itemsTab.slots[slotName]
+	local slot = build.itemsTab.slots[weaponSet.slot(slotName)]
 	local id = slot and slot.selItemId
 	return id and id ~= 0 and build.itemsTab.items[id] or nil
 end
@@ -751,10 +752,10 @@ local function addItems(items, warnings)
 			item:BuildModList()
 			if spec.slot and spec.slot ~= "" then
 				build.itemsTab:AddItem(item, true)
-				local slot = build.itemsTab.slots[spec.slot]
+				local slot = build.itemsTab.slots[weaponSet.slot(spec.slot)]
 				if not slot then
 					table.insert(warnings, "unknown item slot '" .. spec.slot .. "'")
-				elseif not build.itemsTab:IsItemValidForSlot(item, spec.slot) then
+				elseif not build.itemsTab:IsItemValidForSlot(item, weaponSet.slot(spec.slot)) then
 					waiting[#waiting + 1] = { item = item, slot = spec.slot }
 				else
 					claimSlot(item, spec.slot, claimed, warnings)
@@ -784,7 +785,7 @@ local function placeItems(warnings)
 		build.buildFlag = true
 		frame() -- the passives' flags into Path of Building's calculation
 		for _, w in ipairs(pending.waiting) do
-			if build.itemsTab:IsItemValidForSlot(w.item, w.slot) then
+			if build.itemsTab:IsItemValidForSlot(w.item, weaponSet.slot(w.slot)) then
 				claimSlot(w.item, w.slot, pending.claimed, warnings)
 			else
 				table.insert(warnings, "item '" .. w.item.name .. "' cannot go in slot '" .. w.slot .. "'")
@@ -802,7 +803,7 @@ local function placeItems(warnings)
 		local equippedIn
 		for slotName, slot in pairs(build.itemsTab.slots) do
 			if slot.selItemId == item.id and not slot.nodeId then
-				equippedIn = slotName
+				equippedIn = weaponSet.slot(slotName)
 			end
 		end
 		if not equippedIn and item.type == "Jewel" then
@@ -840,9 +841,10 @@ local function addSkills(groups, warnings)
 		local sets = {}
 		for _, set in ipairs(type(group.weapon_sets) == "table" and group.weapon_sets or {}) do
 			if set == 1 or set == 2 then
-				sets[#sets + 1] = tostring(set)
+				sets[#sets + 1] = tostring(weaponSet.set(set))
 			end
 		end
+		table.sort(sets)
 		if #sets > 0 then
 			lines[#lines + 1] = "Weapon Set: Set " .. table.concat(sets, ", ")
 		end
@@ -1021,7 +1023,7 @@ local function allocateBySet(spec, b, warnings)
 	local lost = 0
 	for set = 1, 2 do
 		if #setRefs[set] > 0 then
-			spec.allocMode = set
+			spec.allocMode = weaponSet.set(set)
 			local quiet = {}
 			for _, a in ipairs(allocatePassives(spec, setRefs[set], quiet)) do
 				allocated[#allocated + 1] = a
@@ -1034,10 +1036,9 @@ local function allocateBySet(spec, b, warnings)
 					warnings[#warnings + 1] = w
 				end
 			end
-			if lost > 0 and set == 2 then
-				table.insert(warnings, string.format("%d weapon-set 2 passives lost their path and are not counted", lost))
-			elseif lost > 0 then
-				table.insert(warnings, string.format("%d weapon-set 1 passives lost their path and are not counted", lost))
+			if lost > 0 then
+				table.insert(warnings, string.format("%d weapon-set %d passives lost their path and are not counted",
+					lost, weaponSet.set(set)))
 			end
 			lost = 0
 		end
@@ -1177,7 +1178,7 @@ local function collectPlayability(out)
 		local item = not slot.nodeId and slot.selItemId and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
 		local req = item and item.requirements and item.requirements.level
 		if type(req) == "number" and req > level then
-			p.levelRequirements[#p.levelRequirements + 1] = { kind = "item", name = item.name, slot = name, level = req }
+			p.levelRequirements[#p.levelRequirements + 1] = { kind = "item", name = item.name, slot = weaponSet.slot(name), level = req }
 		end
 	end
 	table.sort(p.levelRequirements, function(a, b)
@@ -1561,7 +1562,7 @@ local function collectResourceNeed()
 	end
 	for slotName, slot in pairs(build.itemsTab.slots or {}) do
 		local item = slot.selItemId and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
-		local inUse = item and not tostring(slotName):find("Swap", 1, true)
+		local inUse = item and not weaponSet.slot(tostring(slotName)):find("Swap", 1, true)
 			and (not slot.nodeId or build.spec.allocNodes[slot.nodeId])
 		if inUse then
 			for key, lines in pairs(item) do
@@ -1791,6 +1792,8 @@ local function assemble(b)
 	local warnings = {}
 	choiceNotes, deliberateChoices = {}, {}
 	newBuild()
+	weaponSet.used = b.weapon_set == 2 and 2 or 1
+	build.itemsTab.activeItemSet.weaponSet = weaponSet.used
 	hookPerSecond()
 	checkPrompt()
 	local spec = build.spec
@@ -1938,6 +1941,7 @@ end
 -- Load a PoB XML build. `config` (optional) is set over the build's own Configuration tab, after
 -- the keys in `reset` (optional list) are cleared back to PoB's defaults; e.g. a goal fixing the enemy.
 local function loadXml(xml, name, config, reset, warnings)
+	weaponSet.used = 1 -- a code keeps its own slots
 	choiceNotes, deliberateChoices = {}, {} -- an imported build keeps its own choices
 	hookPerSecond()
 	loadBuildFromXML(xml, name or "imported")
@@ -1994,6 +1998,8 @@ function ops.score_xml(req)
 	local xml = req.xml or error("missing 'xml'", 0)
 	local warnings = {}
 	loadXml(xml, req.name, req.config, req.reset_config, warnings)
+	-- its own weapons and runes are the set's it is used in (what the lists of runes and sources read)
+	weaponSet.used = build.itemsTab.activeItemSet.weaponSet == 2 and 2 or 1
 	local result = collectStats()
 	pcall(addChannelNumbers, result.perUse)
 	result.warnings = warnings

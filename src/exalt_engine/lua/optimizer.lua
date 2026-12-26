@@ -15,6 +15,7 @@
 -- Everything here is deterministic: tables are walked in sorted order and ties break by name.
 local M = {}
 local manaSustain = require("mana_sustain")
+local weaponSet = require("weapon_set")
 local runes = require("runes")
 
 -- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
@@ -965,7 +966,7 @@ end
 ---------------------------------------------------------------------------
 
 local function equip(ctx, slotName, item)
-	local slot = build.itemsTab.slots[slotName]
+	local slot = build.itemsTab.slots[weaponSet.slot(slotName)]
 	if item then
 		build.itemsTab:AddItem(item, true)
 		slot:SetSelItemId(item.id)
@@ -1079,7 +1080,7 @@ local function fillRare(ctx, r, opts, tracker, deadline, label)
 	local useFull = opts.objective == "FullDPS"
 	local function eval(item)
 		tracker.evaluations = tracker.evaluations + 1
-		return makeKey(calcFunc({ repSlotName = r.slot, repItem = item }, useFull), opts)
+		return makeKey(calcFunc({ repSlotName = weaponSet.slot(r.slot), repItem = item }, useFull), opts)
 	end
 	local candidates = fillCandidates(r.baseName, opts.item_level, opts.roll)
 	local currentKey = eval(makeItem(r))
@@ -1144,7 +1145,7 @@ local function tryOtherBase(ctx, r, opts, tracker, deadline, label)
 	local useFull = opts.objective == "FullDPS"
 	local function eval(item)
 		tracker.evaluations = tracker.evaluations + 1
-		return makeKey(calcFunc({ repSlotName = r.slot, repItem = item }, useFull), opts)
+		return makeKey(calcFunc({ repSlotName = weaponSet.slot(r.slot), repItem = item }, useFull), opts)
 	end
 	local function implicitOnly(base)
 		return makeItem({ baseName = base.name, implicits = baseImplicits(base, opts.roll), mods = {} })
@@ -1195,7 +1196,7 @@ local function fillPass(ctx, rares, opts, tracker, deadline, phase, refill)
 			local calcFunc = build.calcsTab:GetMiscCalculator()
 			local current = (not r.dropped) and makeItem(r) or nil
 			tracker.evaluations = tracker.evaluations + 1
-			local before = makeKey(calcFunc({ repSlotName = r.slot, repItem = current }, opts.objective == "FullDPS"), opts)
+			local before = makeKey(calcFunc({ repSlotName = weaponSet.slot(r.slot), repItem = current }, opts.objective == "FullDPS"), opts)
 			local locked = {}
 			for _, mod in ipairs(r.mods) do
 				if mod.locked then
@@ -1220,7 +1221,7 @@ end
 ---------------------------------------------------------------------------
 
 local function liveItem(slotName)
-	local slot = build.itemsTab.slots[slotName]
+	local slot = build.itemsTab.slots[weaponSet.slot(slotName)]
 	local id = slot and slot.selItemId
 	return id and id ~= 0 and build.itemsTab.items[id] or nil
 end
@@ -1285,7 +1286,7 @@ local function fillRunes(ctx, rares, opts, tracker, deadline, phase)
 			end
 			local function eval(names)
 				tracker.evaluations = tracker.evaluations + 1
-				return makeKey(calcFunc({ repSlotName = slotName, repItem = runeItem(rares, slotName, names) }, useFull), opts)
+				return makeKey(calcFunc({ repSlotName = weaponSet.slot(slotName), repItem = runeItem(rares, slotName, names) }, useFull), opts)
 			end
 			local changed = #current ~= #(liveRunes[slotName] or {})
 			for i = 1, cap do
@@ -1743,7 +1744,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 						rest[#rest + 1] = m2
 					end
 				end
-				local key = measure({ repSlotName = r.slot, repItem = makeItem(withMods(r, rest)) })
+				local key = measure({ repSlotName = weaponSet.slot(r.slot), repItem = makeItem(withMods(r, rest)) })
 				progress()
 				local loss = cur[4] - key[4]
 				if key.deficit <= cur.deficit + 0.01 and key[1] <= cur[1] and key[2] <= cur[2]
@@ -1769,7 +1770,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 				if trial then
 					measureChange({ sig = "mod|" .. r.slot .. "|" .. cand.group, target = r.slot, move = { r = r, mods = trial },
 						run = function()
-							return measure({ repSlotName = r.slot, repItem = makeItem(withMods(r, trial)) })
+							return measure({ repSlotName = weaponSet.slot(r.slot), repItem = makeItem(withMods(r, trial)) })
 						end })
 				end
 			end
@@ -1798,7 +1799,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 					measureChange({ sig = string.format("rune|%s|%d|%s", slotName, i, name), target = "runes|" .. slotName,
 						move = { runeSlot = slotName, runes = trial },
 						run = function()
-							return measure({ repSlotName = slotName, repItem = runeItem(rares, slotName, trial) })
+							return measure({ repSlotName = weaponSet.slot(slotName), repItem = runeItem(rares, slotName, trial) })
 						end })
 				end
 			end
@@ -1949,7 +1950,7 @@ local function buildCorpus()
 	for _, slotName in ipairs(sortedKeys(build.itemsTab.slots)) do
 		local slot = build.itemsTab.slots[slotName]
 		local item = not slot.nodeId and build.itemsTab.items[slot.selItemId]
-		if item and not slotName:match("Swap") then
+		if item and not weaponSet.slot(slotName):match("Swap") then
 			local lines = { item.name or "" }
 			for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {}, item.runeModLines or {} }) do
 				for _, modLine in ipairs(list) do
@@ -2521,7 +2522,7 @@ function M.optimize(b, options, ctx)
 						if item.base and #unparsedLines(item) == 0 and build.itemsTab:IsItemValidForSlot(item, slotName) then
 							rebases[#rebases + 1] = base
 							tracker.evaluations = tracker.evaluations + 1
-							local key = makeKey(calcFunc({ repSlotName = slotName, repItem = item }, useFull), opts)
+							local key = makeKey(calcFunc({ repSlotName = weaponSet.slot(slotName), repItem = item }, useFull), opts)
 							if better(key, bestKey) then
 								chosen, bestKey = base, key
 							end
@@ -2557,7 +2558,7 @@ function M.optimize(b, options, ctx)
 	-- New rares are appended after the input items, in order.
 	for _, r in ipairs(rares) do
 		if not r.index then
-			local slot = build.itemsTab.slots[r.slot]
+			local slot = build.itemsTab.slots[weaponSet.slot(r.slot)]
 			if not slot or (slot.selItemId or 0) == 0 then
 				r.dropped = true
 			end

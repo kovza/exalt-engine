@@ -3146,6 +3146,8 @@ def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
         return build
     if given.main_skill.totem and _skill_key(given.main_skill.name) == _skill_key(build.main_skill.name):
         build = build.model_copy(update={"main_skill": build.main_skill.model_copy(update={"totem": given.main_skill.totem})})
+    if given.weapon_set:
+        build = build.model_copy(update={"weapon_set": given.weapon_set})
     return build.model_copy(update={"path_jewels": given.path_jewels}) if given.path_jewels else build
 
 

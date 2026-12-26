@@ -470,6 +470,67 @@ def test_a_set_2_import_scores_as_path_of_building_scores_it():
     assert rescored["mainSkill"] == original["mainSkill"]
 
 
+# Rigwald's Ferocity: 30% increased attack speed and 15% less damage in set 1, 10% reduced attack speed and 30%
+# more damage in set 2.
+RIGWALD_BUILD = {
+    "name": "x", "class": "Warrior", "level": 90,
+    "main_skill": {"name": "Boneshatter", "supports": ["Rigwald's Ferocity"]},
+    "items": [{"base": "Plated Mace", "slot": "Weapon 1", "mods": ["Adds 40 to 70 Physical Damage"]},
+              {"base": "Wooden Club", "slot": "Weapon 1 Swap"}],
+    "runes": {"Weapon 1": ["Perfect Iron Rune"]},
+}
+
+
+@needs_pob
+def test_an_import_keeps_the_number_of_the_weapon_set_it_is_used_in():
+    """Rigwald's Ferocity gives other bonuses in each set: an import gets those of the set the code uses, and the
+    code handed back is on that set too."""
+    made = engine.score(CandidateBuild.model_validate(RIGWALD_BUILD).to_driver())
+    scored = {}
+    for number, xml in ((1, made["xml"]), (2, mirrored(made["xml"]))):
+        original = engine.score_xml(xml)
+        build = import_pob_xml(xml).candidate()
+        assert build.weapon_set == (2 if number == 2 else None)
+        assert {i.slot: i.base for i in build.items} == {"Weapon 1": "Plated Mace", "Weapon 1 Swap": "Wooden Club"}
+        rescored = engine.score(build.to_driver())
+        for stat in ROUND_TRIP_STATS:
+            assert rescored["stats"][stat] == pytest.approx(original["stats"][stat], rel=0.005), (number, stat)
+        assert {i["slot"] for i in rescored["items"]} == {"Weapon 1", "Weapon 1 Swap"}  # the engine's own names
+        active = re.search(r'<ItemSet [^>]*weaponSet="(\d)"', rescored["xml"]).group(1)
+        assert active == str(number)
+        # the player's code and the one handed back list the weapon in use and its runes, not the other set's
+        again = engine.score_xml(rescored["xml"])
+        assert again["stats"]["CombinedDPS"] == pytest.approx(rescored["stats"]["CombinedDPS"], rel=0.0001)
+        for result in (original, rescored, again):
+            weapon = next(x for x in result["sockets"] if x["slot"] == "Weapon 1")
+            assert "Plated Mace" in weapon["item"] and weapon["runes"] == ["Perfect Iron Rune"]
+        assert import_pob_xml(rescored["xml"]).candidate().weapon_set == build.weapon_set
+        scored[number] = rescored["stats"]
+    assert scored[2]["Speed"] < scored[1]["Speed"] * 0.75
+    assert scored[2]["CombinedDPS"] > scored[1]["CombinedDPS"] * 1.04
+    # a build on set 2 leaves nothing behind for the next one
+    after = engine.score(CandidateBuild.model_validate(RIGWALD_BUILD).to_driver())
+    assert after["stats"] == made["stats"]
+
+
+@needs_pob
+def test_a_set_2_build_is_optimized_like_the_same_build_on_set_1():
+    """The set changes nothing but Rigwald's Ferocity, which isn't among the best here: same weapon, runes, supports."""
+    data = {**RIGWALD_BUILD, "main_skill": {"name": "Boneshatter"}}
+    options = {"max_evaluations": 700, "top_n": 1}
+    best = {}
+    for number in (None, 2):
+        build = CandidateBuild.model_validate({**data, "weapon_set": number})
+        found = engine.optimize(build.to_driver(), dict(options))["variants"][0]
+        result = found["result"]
+        best[number] = (result["stats"]["CombinedDPS"], found["main_supports"],
+                        sorted((i["name"], i["slot"]) for i in result["items"]),
+                        [(s["slot"], s["runes"]) for s in result["sockets"]])
+        assert any(s["slot"] == "Weapon 1" and s["runes"] for s in result["sockets"])
+        assert re.search(r'<ItemSet [^>]*weaponSet="(\d)"', found["xml"]).group(1) == str(number or 1)
+    assert best[2] == best[None] and "Rigwald's Ferocity" not in best[2][1]
+
+
 # -- both weapon sets: Path of Building's Full DPS --------------------------------
 
 SPARK_GROUP = '<Skill enabled="true" mainActiveSkill="1">\n\t\t\t\t<Gem nameSpec="Spark"'
@@ -617,16 +678,21 @@ def test_full_dps_of_both_weapon_sets_matches_path_of_building(on_set_2):
     assert len(imported.set1_passives) == 17 and set(imported.set1_passives) <= set(imported.passives)
     assert imported.attribute_preference == "dexterity" and imported.attribute_split == {"intelligence": 2}
     rescored = engine.score(imported.to_driver())
-    assert rescored["weaponSetPointsUsed"] == [17, 12] and rescored["passivePointsUsed"] == 17
+    own, other = (2, 1) if on_set_2 else (1, 2)  # the sets keep their numbers in Path of Building
+    assert rescored["weaponSetPointsUsed"] == ([12, 17] if on_set_2 else [17, 12])
+    assert rescored["passivePointsUsed"] == 17
     assert [w for w in rescored["warnings"] if "swap slot" not in w] == []
     for stat in ("FullDPS", "Dex", "Int", *ROUND_TRIP_STATS):
         a, b = original["stats"][stat], rescored["stats"][stat]
         assert b == pytest.approx(a, rel=0.005), f"{stat}: original {a}, imported {b}"
     assert sorted(rescored["allocatedNodes"]) == sorted(original["allocatedNodes"])
+    # the code handed back has each set's passives in the same set as the code it came from
+    in_sets = lambda x: {n: set(ids.split(",")) for n, ids in re.findall(r'<WeaponSet(\d) nodes="([^"]*)"', x)}  # noqa: E731
+    assert in_sets(rescored["xml"]) == in_sets(xml)
     full = rescored["fullDps"]
     assert full["sets"] == 2 and full["total"] == pytest.approx(original["stats"]["FullDPS"], rel=0.005)
     by_skill = {s["name"]: s for s in full["skills"]}
-    assert by_skill["Boneshatter"]["set"] == 2 and by_skill["Lightning Arrow"]["set"] == 1
+    assert by_skill["Boneshatter"]["set"] == other and by_skill["Lightning Arrow"]["set"] == own
     assert by_skill["Lightning Arrow"]["dps"] == pytest.approx(rescored["stats"]["CombinedDPS"], rel=0.005)
     # set 2's passives raise set 2's skill only
     without = engine.score(CandidateBuild.model_validate({**TWO_SET_BUILD, "set2_passives": []}).to_driver())

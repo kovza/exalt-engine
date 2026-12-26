@@ -2925,6 +2925,16 @@ JEWELLED = {**BASE, "name": "Mine", "why": "1000", "passives": [34483, 111], "pa
 OTHER_JEWEL = {"jewel": "Split Personality", "of": "Shadow", "socket": 11753}
 
 
+def test_a_variation_is_used_in_the_starters_weapon_set():
+    on_set_2 = CandidateBuild.model_validate({**BASE, "name": "V", "why": "1", "weapon_set": 2})
+    written = CandidateBuild.model_validate({**BASE, "name": "V", "why": "1"})
+    starter = {**BASE, "name": "Mine", "why": "1000"}
+    for mode in ("improve", "refine-meta"):
+        assert server._with_starter_data(_improve(mode, {**starter, "weapon_set": 2}), written).weapon_set == 2
+        assert server._with_starter_data(_improve(mode, starter), on_set_2).weapon_set is None
+    assert server._with_starter_data(_improve("open", starter), on_set_2).weapon_set is None
+
+
 def test_a_variation_has_the_starters_path_jewels_and_no_others():
     sent = CandidateBuild.model_validate({**BASE, "name": "V", "why": "1", "path_jewels": [OTHER_JEWEL]})
     dump = lambda b: [j.model_dump() for j in b.path_jewels]  # noqa: E731
