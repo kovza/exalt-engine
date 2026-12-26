@@ -527,6 +527,7 @@ def test_a_set_2_build_is_optimized_like_the_same_build_on_set_1():
                         sorted((i["name"], i["slot"]) for i in result["items"]),
                         [(s["slot"], s["runes"]) for s in result["sockets"]])
         assert any(s["slot"] == "Weapon 1" and s["runes"] for s in result["sockets"])
+        assert re.search(r'<ItemSet [^>]*weaponSet="(\d)"', found["xml"]).group(1) == str(number or 1)
     assert best[2] == best[None] and "Rigwald's Ferocity" not in best[2][1]
 
 
