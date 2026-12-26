@@ -398,6 +398,22 @@ await test('a higher but unverified build is shown beside the answer, not as it'
   }
 });
 
+await test('a build made for several totems says so, on the answer and its survivable version', async () => {
+  const note = 'Made for 5 totems: one totem deals 1,500 and it can keep up 5, as your build does. '
+    + 'A version for one totem deals 2,000 but can keep up only 1, so with all its totems up this one deals more. '.repeat(3).trim();
+  const h = await mount({ 'tools/call:make_survivable': asResult({ ...SURVIVABLE, totem_versions_note: note }) });
+  try {
+    h.sendResult(report({ totem_versions_note: note }));
+    await until(() => h.visible('card'), 'the card');
+    ok([...h.$('notes').children].some((n) => n.textContent === `Totems: ${note}`), 'the answer says it, whole');
+    h.$('sturdy-btn').click();
+    await until(() => h.visible('switch'), 'the switch');
+    ok([...h.$('notes').children].some((n) => n.textContent === `Totems: ${note}`), 'and so does the survivable one');
+  } finally {
+    h.close();
+  }
+});
+
 await test('what paying for its mana cost cost is shown, on the answer and its survivable version', async () => {
   const fix = 'The most damaging build found was 452.6 a second short of paying its main skill\'s cost; paying for it '
     + 'cost 19.6% of Boss DPS (5,871 -> 4,720)';

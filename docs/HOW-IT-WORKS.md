@@ -183,7 +183,7 @@ puts this right:
   totem. "# of Summoned Totems" in the configuration isn't used.
 - **Mana.** You pay the skill's cost each time a totem uses it, and the cost of placing a totem (if it
   has one) once in its lifetime. Font of Mana's leech counts as income; the result then says it works
-  only while you stand within 4 metres of a totem.
+  only while you stand within 4 metres of your totems.
 - **Charges.** A totem that takes charges to place needs a way to gain them, or its number is
   unverified. With Ancestral Bond none are needed.
 
@@ -192,7 +192,13 @@ count never multiplies Boss DPS. It matters in one place: when you improve a bui
 totems, another version goes before yours only if it also deals over 1% more with all the totems each
 can keep up (every totem's hits, and damage over time once). When your build with better supports deals
 the most that way, that is the version to beat. One that only hits harder with one totem is
-shown beside yours, with the reason.
+shown beside yours, with the reason. The same holds when a run starts from a popular build.
+
+A build like that is re-tuned twice: once for one totem, and once so its mana and Spirit pay for as many totems as
+the build you gave keeps up. One that beats yours on both counts, one totem and all of them up, goes before one
+that doesn't. When both do, the higher Boss DPS goes first; when neither does, the one that
+deals more with all its totems up. The other is shown beside it when they differ by over 10%. A support that allows
+only one totem (Splinter Totem, Cirel's Cultivation) makes it one, and the optimizer never adds Splinter Totem.
 
 The optimizer first finds the most damaging build. If that one can't pay, it buys sustain back at the
 lowest damage cost it can, one change at a time: a cheaper support, or a rare affix for mana

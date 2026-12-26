@@ -198,6 +198,7 @@ export function notesElement(notes) {
     ['untuned_note', 'engine-warn', ''],
     ['chosen_for_cost', '', 'Chosen for cost: '],
     ['sustain_fix', '', 'Mana fix: '],
+    ['totem_versions_note', '', 'Totems: '],
     ['as_imported', '', ''],
     ['runes_note', '', ''],
   ];

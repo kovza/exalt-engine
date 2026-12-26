@@ -36,9 +36,10 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-from . import pobcode
+from . import pobcode, tuning
 from .goal import ENEMY_STAT_KEYS, SCORE_VERSION, Goal, get_goal
 from .pob import MAX_EVALUATIONS, PobEngine, PobError
 from .saved_builds import data_dir
@@ -59,7 +60,12 @@ _MAX_WARNINGS = 12
 
 def retune_options(goal: Goal) -> dict[str, Any]:
     """The optimizer options of a tuning run (server._optimized), with every rare mod free."""
-    return {**goal.optimizer_options(), "top_n": 3, "max_evaluations": MAX_EVALUATIONS, "locked_mods": {}}
+    return {**goal.optimizer_options(), "top_n": 3, "max_evaluations": MAX_EVALUATIONS, "locked_mods": {}, "totems": "own"}
+
+
+# What a re-tuned number is, beside the settings: 2 since a build that keeps up several totems is re-tuned to pay for all of
+# them when that's the better version (tuning.all_totems_first).
+RULE = 2
 
 
 def reset_keys(goal: Goal) -> list[str]:
@@ -85,6 +91,7 @@ def current_stamp(goal: Goal | None = None, testset: list[dict[str, Any]] | None
         "goal": goal.key,
         "goal_config": dict(goal.config),
         "score_version": SCORE_VERSION,
+        "rule": RULE,
         "settings": {k: v for k, v in retune_options(goal).items() if k != "locked_mods"} | {"rares": "re-rolled"},
     }
     if testset is not None:
@@ -92,7 +99,7 @@ def current_stamp(goal: Goal | None = None, testset: list[dict[str, Any]] | None
     return stamp
 
 
-_COMPARED = ("pobCommit", "treeVersion", "goal", "goal_config", "score_version", "settings", "testset")
+_COMPARED = ("pobCommit", "treeVersion", "goal", "goal_config", "score_version", "rule", "settings", "testset")
 
 
 def stale_reasons(stamp: dict[str, Any] | None, current: dict[str, Any]) -> list[str]:
@@ -170,9 +177,23 @@ def score_re_tuned(
     best = variants[0]
     result = engine.score_xml(best["xml"], goal.config, reset_keys(goal))
     # paying for its mana costs more than the limit: the version that pays comes second
-    paid = None
+    paid = paid_result = None
     if (opt.get("sustain") or {}).get("over_limit") and len(variants) > 1 and variants[1].get("xml"):
-        paid = _score_of(goal, engine.score_xml(variants[1]["xml"], goal.config, reset_keys(goal)))
+        paid_result = engine.score_xml(variants[1]["xml"], goal.config, reset_keys(goal))
+        paid = _score_of(goal, paid_result)
+    # a build that keeps up several totems: the version that pays for them all goes first when it's the better one
+    many = (opt.get("all_totems") or {}).get("variant") or {}
+    if many.get("xml"):
+        def version(res: dict[str, Any]) -> SimpleNamespace:
+            score = _score_of(goal, res)
+            return SimpleNamespace(score=score, unverified=None, totem={"totems_total": (tuning.totem_deals(res, score) or (0, score))[1]})
+
+        lasts = version(paid_result) if paid is not None else version(result)
+        if paid is None and best.get("sustained") is False:
+            lasts.unverified = tuning.CANT_SUSTAIN
+        all_up = engine.score_xml(many["xml"], goal.config, reset_keys(goal))
+        if tuning.all_totems_first(lasts, version(all_up)):
+            best, result, paid = many, all_up, None
     return {
         "score": _score_of(goal, result),
         "optimizer_score": float(best.get("objective") or 0),

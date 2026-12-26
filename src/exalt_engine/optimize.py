@@ -78,6 +78,6 @@ def optimize_build(
         # Keep what the optimizer ran with, so the variant builds score the same.
         build = build.model_copy(update={"attribute_preference": pref})
     result = engine.optimize(payload, options, on_progress)
-    for variant in result.get("variants") or []:
+    for variant in [*(result.get("variants") or []), *filter(None, [(result.get("all_totems") or {}).get("variant")])]:
         variant["build"] = apply_variant(build, variant).model_dump(by_alias=True, exclude_none=True)
     return result

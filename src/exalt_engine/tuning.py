@@ -143,6 +143,33 @@ class Attempt:
     # improve: versions of the user's own build that hit harder with one totem, but deal less with all up
     # (server._with_own_build): shown beside it, never first
     totem_behind: list[dict[str, Any]] | None = None
+    # a run whose original keeps up several totems: the optimizer makes two versions of a build, one for one totem and
+    # one that pays for several (server._all_totems_version). The run says which goes first (put_first): that one is
+    # this build, and `other_totems` the other ({field: value} of VERSION_FIELDS). made_for: how many totems this one was
+    # made for, None for the version for one
+    made_for: int | None = None
+    other_totems: dict[str, Any] | None = None
+
+
+# What the two versions of a build have of their own (Attempt.other_totems); the rest is about the round or the build sent.
+VERSION_FIELDS = ("score", "stats", "build", "pob_code", "changes", "warnings", "conditions", "runners_up", "not_modelled",
+                  "main_not_modelled", "unverified", "resource_note", "cannot_sustain", "sustain_fix", "damage_split",
+                  "full_dps", "choice_passives", "choices", "totem", "made_for")
+
+
+_JUDGED_AS = " (judged as "
+
+
+def as_version(a: Attempt) -> dict[str, Any]:
+    return {k: getattr(a, k) for k in VERSION_FIELDS}
+
+
+def versions(a: Any) -> tuple[Any, Any] | None:
+    """(the version made for one totem, the one made for several) of a build that has both, else None."""
+    if not getattr(a, "other_totems", None):
+        return None
+    other = replace(a, **a.other_totems, other_totems=None)
+    return (other, a) if a.made_for else (a, other)
 
 
 @dataclass
@@ -189,6 +216,9 @@ class Run:
     survivable: dict[str, Any] | None = None
     original_code: str | None = None  # improve: the code the user pasted, to score their build as it is
     starter_build: dict[str, Any] | None = None  # refine-meta: the popular build the run starts from
+    # what the build the user gave deals with all its totems up, when it keeps up several ({name, keeps, totems_total,
+    # score, code: whether it was scored as its own code}, server._given_totems). Worked out once, as the run starts
+    totems: dict[str, Any] | None = None
     tries: dict[str, int] = field(default_factory=dict)  # refused tries in a row: "add:<name>" or a concept id
     pending_errors: list[str] = field(default_factory=list)  # refused tries of the new concept being added
     top_up_offered: bool = False
@@ -228,13 +258,93 @@ class Run:
             a = self.best_of(c)
             if a and a.score > 0 and self.may_replace_own(a) and (best is None or self.place(a) > self.place(best[1])):
                 best = (c, a)
+        if self.short_of_given() and (best is None or counted(best[1]) is None):
+            rows = [(c, a) for c in self.concepts if c.status != DROPPED and not c.alternative
+                    and (a := self.best_of(c)) and counted(a) is not None]
+            best = max(rows, key=lambda r: totems_total(r[1]) or 0, default=best)
         return best
 
     def best_of(self, c: Concept) -> Attempt | None:
         """A concept's best round in this run. One that may be the answer comes first, so a round too weak to
         replace the user's own build never hides a stronger one of the same concept."""
-        good = [a for a in c.attempts if not a.broken]
-        return max(good, key=self.place) if good else None
+        if self.short_of_given():
+            return max((a for a in c.attempts if not a.broken), default=None,
+                       key=lambda a: (counted(a) is not None, totems_total(a) or a.score))
+        return self._best_round(c)
+
+    def _best_round(self, c: Concept) -> Attempt | None:
+        """The same as rounds are judged: always by Boss DPS."""
+        return max((a for a in c.attempts if not a.broken), key=self.place, default=None)
+
+    def short_of_given(self) -> bool:
+        """Whether the user's own build isn't in the run (dropped, broken or not added) and nothing here deals enough
+        with all its totems up to go before it. The build that deals the most that way is the answer then."""
+        base = self.baseline()
+        if not self.totems or base is not None and base.status != DROPPED and base.best is not None:
+            return False
+        lasting = [a for c in self.concepts if c.status != DROPPED and not c.alternative for a in c.attempts
+                   if not a.broken and counted(a) is not None]
+        return bool(lasting) and all(self.loses_with_totems(a) for a in lasting)
+
+    def totems_to_beat(self) -> dict[str, Any] | None:
+        """The most the user's own build deals with all its totems up ({keeps, totems_total...}): as they gave it, or a
+        version of it that may go first (better supports, the re-tuned one). None when theirs keeps up one at most."""
+        base = self.baseline()
+        own = base.best if base is not None and base.status != DROPPED else None
+        rows = [self.totems] if self.totems else []
+        if own is not None:
+            if (ref := (own.kept_own or own.as_given or {}).get("totem_reference")):
+                rows.append(ref)
+            if rows and not own.kept_own and (total := totems_total(own)):
+                rows.append({"keeps": (own.totem or {}).get("keeps", 1), "totems_total": total, "re_tuned": True})
+        found = max(rows, key=lambda r: r["totems_total"], default=None)
+        return {**found, "meta": True} if found and self.request.get("mode") == "refine-meta" else found
+
+    def _original(self, a: Any) -> bool:
+        base = self.baseline()
+        return base is not None and any(a is x for x in base.attempts)
+
+    def score_to_beat(self, a: Any) -> dict[str, Any] | None:
+        """The Boss DPS a version of `a` must pass beside the damage of all totems (totems_to_beat): {score, margin: whether
+        by over WORTH_CHANGING (only when theirs was scored by its own code), which: "given", "supports" (with better
+        supports) or "re_tuned"}. For the original itself only the build as they gave it counts: its re-tuned versions
+        never have to beat themselves. None when theirs keeps up one totem at most."""
+        base, original = self.baseline(), self._original(a)
+        own = base.best if base is not None and base.status != DROPPED and not original else None
+        if not (self.totems if own is None else self.totems_to_beat()):
+            return None
+        if own is None:
+            given = self.totems or {}
+            return {"score": given.get("score") or 0, "margin": bool(given.get("code")), "which": "given"}
+        if (lasting := self.own_lasting()) is not None:
+            better = bool((own.kept_own or {}).get("swaps")) if own.kept_own else round(lasting, 1) > (own.as_given or {}).get("score", lasting)
+            return {"score": lasting, "margin": True, "which": "supports" if better else "given"}
+        return {"score": counted(own) or 0, "margin": False, "which": "re_tuned"}
+
+    def beats_given(self, a: Any, score: float | None, total: float | None) -> bool:
+        """Whether a version of `a` with this Boss DPS and this damage with all its totems up beats the user's own build on
+        both."""
+        theirs = self.score_to_beat(a)
+        if theirs is None or not score:
+            return False
+        beat = self.totems if self._original(a) else self.totems_to_beat()
+        return (beats(score, theirs["score"]) if theirs["margin"] else score > theirs["score"]) and not loses_with_totems(
+            total, (beat or {}).get("totems_total"))
+
+    def settle_totems(self, a: Attempt) -> None:
+        """Put the version of a build that goes first in front (put_first), by this run's number to beat."""
+        if a.other_totems and not a.broken and not (self._original(a) and (a.kept_own or a.as_given)):  # (server chose theirs)
+            judged, score = a.made_for, a.score
+            put_first(a, lambda score, total: self.beats_given(a, score, total))
+            if a.made_for != judged and a.round and a.verdict:  # (its verdict was about the other version)
+                said, mark, _ = a.verdict.partition(_JUDGED_AS)
+                which = f"its version for {judged} totems" if judged else "its version for one totem"
+                a.verdict = said if mark else f"{said}{_JUDGED_AS}{which}, {_fmt(score)})"
+
+    def _settle_all(self) -> None:
+        for c in sorted(self.concepts, key=lambda c: not c.baseline):  # (the original first: the others must beat it)
+            for a in c.attempts:
+                self.settle_totems(a)
 
     def order(self, a: Attempt) -> tuple[bool, bool, float]:
         """How this run ranks a build: whether it may be the answer, whether it's ranked by a number with its mana
@@ -260,6 +370,10 @@ class Run:
             return (True, False, strongest)
         return (False, *_rank(a))
 
+    def theirs(self, yours: str = "your own") -> str:
+        """What the build the run started from is called: in refine-meta it's a popular one, not the user's."""
+        return "the original" if self.request.get("mode") == "refine-meta" else yours
+
     def ratio(self, a: Attempt, to: Attempt) -> tuple[float | None, str]:
         """a's score as a share of to's, and what that compares when it isn't the two scores shown: with the mana of
         both paid for when this run ranks both that way."""
@@ -279,14 +393,13 @@ class Run:
 
     def loses_with_totems(self, a: Attempt) -> bool:
         """Whether a build deals too little with all its totems up to go before the user's own, which keeps up several
-        (improve). Boss DPS is one totem's, so a build that hits harder but keeps up fewer could be a step down. One
-        fixed number to beat: builds made here aren't compared with each other this way. (A build that keeps up several
+        (improve, refine-meta). Boss DPS is one totem's, so a build that hits harder but keeps up fewer could be a step down. One
+        number to beat (totems_to_beat): builds made here aren't compared with each other this way. (A build that keeps up several
         has mana that lasts, so the rules for mana that may not never meet this one.)"""
-        base = self.baseline()
-        own = base.best if base is not None and base.status != DROPPED else None
-        if own is None or a is own or a.broken:
+        beat = self.totems_to_beat()
+        if beat is None or a.broken or self._original(a):
             return False
-        return loses_with_totems(totems_total(a), (own.kept_own or own.as_given or {}).get("totems_total"))
+        return loses_with_totems(totems_total(a), beat["totems_total"])
 
     def totem_rivals(self, answer: tuple[Concept, Attempt]) -> list[tuple[Concept, Attempt]]:
         """Each concept's strongest build that deals more than the answer with one totem and isn't put before the user's
@@ -452,6 +565,7 @@ class Run:
         attempt.round = 0
         concept.attempts.append(attempt)
         self.concepts.append(concept)
+        self._settle_all()  # (theirs can come after a variation of it, and raise the number to beat)
         self.calls += 1
         if attempt.broken:
             concept.status = DROPPED
@@ -655,7 +769,8 @@ class Run:
     def record_round(self, concept_id: str, attempt: Attempt) -> dict[str, Any]:
         c = self.check_can_tune(concept_id)
         _guard(attempt)
-        before = self.best_of(c)
+        self.settle_totems(attempt)
+        before = self._best_round(c)
         order, order_before = self.place(attempt)[1:], self.place(before)[1:] if before else None
         over, over_before = self.over_lasting(attempt), bool(before) and self.over_lasting(before)
         best_before = order_before[2] if order_before else 0.0
@@ -665,7 +780,7 @@ class Run:
         self.calls += 1
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
-        now_best = self.best_of(c) is attempt
+        now_best = self._best_round(c) is attempt
         if now_best and order_before and (order[:2] != order_before[:2] or over != over_before):
             # its first fully counted build, or its first that may replace the user's own (or go before every
             # build whose mana lasts): progress, whatever the number
@@ -700,7 +815,7 @@ class Run:
             flat = gain is not None and gain < MIN_GAIN
             c.flat_streak = c.flat_streak + 1 if flat else 0
             leads = self.leader() is c
-            why = (f"this round's build doesn't deal over {WORTH_CHANGING:.0%} more than your own with all the totems each can keep up, so it doesn't "
+            why = (f"this round's build doesn't deal over {WORTH_CHANGING:.0%} more than {self.theirs()} with all the totems each can keep up, so it doesn't "
                    f"count against the best so far {_fmt(best_before)}"
                    if too_weak and self.loses_with_totems(attempt) else
                    "this round's build can't replace your own build (its mana lasts, but for over "
@@ -734,10 +849,12 @@ class Run:
         if c.status == KEPT and self.budget_left <= 0:
             verdict = verdict.replace("keep going", "stop: run budget used", 1)
             c.status, c.reason = STOPPED, verdict
+        if self.totems and before and not attempt.broken and before.totem and attempt.totem and (was := totems_total(before)) and (now := totems_total(attempt)):
+            verdict += f"; with all the totems each can keep up: {_pct(now / was - 1)}"
         attempt.verdict = verdict
         self._log(f"{c.id} round {attempt.round}: {_fmt(attempt.score)} -> {verdict}")
         self._maybe_finish()
-        best = self.best_of(c)
+        best = self._best_round(c)
         out = {"concept_id": c.id, "round": attempt.round, "score": attempt.score, "gain": gain,
                "best_so_far": best.score if best else 0.0, "verdict": verdict,
                "budget_left": self.budget_left, "phase": self.phase, "next": self._next_hint()}
@@ -754,6 +871,8 @@ class Run:
         c.status = DROPPED
         c.reason = f"dropped: {reason.strip() or 'dropped by the AI'}"
         self._log(f"{c.id} {c.reason}")
+        if c.baseline:
+            self._settle_all()
         promoted = self._promote_reserve() if was_kept and self.phase == TUNING else None
         self._maybe_finish()
         out = {"concept_id": c.id, "status": c.status, "phase": self.phase, "next": self._next_hint()}
@@ -789,8 +908,8 @@ class Run:
             elif not self.order(a)[1]:
                 row["note"] = f"not offered: its number is unverified ({unverified_reason(a.unverified)})"
             elif times >= OFFER_ABOVE:
-                row["note"] = (f"not offered: it doesn't deal over {WORTH_CHANGING:.0%} more than your own build with all the totems "
-                               "each can keep up")
+                row["note"] = (f"not offered: it doesn't deal over {WORTH_CHANGING:.0%} more than {self.theirs('your own build')} with all "
+                               "the totems each can keep up")
             else:
                 row["note"] = f"not offered: under {OFFER_ABOVE:g}x the answer"
             rows.append(row)
@@ -976,6 +1095,47 @@ def loses_with_totems(total: float | None, theirs: float | None) -> bool:
     """Whether a build that deals `total` with all its totems up may not go before the user's own, which keeps up several
     and deals `theirs` (None when theirs doesn't, or a number is missing: then this rule says nothing)."""
     return total is not None and theirs is not None and not beats(total, theirs)
+
+
+def all_totems_first(one: Any, many: Any, passes: Any = None) -> bool:
+    """Which of a build's two versions goes first: `many`, made for several totems, or `one`, made for one (compared by
+    its version whose mana lasts; without one, `many`). passes(Boss DPS, all totems' damage): whether a version beats the
+    build the user gave on both; None without such a build. One that does goes before one that doesn't, and when both
+    do the higher Boss DPS decides, as everywhere in a run. Otherwise `many` when it deals over WORTH_CHANGING more with all
+    totems up."""
+    score, total = counted(one), totems_total(one)
+    if not score:
+        return True
+    more, all_up = counted(many), totems_total(many)
+    ok = (passes(score, total), passes(more, all_up)) if passes else (False, False)
+    if all(ok):
+        return (more or 0) > score
+    return ok[1] if any(ok) else beats(all_up, total)
+
+
+def put_first(a: Attempt, passes: Any = None) -> None:
+    """all_totems_first, done: the version that goes first becomes the build, the other its other_totems."""
+    both = versions(a)
+    if both and all_totems_first(*both, passes) != bool(a.made_for):
+        other, mine = a.other_totems, as_version(a)
+        for k in VERSION_FIELDS:
+            setattr(a, k, other.get(k))
+        a.other_totems = mine
+
+
+def totem_deals(result: dict[str, Any], dps: float) -> tuple[int, float] | None:
+    """(how many totems a scored build keeps up, what they deal together): each one's hits, and damage over time once.
+    None when no totem uses its main skill."""
+    def num(x: Any) -> float:
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else 0.0
+
+    raw, split = result.get("totem"), result.get("damageSplit")
+    if not isinstance(raw, dict):
+        return None
+    split = split if isinstance(split, dict) else {}
+    keeps = max(1, int(num(raw.get("keeps"))))
+    hits = min(dps, (num(split.get("hit")) + num(split.get("impale"))) * (num(raw.get("times")) or 1))
+    return keeps, round(hits * keeps + dps - hits, 1)
 
 
 _LESS_DAMAGE = re.compile(r"\b(less|reduced|lower|takes?|taken|penetrates?)\b", re.I)

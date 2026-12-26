@@ -16,6 +16,7 @@
 local M = {}
 local manaSustain = require("mana_sustain")
 local weaponSet = require("weapon_set")
+local totem = require("totem")
 local runes = require("runes")
 
 -- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
@@ -731,6 +732,13 @@ local function finite(v)
 	return 0
 end
 
+-- The same for what several totems lack (totem.lua forTotems), a share of what they need: a hundredth of a mana a second,
+-- the least that counts for one totem, is about SHARE_STEP of it.
+local SHARE_STEP = 0.00005
+local function finiteShare(v)
+	return m_floor(v * 1e7 + 0.5) / 1e7
+end
+
 -- The main skill's mana shortfall a second (mana_sustain.lua: cost against regeneration, leech and one mana
 -- flask), 0 when it's within the tolerance or the skill costs no mana.
 local function sustainDeficit(out)
@@ -742,7 +750,9 @@ end
 -- opts.sustain: nil, the shortfall doesn't count (the damage search); "deficit", a smaller shortfall comes
 -- first (the sustain fix); "flag", a build that sustains beats one that doesn't (ranking the variants); "cap", only
 -- a shortfall over opts.allowed_deficit counts (supports on a player's own build).
--- key.deficit is the shortfall whatever the mode (not compared).
+-- "totems" pays for opts.totems totems at once: the shortfall is what they lack, as a share, and the damage what they deal
+-- together. "cap" with opts.totems also counts what they lack over opts.allowed_share.
+-- key.deficit is the shortfall whatever the mode (not compared): one totem's, but for "totems".
 local function makeKey(out, opts)
 	local deficit = finite(sustainDeficit(out))
 	local sustain = 0
@@ -752,6 +762,17 @@ local function makeKey(out, opts)
 		sustain = deficit > 0 and 1 or 0
 	elseif opts.sustain == "cap" then
 		sustain = finite(m_max(0, deficit - opts.allowed_deficit - 1e-3))
+		if opts.totems then
+			local all = totem.forTotems(out, opts.totems, manaSustain.TOLERANCE)
+			sustain = sustain + finiteShare(m_max(0, (all and all.share or 1) - opts.allowed_share))
+		end
+	end
+	local objective = out[opts.objective]
+	if opts.sustain == "totems" then
+		local all = totem.forTotems(out, opts.totems, manaSustain.TOLERANCE, opts.totem_needs)
+		-- (never rounded to nothing: any shortfall is one)
+		deficit = all and (all.paid and 0 or m_max(1e-7, finiteShare(all.share))) or 1
+		sustain, objective = deficit, all and all.total or objective
 	end
 	return {
 		-- (a version in which the build's totem can't use the main skill any more is another build: last of all)
@@ -759,7 +780,7 @@ local function makeKey(out, opts)
 			+ (opts.totem and not (type(out.ExaltTotem) == "table" and out.ExaltTotem.held) and 1e9 or 0),
 		finite(constraintDeficit(out, opts.constraints)),
 		sustain,
-		finite(out[opts.objective]),
+		finite(objective),
 		finite(out.TotalEHP),
 		deficit = deficit,
 	}
@@ -827,6 +848,9 @@ local function readOptions(o)
 	-- skill's cost (fixSustain); 0 turns the fix off.
 	opts.sustain_evaluations = m_max(0, m_min(200000,
 		m_floor(tonumber(o.sustain_evaluations) or m_floor(opts.max_evaluations / 2))))
+	-- How many totems a second version of the build must pay for (payForTotems): the number the player's own build keeps
+	-- up; "own": the number this build keeps up as it comes. nil: no such version, and nothing else changes.
+	opts.totems = o.totems == "own" and "own" or tonumber(o.totems) and m_max(1, m_min(100, m_floor(tonumber(o.totems)))) or nil
 	-- The largest share of the damage that paying for mana may cost: past it, the most damaging build comes first
 	-- and the one that sustains beside it.
 	opts.sustain_max_loss = m_max(0, m_min(1, tonumber(o.sustain_max_loss) or M.SUSTAIN_MAX_LOSS))
@@ -1429,16 +1453,26 @@ local function supportSetup(ctx, b, keepToo)
 	end
 	-- A support another skill has can be used again (the game dropped that limit in 0.3.0). Lineage supports, still
 	-- one per character, are never added.
-	local alternatives, seenNames = {}, {}
+	-- Neither are the ones that let it have one totem only (Splinter Totem): Path of Building counts no splintering.
+	-- Font of Mana works on the totem, not on the skill a totem holds, so it's kept apart (fonts): offered only where
+	-- several totems are paid for.
+	local alternatives, fonts, seenNames = {}, {}, {}
+	local placing = totem.placing(env)
 	for _, id in ipairs(sortedKeys(data.gems)) do
 		local g = data.gems[id]
 		if isSupport(g) and not (g.tags and g.tags.lineage) and not g.grantedEffect.isLineage and type(g.name) == "string"
 			and #g.name <= 80 and g.name:match(GEM_NAME_PATTERN) and not seenNames[g.name] and not besideKept(g)
 			and not (ctx.limitedSupportReason and ctx.limitedSupportReason(g))
 			and not (ctx.uncountedSupportReason and ctx.uncountedSupportReason(g, mainSkill))
-			and calcLib.canGrantedEffectSupportActiveSkill(g.grantedEffect, mainSkill) then
-			seenNames[g.name] = true
-			alternatives[#alternatives + 1] = g
+			and not totem.onlyOne(g.grantedEffect) then
+			if calcLib.canGrantedEffectSupportActiveSkill(g.grantedEffect, mainSkill) then
+				seenNames[g.name] = true
+				alternatives[#alternatives + 1] = g
+			elseif placing and totem.isFont(g.grantedEffect)
+				and calcLib.canGrantedEffectSupportActiveSkill(g.grantedEffect, placing) then
+				seenNames[g.name] = true
+				fonts[#fonts + 1] = g
+			end
 		end
 	end
 	t_sort(alternatives, function(a, b2)
@@ -1449,7 +1483,20 @@ local function supportSetup(ctx, b, keepToo)
 		local gem = sg.gemList[i]
 		original[k] = { gemData = gem.gemData, level = gem.level, quality = gem.quality, payload = payloadGems[i] }
 	end
-	return { sg = sg, mainIndex = mainIndex, positions = positions, alternatives = alternatives, original = original }
+	return { sg = sg, mainIndex = mainIndex, positions = positions, alternatives = alternatives, fonts = fonts, original = original }
+end
+
+-- The setup with Font of Mana offered too.
+local function withFont(setup)
+	local out = {}
+	for k, v in pairs(setup) do
+		out[k] = v
+	end
+	out.alternatives = { unpack(setup.alternatives) }
+	for _, g in ipairs(setup.fonts) do
+		out.alternatives[#out.alternatives + 1] = g
+	end
+	return out
 end
 
 local function stateSignature(gems)
@@ -1642,13 +1689,29 @@ end
 -- with the shortfall first, so nothing gained back is given away (refilling every rare, not only those the fix
 -- touched, won 6% back on an example). Stops at the deadline. Leaves the live build as it ends.
 -- Returns { gems, fixed, before, after, steps }; before/after are the shortfall a second.
-local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
+-- totems: pay for that many at once instead (mana, Spirit and the rest: totem.lua forTotems), judged by what they deal
+-- together. When it can't, it's polished for as many as it did reach; `totems` is that number (1: it wasn't).
+local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline, totems)
 	local sopts = shallowCopy(opts)
-	sopts.sustain = "deficit"
+	sopts.sustain, sopts.totems = totems and "totems" or "deficit", totems
+	local least = totems and SHARE_STEP or 0.01 -- (the least that counts as mana gained or lost)
+	local function message(short)
+		return totems and string.format("paying for %d totems (%.0f%% short)", totems, m_min(short, 1) * 100)
+			or string.format("fixing mana sustain (%.1f a second short)", short)
+	end
 	local useFull = opts.objective == "FullDPS"
 	local function measure(override)
 		tracker.evaluations = tracker.evaluations + 1
 		return makeKey(build.calcsTab:GetMiscCalculator()(override, useFull), sopts)
+	end
+	local function countFrom(n) -- the shortfall as shares of what n totems need as the build is now
+		sopts.totems = n
+		local all = totem.forTotems(build.calcsTab:GetMiscCalculator()(nil, useFull), n, manaSustain.TOLERANCE)
+		tracker.evaluations = tracker.evaluations + 1
+		sopts.totem_needs = all and all.needs
+	end
+	if totems then
+		countFrom(totems)
 	end
 	gems = gems and { unpack(gems) } or nil
 	local cur = measure(nil)
@@ -1656,7 +1719,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 	local steps = 0
 	local gemsChanged = false
 	local function progress()
-		tracker.progress(steps, steps + 1, string.format("fixing mana sustain (%.1f a second short)", cur.deficit))
+		tracker.progress(steps, steps + 1, message(cur.deficit))
 	end
 	-- Every possible change, by a signature: {sig, target, move, run, rate, ehp, gain, version}. `run` measures
 	-- the build with the change made (and leaves the live build as it was). A change is measured again only
@@ -1666,7 +1729,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 		local key = c.run()
 		progress()
 		local gain = cur.deficit - key.deficit
-		if key[1] > cur[1] or key[2] > cur[2] or gain < 0.01 then
+		if key[1] > cur[1] or key[2] > cur[2] or gain < least then
 			changes[c.sig] = nil
 			return
 		end
@@ -1747,7 +1810,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 				local key = measure({ repSlotName = weaponSet.slot(r.slot), repItem = makeItem(withMods(r, rest)) })
 				progress()
 				local loss = cur[4] - key[4]
-				if key.deficit <= cur.deficit + 0.01 and key[1] <= cur[1] and key[2] <= cur[2]
+				if key.deficit <= cur.deficit + least and key[1] <= cur[1] and key[2] <= cur[2]
 					and (not weakestLoss[mod.type] or loss < weakestLoss[mod.type]) then
 					weakest[mod.type], weakestLoss[mod.type] = j, loss
 				end
@@ -1814,7 +1877,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 			scanRunes(slotName)
 		end
 	end
-	tracker.progress(0, 1, string.format("fixing mana sustain (%.1f a second short)", cur.deficit), true)
+	tracker.progress(0, 1, message(cur.deficit), true)
 	scanAll()
 	local rescanned = true
 	while cur.deficit > 0 and not past(tracker, deadline) do
@@ -1840,7 +1903,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 			end
 			steps, version = steps + 1, version + 1
 			cur = measure(nil)
-			tracker.progress(steps, steps + 1, string.format("fixing mana sustain (%.1f a second short)", cur.deficit), true)
+			tracker.progress(steps, steps + 1, message(cur.deficit), true)
 			-- a support swap changes which swaps fit (every other change is measured again when it comes up); a
 			-- rare's change, that rare's own choices
 			if c.move.gems then
@@ -1853,10 +1916,20 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 			rescanned = false
 		end
 	end
+	local reached = totems
+	if totems and cur.deficit > 0 then
+		tracker.evaluations = tracker.evaluations + 1
+		local info = build.calcsTab:GetMiscCalculator()(nil, useFull).ExaltTotem
+		reached = m_min(totems, type(info) == "table" and info.keeps or 1)
+		if reached > 1 then
+			countFrom(reached)
+			cur = measure(nil)
+		end
+	end
 	local polishStart = tracker.evaluations
 	if cur.deficit == 0 and not past(tracker, deadline) then
 		-- polish: win damage back without giving up sustain (a smaller shortfall always comes first)
-		if setup and gems and gemsChanged then
+		if setup and gems and (gemsChanged or totems) then
 			local one = shallowCopy(sopts)
 			one.top_n = 1
 			local beam = tuneSupports(ctx, setup, one, tracker, deadline, gems, "sustain: supports", 1)
@@ -1870,7 +1943,7 @@ local function fixSustain(ctx, rares, setup, gems, opts, tracker, deadline)
 		cur = measure(nil)
 	end
 	return { gems = gems, fixed = cur.deficit == 0, before = before, after = cur.deficit, steps = steps,
-		polish = tracker.evaluations - polishStart }
+		polish = tracker.evaluations - polishStart, totems = reached }
 end
 
 ---------------------------------------------------------------------------
@@ -2411,6 +2484,13 @@ function M.optimize(b, options, ctx)
 	tracker.progress(0, 1, "scoring the input build", true)
 	local input = summary(ctx.assemble(b), ctx, opts)
 	opts.totem = type(input.totem) == "table" and input.totem.held or nil
+	-- (an imported code's own number is the one it was loaded with: its first build here has bare rares)
+	local totems = opts.totems
+	if totems == "own" then
+		totems = ctx.ownTotems or type(input.totem) == "table" and input.totem.keeps or 1
+	end
+	opts.totems = totems and totems > 1 and totems or nil
+	local totemLimit = opts.totems and type(input.totem) == "table" and totem.limit(input.totem) or 1
 	-- the build's own runes (an imported build's, soul cores too) give way to the rule's (runes.lua): the
 	-- optimizer fills every socket the same way for every build
 	if b.runes then
@@ -2657,7 +2737,8 @@ function M.optimize(b, options, ctx)
 		states[#states + 1] = { gems = false, rares = maxRares, opts = rankOpts, runes = maxRunes }
 	end
 	local variants = {}
-	for v, st in ipairs(states) do
+	-- one version, rebuilt and scored: the v-th of `count`, its attribute trials stopping at `deadline`
+	local function scored(st, v, count, deadline)
 		local gems = st.gems
 		local changedItems = {}
 		for _, r in ipairs(st.rares) do
@@ -2665,15 +2746,15 @@ function M.optimize(b, options, ctx)
 				changedItems[#changedItems + 1] = itemSpecOut(r)
 			end
 		end
-		tracker.progress(v - 1, #states, string.format("scoring variants %d/%d", v, #states), true)
+		tracker.progress(v - 1, count, string.format("scoring variants %d/%d", v, count), true)
 		local state = gems and supportStateFor(setup, gems) or nil
 		local payload = variantPayload(b, st.rares, mainIndex, state, st.runes)
 		local nodes, cut
 		-- out of time, the variant keeps the build's setting (the trials stop, the variants are all scored);
 		-- a pick never gives up sustain for damage (the sustain fix keeps its shortfall first)
 		payload.attribute_preference, payload.attribute_split, nodes, cut = pickAttributes(ctx, payload, st.opts,
-			tracker.start + opts.time_budget_s + fixTime - assembleTime * (#states - v + 1), function()
-				tracker.progress(v - 1, #states, string.format("scoring variants %d/%d", v, #states))
+			deadline, function()
+				tracker.progress(v - 1, count, string.format("scoring variants %d/%d", v, count))
 			end)
 		tracker.timedOut = tracker.timedOut or cut
 		local result = ctx.assemble(payload)
@@ -2681,7 +2762,9 @@ function M.optimize(b, options, ctx)
 		local report, met = constraintReport(out, opts.constraints)
 		local xml = build:SaveDB("exalt-engine")
 		local key = makeKey(out, rankOpts)
-		variants[#variants + 1] = {
+		local all = opts.totems and totem.forTotems(out, opts.totems, manaSustain.TOLERANCE)
+		local totemsPaid = all and { target = opts.totems, paid = all.paid, short = object(all.short), total = all.total } or nil
+		return {
 			key = key,
 			searchKey = makeKey(out, opts), -- as the damage search ranks it
 			order = v,
@@ -2705,22 +2788,31 @@ function M.optimize(b, options, ctx)
 			constraints_met = met,
 			constraint_report = report,
 			xml = xml,
+			totems = totemsPaid,
 		}
+	end
+	for v, st in ipairs(states) do
+		variants[v] = scored(st, v, #states, tracker.start + opts.time_budget_s + fixTime - assembleTime * (#states - v + 1))
 	end
 	-- The main skill stays the build's own, by name: a version whose main skill changed (a group moved
 	-- under it) is no answer for this build, so it is left out. An imported build's is the one its code
 	-- has (ctx.mainSkillName), others' the input's.
 	local mainSkill, changedMain = ctx.mainSkillName or input.mainSkill, nil
+	local function changedTo(variant) -- what it scores instead, nil when it's still the build's own
+		local got = variant.result and variant.result.mainSkill
+		if opts.totem and not (variant.result and variant.result.totem and variant.result.totem.held) then
+			return tostring(got) .. " without its totem"
+		end
+		return got ~= mainSkill and (got and tostring(got) or "no skill") or nil
+	end
 	if mainSkill then
 		local kept = {}
 		for _, variant in ipairs(variants) do
-			local got = variant.result and variant.result.mainSkill
-			if opts.totem and not (variant.result and variant.result.totem and variant.result.totem.held) then
-				changedMain = changedMain or (tostring(got) .. " without its totem")
-			elseif got == mainSkill then
-				kept[#kept + 1] = variant
+			local other = changedTo(variant)
+			if other then
+				changedMain = changedMain or other
 			else
-				changedMain = changedMain or (got and tostring(got) or "no skill")
+				kept[#kept + 1] = variant
 			end
 		end
 		if #kept == 0 and changedMain then
@@ -2771,6 +2863,72 @@ function M.optimize(b, options, ctx)
 	for _, variant in ipairs(variants) do
 		variant.key, variant.order, variant.searchKey = nil, nil, nil
 	end
+	local searched, stoppedEarly, timedOut = tracker.evaluations, tracker.stoppedEarly, tracker.timedOut
+
+	-- 8. A second version, for a build that keeps up several totems: everything above pays for one. From the most
+	-- damaging gear again, with its own evaluations and its own time net, pay for all of them (fixSustain's totems). It
+	-- comes back beside the variants, never among them: which one goes first is the caller's to say.
+	local allTotems
+	if opts.totems and opts.objective == "CombinedDPS" and opts.sustain_evaluations > 0 then
+		local start = now()
+		-- pays for `wanted` totems, or as many as it can: what fixSustain says of it and the version, when it keeps up
+		-- several. nil when only one may stand
+		local function payFor(wanted)
+			local from = copyRares(maxRares)
+			ctx.assemble(variantPayload(b, from, mainIndex, best and supportStateFor(setup, best.gems), maxRunes))
+			liveRunes = copyRunes(maxRunes)
+			local info = (build.calcsTab.mainOutput or {}).ExaltTotem
+			-- (no more than may stand: the number is the player's own build's, and this one may have a lower limit)
+			local target = type(info) == "table" and info.bond and m_min(wanted, m_max(totemLimit, totem.limit(info))) or 1
+			if target < 2 then
+				return nil
+			end
+			local live
+			if setup and best then
+				live = withFont(setup)
+				live.sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
+				if not live.sg or #live.sg.gemList ~= #setup.sg.gemList then
+					live = nil
+				end
+			end
+			local net = now() + opts.time_budget_s
+			local paid = fixSustain(ctx, from, live, live and best.gems, opts, tracker,
+				{ evals = tracker.evaluations + opts.sustain_evaluations, time = net }, target)
+			paid.target = target
+			if paid.totems < 2 or tracker.timedOut then
+				return paid
+			end
+			local payOpts = shallowCopy(opts)
+			payOpts.sustain, payOpts.totems = "totems", paid.totems
+			local variant = scored({ gems = setup and (paid.gems or (best and best.gems)) or false, rares = from,
+				role = "all totems", opts = payOpts, runes = copyRunes(liveRunes) }, 1, 1, net + opts.time_budget_s / 4)
+			local keeps = variant.result and variant.result.totem and variant.result.totem.keeps or 1
+			if keeps < 2 or (mainSkill and changedTo(variant)) then
+				return paid
+			end
+			variant.key, variant.order, variant.searchKey = nil, nil, nil
+			local all = totem.forTotems(build.calcsTab.mainOutput, keeps, manaSustain.TOLERANCE)
+			return paid, variant, all and all.total or 0
+		end
+		tracker.timedOut = false
+		local paid, variant, total = payFor(opts.totems)
+		if paid then
+			allTotems = { target = opts.totems, reached = paid.totems, changes_made = paid.steps, polish_evaluations = paid.polish }
+			if paid.totems > 1 and paid.totems < paid.target and not tracker.timedOut then
+				-- what it changed on the way to a number it can't pay for stays in the build: start again for the number it
+				-- can, once, and keep the better one
+				local again, other, more = payFor(paid.totems)
+				if other and not tracker.timedOut and (not variant or more > total) then
+					variant = other
+					allTotems.reached, allTotems.changes_made, allTotems.polish_evaluations = again.totems, again.steps, again.polish
+				end
+			end
+			allTotems.timed_out = tracker.timedOut or nil
+			allTotems.variant = variant
+			allTotems.evaluations = tracker.evaluations - searched
+			allTotems.elapsed_s = m_floor((now() - start) * 1000 + 0.5) / 1000
+		end
+	end
 	tracker.progress(1, 1, "done", true)
 	return {
 		input = input,
@@ -2779,10 +2937,11 @@ function M.optimize(b, options, ctx)
 		main_skill_changed = changedMain and true or nil, -- some versions were left out for it
 		conditions = conditions,
 		sustain = sustain,
-		evaluations = tracker.evaluations,
+		all_totems = allTotems, -- the version that pays for several totems (`variant`), when there is one
+		evaluations = searched,
 		elapsed_s = m_floor(tracker.elapsed() * 1000 + 0.5) / 1000,
-		stopped_early = tracker.stoppedEarly,
-		timed_out = tracker.timedOut,
+		stopped_early = stoppedEarly,
+		timed_out = timedOut,
 		options = object({
 			item_level = opts.item_level, roll = opts.roll, objective = opts.objective, top_n = opts.top_n,
 			time_budget_s = opts.time_budget_s, max_evaluations = opts.max_evaluations, fill_empty_slots = opts.fill_empty_slots,
@@ -2872,6 +3031,10 @@ function M.ownSupports(b, options, ctx)
 	tracker.evaluations = tracker.evaluations + 1
 	local asIs = build.calcsTab:GetMiscCalculator()(nil, useFull)
 	opts.totem = type(asIs.ExaltTotem) == "table" and asIs.ExaltTotem.held or nil
+	-- (a build that keeps up several totems must still pay for them all)
+	local keeps = opts.totems == "own" and type(asIs.ExaltTotem) == "table" and asIs.ExaltTotem.keeps or 1
+	opts.totems = keeps > 1 and keeps or nil
+	local ownShare = opts.totems and totem.forTotems(asIs, opts.totems, manaSustain.TOLERANCE).share
 	local own = makeKey(asIs, opts)
 	out.own = { objective = own[4], deficit = own.deficit }
 	if own[4] <= 0 then
@@ -2900,6 +3063,9 @@ function M.ownSupports(b, options, ctx)
 		end
 	end
 	setup = supportSetup(ctx, b, stays)
+	if setup and opts.totems then
+		setup = withFont(setup)
+	end
 	if not setup or #setup.alternatives == 0 then
 		return done()
 	end
@@ -2907,6 +3073,7 @@ function M.ownSupports(b, options, ctx)
 	local function search(role, sustain, share)
 		local sopts = shallowCopy(opts)
 		sopts.allowed_short, sopts.allowed_deficit, sopts.sustain = short, own.deficit, sustain
+		sopts.allowed_share = ownShare or nil
 		local deadline = { evals = tracker.evaluations + opts.max_evaluations, time = tracker.start + opts.time_budget_s * share }
 		local message = role == "lasts" and "trying supports whose mana lasts" or "trying other supports"
 		local found = tuneSupports(ctx, setup, sopts, tracker, deadline, nil, message, 2)[1]
