@@ -536,6 +536,9 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
             + text(u.unverified, 300)));
         }
       }
+      for (const u of Array.isArray(data.totem_rivals) ? data.totem_rivals : []) {
+        if (u && u.concept) notes.push(note('info', 'One totem', `${text(u.concept, 300)} (${fmt(u.score)}). ${text(u.note, 300)}`));
+      }
       if (data.thin && data.thin.note) notes.push(note('warn', 'Data', text(data.thin.note)));
       notes.push(...choiceNotes(r.choices, r.choice_passives));
       notes.push(...split.gaps);

@@ -18,6 +18,7 @@ local json = boot.json
 local optimizer = require("optimizer")
 local perSecond = require("per_second")
 local manaSustain = require("mana_sustain")
+local totem = require("totem")
 local runes = require("runes")
 local questRewards = require("quest_rewards")
 
@@ -854,7 +855,7 @@ local function addSkills(groups, warnings)
 		if #build.skillsTab.socketGroupList == before then
 			table.insert(warnings, "skill group could not be parsed: " .. table.concat(lines, " | "))
 		else
-			pasted[#pasted + 1] = { sg = sg, gems = group.gems or {} }
+			pasted[#pasted + 1] = { sg = sg, gems = group.gems or {}, held = group.held }
 			if group.full_dps ~= nil then
 				sg.includeInFullDPS = group.full_dps == true -- PoB's "Include in Full DPS"
 			end
@@ -883,6 +884,17 @@ local function addSkills(groups, warnings)
 			local got = gem.gemData and gem.gemData.name
 			if asked and got and looseName(asked) ~= looseName(got) then
 				table.insert(warnings, "note: gem '" .. asked .. "' was matched to '" .. got .. "'")
+			end
+		end
+	end
+	-- A skill a totem uses comes second, after the totem's gem: the group's main skill is the held gem's own.
+	for _, p in ipairs(pasted) do
+		local gem = p.held and p.sg.gemList[2]
+		for i, skill in ipairs(gem and p.sg.displaySkillList or {}) do
+			local effect = skill.activeEffect
+			if effect and effect.srcInstance == gem and gem.gemData and effect.grantedEffect == gem.gemData.grantedEffect then
+				p.sg.mainActiveSkill, p.sg.mainActiveSkillCalcs = i, i
+				break
 			end
 		end
 	end
@@ -1179,6 +1191,13 @@ end
 -- gem like Herald of Blood (its Bleeding bonus) can look useless when it isn't. Cached per gem level.
 local unmodelledCache = {}
 
+-- Lines Exalt Engine counts itself (totem.lua).
+local COUNTED_HERE = {
+	["ancestral_warrior_totem_total_use_time_%_as_idle_after_animation"] = true,
+	["allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana"] = true,
+	["font_of_mana_radius"] = true, -- (one line says both)
+}
+
 -- stageStat: a main skill's "per additional stage" stat while its number leaves stages out (per_second.lua).
 local function unmodelledLines(gem, stageStat)
 	local effect = gem.gemData and gem.gemData.grantedEffect
@@ -1196,7 +1215,7 @@ local function unmodelledLines(gem, stageStat)
 				for _, line in ipairs(okDesc and descriptions or {}) do
 					local stat = lineMap and lineMap[line]
 					local counted = statSet.statMap and statSet.statMap[stat] or data.skillStatMap[stat]
-					if stat and (not counted or stat == stageStat) then
+					if stat and (not counted or stat == stageStat) and not COUNTED_HERE[stat] then
 						lines[#lines + 1] = line
 					end
 				end
@@ -1214,14 +1233,16 @@ end
 local function collectUnmodelled()
 	local found, seen, mainLines, mainChecked = {}, {}, nil, false
 	local main = build.mainSocketGroup and build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local info = (build.calcsTab.mainOutput or {}).ExaltTotem
+	local usedGem = info and info.held and build.calcsTab.mainEnv.player.mainSkill.activeEffect.srcInstance
 	for _, sg in ipairs(build.skillsTab.socketGroupList or {}) do
 		if sg.enabled ~= false and not sg.source then
 			for _, gem in ipairs(sg.gemList or {}) do
 				local name = gem.gemData and gem.gemData.name
 				local isSupport = gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support
-				local mainActive = sg == main and not isSupport
+				local mainActive = sg == main and not isSupport and (not usedGem or gem == usedGem)
 				if mainActive and gem.enabled ~= false and name and not mainChecked then
-					-- the main skill is the group's first active gem; any other active gem is checked as below
+					-- the main skill is the group's first active gem (or the one its totem holds); any other active gem is checked as below
 					mainChecked, seen[name] = true, true
 					local perUse = build.calcsTab.mainOutput and build.calcsTab.mainOutput.ExaltPerUse
 					local known = type(perUse) == "table" and perUse.stages and perSecond.STAGES[perUse.id]
@@ -1306,6 +1327,10 @@ local function mainResourceNeed()
 	if not (skill and skill.activeEffect and skill.activeEffect.grantedEffect) then
 		return nil
 	end
+	-- (with Ancestral Bond placing a totem takes no charges)
+	local placing = totem.placing(env)
+	local placingEffect = placing and placing.activeEffect.grantedEffect
+	local free = placing and env.player.modDB:Flag(nil, "AncestralBond")
 	local effects = {}
 	for _, effect in ipairs(skill.effectList or { skill.activeEffect }) do
 		effects[#effects + 1] = effect.grantedEffect
@@ -1317,10 +1342,11 @@ local function mainResourceNeed()
 		end
 	end
 	for _, granted in ipairs(effects) do
-		for _, statSet in ipairs(granted and granted.statSets or {}) do
+		for _, statSet in ipairs(granted and not (free and granted == placingEffect) and granted.statSets or {}) do
 			for _, stat in ipairs(statSet.constantStats or {}) do
 				if RESOURCE_STATS[stat[1]] then
-					return { words = RESOURCE_STATS[stat[1]], amount = stat[2], neededBy = granted.name }
+					return { words = RESOURCE_STATS[stat[1]], amount = stat[2], neededBy = granted.name,
+						placing = placing and granted == placingEffect or nil }
 				end
 			end
 			for _, stat in ipairs(statSet.stats or {}) do  -- a level-dependent amount (e.g. Skyfall's Glory)
@@ -1480,6 +1506,7 @@ local function collectManaSustain(out)
 	return { costPerSecond = s.costPerSecond, regen = s.regen, leech = s.leech, income = s.income,
 		deficit = s.deficit, manaDeficit = s.manaDeficit, costPerUse = s.costPerUse, pool = s.pool, life = s.life,
 		energyShield = s.energyShield, battery = s.battery, castSpeedCost = s.castSpeedCost, channelShare = s.channelShare,
+		placing = s.placing, font = s.font and { perSecond = s.font.perSecond } or nil, needsFont = s.needsFont,
 		flask = flask and { name = flask.name, default = flask.default, perUse = flask.perUse,
 			chargesPerUse = flask.chargesPerUse, chargesPerSecond = flask.chargesPerSecond,
 			perSecond = flask.perSecond, full = flask.full, blocked = flask.blocked, stripped = flask.stripped,
@@ -1502,6 +1529,7 @@ local function collectResourceNeed()
 		neededBy = found.neededBy,
 		resource = words[1] == "glory" and "Glory" or table.concat(names, " or "),
 		amount = found.amount,
+		placing = found.placing, -- spent to place each totem, not on every use
 		glory = words[1] == "glory",
 		sources = {},
 	}
@@ -1693,6 +1721,7 @@ local function collectStats()
 		resourceNeed = okNeed and resourceNeed or nil,
 		damageSplit = okSplit and split or nil,
 		perUse = perUse,
+		totem = type(out.ExaltTotem) == "table" and out.ExaltTotem or nil, -- a totem uses the main skill (totem.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,
 		manaSustain = okSustain and sustain or nil,
@@ -1786,6 +1815,11 @@ local function assemble(b)
 	build.buildFlag = true
 	frame()
 	local result = collectStats()
+	for _, group in ipairs(b.skills or {}) do
+		if group.main and group.held and not (result.totem and result.totem.held) then
+			result.playability.totemLost = group.gems[1].name -- its totem can't use the main skill
+		end
+	end
 	-- one point over, all quests done: the league's bonus point, which the server's own note explains
 	local leaguePoint = result.passivePointsUsed == result.passivePointsAvailable + 1
 		and result.levelNeededForPassives == result.level + 1
@@ -2062,7 +2096,8 @@ local function xmlPayload()
 		for k, gem in ipairs(sg.gemList) do
 			gems[k] = { name = gemName(gem), level = gem.level, quality = gem.quality }
 		end
-		skills[i] = { main = (i == build.mainSocketGroup), gems = gems }
+		local info = i == build.mainSocketGroup and (build.calcsTab.mainOutput or {}).ExaltTotem
+		skills[i] = { main = (i == build.mainSocketGroup), gems = gems, held = info and info.held or nil }
 	end
 	return {
 		class = spec.curClassName,

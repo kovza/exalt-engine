@@ -1394,6 +1394,9 @@ def test_why_the_answer_was_picked():
         def unverified_rivals(self, answer):
             return self.rivals
 
+        def totem_rivals(self, answer):
+            return []
+
         def order(self, a):
             return True, tuning.counted(a) is not None, 0.0
 

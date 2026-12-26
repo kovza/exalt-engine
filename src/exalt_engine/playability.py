@@ -29,7 +29,7 @@ PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tre
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
 # Problems the optimizer can't fix (it changes rares and supports, never passives, weapons or gem levels).
-STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level"})
+STRUCTURAL = frozenset({"passive_points", "weapon_set_points", "ascendancy_points", "weapon", "disabled", "gem_level", "totem"})
 
 # PoB's disable reasons that are about the equipped weapons (CalcActiveSkill.lua); others are shown as they are.
 _WEAPON_REASONS = frozenset({"Main Hand weapon is not usable with this skill", "Off Hand weapon is not usable with this skill",
@@ -37,6 +37,13 @@ _WEAPON_REASONS = frozenset({"Main Hand weapon is not usable with this skill", "
 
 _ATTRIBUTE = {"Str": "strength", "Dex": "dexterity", "Int": "intelligence"}
 _POOL = {"mana": "mana", "life": "life", "es": "energy shield", "rage": "rage"}
+
+# What each totem gem that holds a skill can use, by the game's own texts.
+TOTEM_USES = {
+    "Ancestral Warrior Totem": "it uses mace attacks only, and none that are channelled, triggered or have a cooldown",
+    "Spell Totem": "it uses spells only, and none that are triggered or have a cooldown",
+    "Mortar Cannon": "it fires grenades only, and none that are triggered",
+}
 
 # Stats that describe damage: a build that isn't playable reports none of them.
 DAMAGE_STATS = ("combined_dps", "hit_dps", "dot_dps", "average_hit", "uses_per_second", "crit_chance_pct",
@@ -119,6 +126,11 @@ def problems(summary: dict[str, Any], readout: dict[str, Any] | None, main_skill
             f"{skill} {need}, and the {'off hand' if off else 'main hand'} holds {held} (Path of Building: {reason})")})
     elif reason:
         out.append({"kind": "disabled", "text": f"Path of Building disables {skill}: {reason}"})
+    if p.get("totemLost"):
+        out.append({"kind": "totem", "text": (
+            f"its {p['totemLost']} can't use {skill} as it is here: {TOTEM_USES.get(p['totemLost'], 'no totem uses a triggered skill')}. "
+            "Change the skill, or a support that " + ("" if p["totemLost"] == "Mortar Cannon" else "gives it a cooldown or ")
+            + "has it triggered")})
     for short in p.get("costShort") or []:
         cost, have = _n(short.get("cost")), _n(short.get("available"))
         pool = _POOL.get(short.get("pool"), str(short.get("pool")))

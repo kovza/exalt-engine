@@ -753,7 +753,9 @@ local function makeKey(out, opts)
 		sustain = finite(m_max(0, deficit - opts.allowed_deficit - 1e-3))
 	end
 	return {
-		finite(requirementDeficit(out, opts.allowed_short)),
+		-- (a version in which the build's totem can't use the main skill any more is another build: last of all)
+		finite(requirementDeficit(out, opts.allowed_short))
+			+ (opts.totem and not (type(out.ExaltTotem) == "table" and out.ExaltTotem.held) and 1e9 or 0),
 		finite(constraintDeficit(out, opts.constraints)),
 		sustain,
 		finite(out[opts.objective]),
@@ -2092,10 +2094,13 @@ function M.conditions(config, ctx)
 	local configTab = build.configTab
 	local input = configTab.input
 	local corpus
+	-- (with a totem using the main skill one totem is counted, whatever this is set to: lua/totem.lua)
+	local output = build.calcsTab and build.calcsTab.mainOutput
+	local oneTotem = output and output.ExaltTotem
 	for _, key in ipairs(sortedKeys(config)) do
 		local value = config[key]
 		local opt = ctx.configOption(key)
-		if opt and configTab.varControls[key] and ctx.checkConfigValue(key, value) and value ~= configTab.defaultState[key] then
+		if opt and not (oneTotem and key == "TotemsSummoned") and configTab.varControls[key] and ctx.checkConfigValue(key, value) and value ~= configTab.defaultState[key] then
 			local label = cleanLabel(opt.label)
 			local mods = optionMods(opt, value)
 			local used = conditionUsed(opt, mods)
@@ -2212,11 +2217,12 @@ local function variantChanges(rares, setup, gems)
 	return changes
 end
 
+-- (a totem's gem comes before the skill it holds)
 local function mainSupportNames(b, mainIndex, payload)
 	local names = {}
 	local group = mainIndex and payload.skills and payload.skills[mainIndex]
 	for i, gem in ipairs(group and group.gems or {}) do
-		if i > 1 then
+		if i > (group.held and 2 or 1) then
 			names[#names + 1] = gem.name
 		end
 	end
@@ -2403,6 +2409,7 @@ function M.optimize(b, options, ctx)
 
 	tracker.progress(0, 1, "scoring the input build", true)
 	local input = summary(ctx.assemble(b), ctx, opts)
+	opts.totem = type(input.totem) == "table" and input.totem.held or nil
 	-- the build's own runes (an imported build's, soul cores too) give way to the rule's (runes.lua): the
 	-- optimizer fills every socket the same way for every build
 	if b.runes then
@@ -2707,7 +2714,9 @@ function M.optimize(b, options, ctx)
 		local kept = {}
 		for _, variant in ipairs(variants) do
 			local got = variant.result and variant.result.mainSkill
-			if got == mainSkill then
+			if opts.totem and not (variant.result and variant.result.totem and variant.result.totem.held) then
+				changedMain = changedMain or (tostring(got) .. " without its totem")
+			elseif got == mainSkill then
 				kept[#kept + 1] = variant
 			else
 				changedMain = changedMain or (got and tostring(got) or "no skill")
@@ -2861,6 +2870,7 @@ function M.ownSupports(b, options, ctx)
 	applyGems(setup, original)
 	tracker.evaluations = tracker.evaluations + 1
 	local asIs = build.calcsTab:GetMiscCalculator()(nil, useFull)
+	opts.totem = type(asIs.ExaltTotem) == "table" and asIs.ExaltTotem.held or nil
 	local own = makeKey(asIs, opts)
 	out.own = { objective = own[4], deficit = own.deficit }
 	if own[4] <= 0 then

@@ -35,7 +35,8 @@ ENEMY_STAT_KEYS = frozenset({
 #      "can't sustain" (life or energy shield costs included) makes a number unverified again
 #   5: every socket filled by one rule (lua/runes.lua: common runes at the best tier), an imported build's own
 #      runes and soul cores replaced
-#   6: a totem's mana cost counted for keeping it up, not for placing totems nonstop; when paying for mana costs
+#   6: a skill a totem uses scored as one totem's (lua/totem.lua): the wait between an Ancestral Warrior Totem's
+#      attacks, its bonuses and ailments for one totem, its mana at every use, Font of Mana; when paying for mana costs
 #      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains;
 #      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted
 SCORE_VERSION = 6
