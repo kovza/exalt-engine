@@ -589,6 +589,7 @@ class _Importer:
             "config": config,
             "runes": self.runes or None,
             "why": IMPORTED_WHY,
+            "weapon_set": 2 if weapon_set == 2 else None,
             "set1_passives": tree_info["set1"],
             "set2_passives": tree_info["set2"],
             "path_jewels": tree_info["path_jewels"],

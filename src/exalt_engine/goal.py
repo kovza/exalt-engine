@@ -38,7 +38,8 @@ ENEMY_STAT_KEYS = frozenset({
 #   6: a skill a totem uses scored as one totem's (lua/totem.lua): the wait between an Ancestral Warrior Totem's
 #      attacks, its bonuses and ailments for one totem, its mana at every use, Font of Mana; when paying for mana costs
 #      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains;
-#      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted
+##      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted; an
+#      import used in weapon set 2 scored in set 2 (Rigwald's Ferocity)
 SCORE_VERSION = 6
 
 

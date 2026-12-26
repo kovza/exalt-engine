@@ -87,6 +87,16 @@ def test_attribute_split_counts_are_checked():
             CandidateBuild.model_validate({**BASE, "attribute_split": bad})
 
 
+def test_the_weapon_set_is_the_importers_and_reaches_the_driver_only_when_set():
+    build = CandidateBuild.model_validate({**BASE, "weapon_set": 2})
+    assert build.to_driver()["weapon_set"] == 2
+    assert build.without_import_only().weapon_set is None  # a build written by hand
+    assert build.without_import_only(only_sets=True).weapon_set == 2  # the start of a refine-meta run
+    assert "weapon_set" not in CandidateBuild.model_validate(BASE).to_driver()
+    with pytest.raises(ValidationError):
+        CandidateBuild.model_validate({**BASE, "weapon_set": 3})
+
+
 def test_weapon_set_fields_are_the_importers_and_reach_the_driver_only_when_set():
     data = {"name": "x", "class": "Ranger", "main_skill": {"name": "Lightning Arrow", "full_dps": True},
             "other_skills": [{"gems": ["Boneshatter"], "full_dps": True, "weapon_sets": [2]},

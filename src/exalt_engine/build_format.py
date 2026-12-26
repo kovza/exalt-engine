@@ -33,10 +33,10 @@ MAX_PASSIVES = 160
 # counts too)
 MAX_SET_PASSIVES = 60
 
-# Import-only fields: what an imported build's two weapon sets use (Path of Building's "Full DPS" adds the
-# skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
+# Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
+# "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
-IMPORT_ONLY_FIELDS = ("set1_passives", "set2_passives", "path_jewels")
+IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels")
 IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets", "totem")
 # The totem gems that use another skill, and how a skill is said to be used by each.
 TOTEM_GEMS = {"Ancestral Warrior Totem": "used by", "Spell Totem": "cast by", "Mortar Cannon": "fired by"}
@@ -136,7 +136,7 @@ class SkillGroup(BaseModel):
     weapon_sets: list[Literal[1, 2]] | None = Field(
         None, min_length=1, max_length=2,
         description="Set by the importer only: the weapon sets the group is used in (1 is the set the build is "
-        "scored with); none means both.")
+        "scored with, which is the game's set 2 when the build's `weapon_set` is 2); none means both.")
 
     @field_validator("weapon_sets")
     @classmethod
@@ -264,14 +264,18 @@ class CandidateBuild(BaseModel):
         "an imported build lists its own runes and soul cores.",
     )
     why: str = Field("", max_length=2000, description="Short note: why this build breaks the game.")
+    weapon_set: Literal[2] | None = Field(
+        None,
+        description="Set by the importer only: 2 when the build is used in weapon set 2 (its set-2 weapons are the "
+        "main weapon slots' here). Rigwald's Ferocity gives other bonuses in each set.")
     set1_passives: list[Union[int, str]] = Field(
         default_factory=list, max_length=MAX_SET_PASSIVES,
-        description="Set by the importer only: which of `passives` are weapon set 1's (they don't count in set 2), "
-        "as `passives` lists them.")
+        description="Set by the importer only: which of `passives` belong to the weapon set the build is scored with "
+        "(the game's set 2 when `weapon_set` is 2; they don't count in the other set), as `passives` lists them.")
     set2_passives: list[Union[int, str]] = Field(
         default_factory=list, max_length=MAX_SET_PASSIVES,
-        description="Set by the importer only: weapon set 2's own passives (they count only in set 2); node ids, or "
-        "'<passive>: <option>' for a choice passive.")
+        description="Set by the importer only: the other weapon set's own passives (they count only there; it's the "
+        "game's set 1 when `weapon_set` is 2); node ids, or '<passive>: <option>' for a choice passive.")
     path_jewels: list[PathJewel] = Field(
         default_factory=list, max_length=len(PATH_JEWELS),
         description="Set by the importer only: the build's From Nothing and Split Personality jewels, which let it "
@@ -361,6 +365,7 @@ class CandidateBuild(BaseModel):
             "items": [item.to_driver() for item in self.items],
             "config": self.config,
             **({"runes": {k: list(v) for k, v in self.runes.items()}} if self.runes else {}),
+            **({"weapon_set": self.weapon_set} if self.weapon_set else {}),
             **({"set1_passives": list(self.set1_passives)} if self.set1_passives else {}),
             **({"set2_passives": list(self.set2_passives)} if self.set2_passives else {}),
             **({"path_jewels": [j.model_dump() for j in self.path_jewels]} if self.path_jewels else {}),
@@ -376,7 +381,7 @@ class CandidateBuild(BaseModel):
         only the weapon-set data goes (an imported build's tree still needs its jewels, and its totem its skill)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            if not (only_sets and key == "path_jewels"):
+            if not (only_sets and key in ("path_jewels", "weapon_set")):
                 data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:
