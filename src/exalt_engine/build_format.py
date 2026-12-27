@@ -22,8 +22,10 @@ _GEM_DIRECTIVE = re.compile(r"(slot|label|weapon set|skillid)\s*:", re.I)
 # Item text that is a property, not a mod; letting it through would fake quality, sockets, etc.
 _ITEM_PROPERTY = re.compile(
     r"^(rarity|quality|sockets|rune|levelreq|item level|implicits|requires|variant|selected variant|corrupted|"
-    r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|talisman tier|evasion|armour|energy shield|"
-    r"ward|spirit)\s*:|^corrupted$|^mirrored$|^unidentified$",
+    r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|catalystquality|talisman tier|evasion|armour|energy shield|"
+    r"ward|spirit)\s*:|^corrupted$|^mirrored$|^unidentified$|"
+    # other ways to write a quality Path of Building reads, its line tags, and mods that only work through quality
+    r"^[^:]*\bquality\]?\s*\([^)]*\)\s*:|^.*[{}]|^.*\bper \d+% quality|^quality does not increase",
     re.I,
 )
 

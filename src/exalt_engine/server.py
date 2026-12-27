@@ -30,7 +30,7 @@ from mcp.server.apps import APP_MIME_TYPE, Apps, ResourcePermissions, client_sup
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Completion, CompletionArgument, CompletionContext, PromptReference, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
 from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, TOTEM_GEMS, CandidateBuild
@@ -75,7 +75,7 @@ build's mana last: say its summary too), and say
 why other concepts lost in their outcome_text terms (too weak is not a setup error).
 Lead with the honest number: the answer's Boss DPS as scored, and one line on why it won (picked_because); an Estimate
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
-mid rolls, uniques at average rolls), not the same items.
+mid rolls and 20% quality, uniques at average rolls), not the same items.
 Tell the user what they can do in plain words ("I can make a sturdier version", "I can save it"), never the names
 of tools or fields. When a check came back incomplete (complete: false), say its tell_user line and move on.
 The goal is maximum damage against a Pinnacle boss; defenses are always shown, not optimized. If the user wants
@@ -1323,8 +1323,9 @@ async def import_pob_code(
         raise ToolError(f"could not import this PoB code: {exc}") from exc
     result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
-    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and item quality is not kept, so the "
-                   "imported build can score a little below the original; the warnings list what changed.")
+    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and rare weapons and armour count at 20% "
+                   "quality (wands, staves and sceptres have none here). Most tree jewels and catalysts aren't kept, so the "
+                   "imported build often scores well below the original; the warnings list what changed.")
     if minion := await _uncounted_minion(result.build):
         out["damage_not_supported"] = _minion_note(minion)
     return out
@@ -1705,7 +1706,7 @@ async def _optimized(
     Returns the winning CandidateBuild and its summary, PoB code, score and the runners-up.
     Re-scoring the winner the normal way means every number the loop compares is one that
     score_build would reproduce. own_code (the code an improve run was given): that build, scored as its own code has it (the build format
-    can't hold its jewels, item quality and more), is one of the versions to choose from (see _with_own_build).
+    can't hold its jewels, its items' own quality and more), is one of the versions to choose from (see _with_own_build).
     totems: also make the version of it that pays for this many totems ("own": as many as it keeps up as it comes); it comes back as
     `other_totems`, for the caller (or, with own_code, _with_own_versions) to say which goes first.
     """
@@ -2693,7 +2694,7 @@ def _kept_own_text(a: Any) -> str:
     return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
             f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
             "it can't be improved: of single changes to it only other supports on its main skill are tried, and versions made here "
-            "leave out most tree jewels, item quality and other things the engine's build format can't hold, and can't "
+            "leave out most tree jewels, quality above 20% and other things the engine's build format can't hold, and can't "
             "roll desecrated, fractured or crafted mods. The build listed beside its code leaves those out too.")
 
 
@@ -3811,6 +3812,14 @@ def _compact(build: dict[str, Any]) -> dict[str, Any]:
     return CandidateBuild.model_validate(build).model_dump(by_alias=True, mode="json", exclude_defaults=True)
 
 
+def _compact_or_saved(build: dict[str, Any]) -> dict[str, Any]:
+    """The same for a report, which also shows old runs: a build today's rules refuse comes as it was saved."""
+    try:
+        return _compact(build)
+    except ValidationError:
+        return build
+
+
 @mcp.tool(title="Close the first pass", annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False))
 async def close_first_pass(run_id: Annotated[str, Field(max_length=40)]) -> dict:
     """Close the first pass: drop concepts under half of the best, keep the best 2 for tuning."""
@@ -4022,7 +4031,7 @@ async def tuning_report(
         result = {
             "concept_id": c.id, "concept": c.name, "idea": c.idea, "skills": c.skills, "round": a.round,
             **({"alternative": True} if c.alternative else {}),
-            "score": a.score, "stats": a.stats, "build": _compact(a.build) if a.build else None,
+            "score": a.score, "stats": a.stats, "build": _compact_or_saved(a.build) if a.build else None,
             "conditions_flagged": _flagged_conditions(a.conditions),
             "conditions_enabled": [x for x in a.conditions if x.get("value") not in (None, False, 0, "")],
             "warnings": a.warnings,
@@ -4511,15 +4520,15 @@ def _picked_because(run: Run, answer: Any) -> str:
 _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Building shows per use, such as Leap Slam, "
               "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
               "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
-              "runes by one rule), so its Boss DPS may be damage per use, "
-              "count all of Worldcutter's stages, need mana it doesn't have or leave sockets empty, and can't be "
+              "runes by one rule; rare weapons and armour at 20% quality), so its Boss DPS may be damage per use, "
+              "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty or leave out quality, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
             "makes it unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with "
-            "common runes by one rule), so some of its Boss DPS numbers "
-            "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have or leave "
-            "sockets empty; start a new run to compare them with new builds")
+            "common runes by one rule; rare weapons and armour at 20% quality), so some of its Boss DPS numbers "
+            "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have, leave "
+            "sockets empty or leave out quality; start a new run to compare them with new builds")
 
 
 def _untuned_note(run: Run, c: Any, a: Any) -> str:
@@ -4665,11 +4674,11 @@ async def make_survivable(
         own_note = None
         theirs = "the user's own build " + ("with other supports" if (a.kept_own or {}).get("swaps") else "as they gave it")
         if a.kept_own and a.kept_own.get("unplayable"):  # no re-tuned copy to compare with
-            own_note = (f"{theirs}, with all its tree jewels, item quality and other things the "
+            own_note = (f"{theirs}, with all its tree jewels, its items' own quality and other things the "
                         "sturdier version leaves out")
         elif a.kept_own:
             own_note = ("the re-tuned version of the user's own build, which is what was made sturdier; "
-                        f"{theirs} scores {a.score:,.0f}, with all its tree jewels, item quality and other things this "
+                        f"{theirs} scores {a.score:,.0f}, with all its tree jewels, its items' own quality and other things this "
                         "version leaves out")
             # the user's own build, kept as they gave it: a sturdier version starts from the engine's copy of it,
             # so it's compared with that copy re-tuned, not with what the copy can't hold

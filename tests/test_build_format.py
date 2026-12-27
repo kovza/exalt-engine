@@ -64,6 +64,14 @@ def test_rejects_bad_input(patch):
         {"items": [{"base": "Feathered Robe", "mods": ["Quality: 1000"]}]},
         {"items": [{"base": "Feathered Robe", "implicits": ["Sockets: S S S S"]}]},
         {"items": [{"base": "Gold Ring", "mods": ["Corrupted"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["Quality (Attack Modifiers): +50%"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["CatalystQuality: 50"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["{range:1}+(10-20) to Strength"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["+30 to Strength{tags:attribute}"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["My Quality (Attribute Modifiers): +500%"]}]},
+        {"items": [{"base": "Gold Ring", "mods": ["[Quality] (Attribute Modifiers): +500%"]}]},
+        {"items": [{"base": "Fortified Hammer", "mods": ["50% increased Attack Speed per 8% Quality"]}]},
+        {"items": [{"base": "Fortified Hammer", "mods": ["Quality does not increase Physical Damage"]}]},
     ],
 )
 def test_rejects_directives_and_item_properties(patch):

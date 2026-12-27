@@ -257,7 +257,8 @@ def test_examples_import(name):
     assert all(isinstance(n, int) for n in build.passives)
     assert build.attribute_preference == "intelligence"
     assert {i.unique for i in build.items if i.unique} == {"Adonia's Ego"}
-    assert result.warnings == []
+    # (these codes are from before rares had 20% quality)
+    assert [w for w in result.warnings if "quality 0% becomes 20%" not in w] == []
     assert result.summary["main_skill"] == "Spark" and result.summary["keystones"] == ["Chaos Inoculation"]
     # The result is plain JSON that validates on its own.
     assert CandidateBuild.model_validate(json.loads(json.dumps(result.to_dict()["build"]))) == build
@@ -334,7 +335,7 @@ def test_features_warnings(features):
     assert warned(features, "tree jewels", "Glimmer Spark")
     assert warned(features, "Third Loop", "Ring 3")
     assert warned(features, "Adonia's Ego", "average rolls")
-    assert warned(features, "Storm Shroud", "quality 20%")
+    assert not warned(features, "Storm Shroud", "quality")  # 20%, as every rare armour piece has here
     assert warned(features, "runes and soul cores count in the build as imported")
     assert not warned(features, "Storm Shroud", "rune/enchant")
     assert warned(features, "Storm Shroud", "crafted")
@@ -740,8 +741,9 @@ ROUND_TRIP_STATS = ("CombinedDPS", "Life", "EnergyShield")
 
 
 def assert_round_trip(xml: str) -> tuple[dict, dict]:
-    original = engine.score_xml(xml)
     imported = import_pob_xml(xml)
+    # its rare armour without quality gets 20% on import (tests/test_quality.py): given to the original too
+    original = engine.score_xml(xml.replace("Quality: 0\n", "Quality: 20\n"))
     rescored = engine.score(imported.candidate().to_driver())
     assert rescored["warnings"] == []
     for stat in ROUND_TRIP_STATS:

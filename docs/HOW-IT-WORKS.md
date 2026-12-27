@@ -237,6 +237,12 @@ cores are scored first ("As imported: X Boss DPS. Under engine rules: Y"), then 
 and the build tuned, and comparisons use the second number. Shaman's bonded rune effects (Wisdom of the Maji) and uniques that
 gain from socketed items, as Path of Building counts them, apply to the rule's runes.
 
+Every rare weapon and armour piece has 20% quality, as uniques already do in Path of Building, since
+currency takes any piece there. It raises a weapon's physical damage and the defences of armour, shields
+and foci. Wands, staves and sceptres get none: in the game their quality only raises that of the skill they
+grant, which isn't counted. An imported rare's own quality becomes 20%, so
+anything above that isn't counted. A pasted code scored as it is keeps its own.
+
 Worldcutter's stages (up to 3, 150% more damage for each one after the first) are scored by Path of
 Building at one stage, unless an imported code has more set. Boss DPS and the ranking use that one-stage number; the figure
 with all three stages every use is shown beside it as "up to", tagged **Estimate**, since how long

@@ -1434,6 +1434,19 @@ def test_a_run_from_before_per_second_scoring_says_so():
     assert "start a new run" in err
 
 
+def test_an_old_runs_report_shows_a_build_todays_rules_refuse():
+    run_id = start()
+    call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", 1000)})
+    old = server._runs().load(run_id)
+    old.score_version = 6
+    line = "{range:1}+(10-20) to Strength"  # taken before, refused now
+    for attempt in old.concepts[0].attempts:
+        attempt.build["items"] = [{"base": "Gold Ring", "slot": "Ring 1", "mods": [line]}]
+    server._runs().save(old)
+    report = call("tuning_report", {"run_id": run_id})
+    assert "20% quality" in report["score_note"] and report["result"]["build"]["items"][0]["mods"] == [line]
+
+
 CONVERTED = {"hit": 2.58, "bleed": 15.14, "cullMultiplier": 1, "reservationMultiplier": 1,
              "perUse": {"damage": 6.878, "rate": 0.375, "source": "own attack time", "ownAttackTime": 2.666}}
 

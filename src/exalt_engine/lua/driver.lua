@@ -21,6 +21,7 @@ local manaSustain = require("mana_sustain")
 local totem = require("totem")
 local weaponSet = require("weapon_set")
 local runes = require("runes")
+local quality = require("quality")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
 
@@ -764,7 +765,7 @@ local function addItems(items, warnings)
 			end
 		end
 		if item then
-			item:BuildModList()
+			quality.apply(item):BuildModList()
 			if spec.slot and spec.slot ~= "" then
 				build.itemsTab:AddItem(item, true)
 				local slot = build.itemsTab.slots[weaponSet.slot(spec.slot)]
@@ -2214,7 +2215,7 @@ local function makeXmlAssemble(req, state)
 			if not item or not item.base then
 				table.insert(warnings, "item '" .. tostring(spec.label or "?") .. "': unknown base type")
 			else
-				item:BuildModList()
+				quality.apply(item):BuildModList()
 				local slot = spec.slot and build.itemsTab.slots[spec.slot]
 				if not slot or slot.nodeId or not build.itemsTab:IsItemValidForSlot(item, spec.slot) then
 					table.insert(warnings, "item '" .. item.name .. "' cannot go in slot '" .. tostring(spec.slot) .. "'")
