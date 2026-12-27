@@ -1,6 +1,6 @@
 [project]
 name = "exalt-engine"
-version = "0.1.2"
+version = "0.1.3"
 description = "MCP server that lets your own AI theorycraft Path of Exile 2 builds and test them with Path of Building's real game math."
 readme = "README.md"
 # Exalt Engine's own code is MIT. Release wheels also bundle Path of Building
