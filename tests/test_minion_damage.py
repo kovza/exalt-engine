@@ -36,8 +36,8 @@ def notes(found):
 @pytest.mark.parametrize(("skill", "kind", "ends"), [
     ("Wolf Pack", "companion", "Path of Building shows what its companion deals (one of them, for a pack)"),
     ("Raise Zombie", "minion", "Path of Building shows what one of its minions deals"),
-    ("Tamed Companion", "companion", "Path of Building shows its damage once its beast is chosen there"),
-    ("Summon Spectre", "minion", "Path of Building shows its damage once its monster is chosen there"),
+    ("Tamed Companion", "companion", "Path of Building shows its damage with its beast chosen there"),
+    ("Summon Spectre", "minion", "Path of Building shows its damage with its monster chosen there"),
 ])
 def test_a_minion_skill_gets_a_note_instead_of_a_number(skill, kind, ends):
     found = summary(skill)
@@ -46,7 +46,8 @@ def test_a_minion_skill_gets_a_note_instead_of_a_number(skill, kind, ends):
     note, = notes(found)
     assert f"doesn't count {kind} damage" in note and note.endswith(ends) and len(note) <= 400  # the card would cut it
     assert server._summary_notes(found)["not_supported"] == note  # the viewer's
-    assert not {"damage_split", "full_dps", "unverified"} & set(found)
+    assert not {"damage_split", "full_dps", "unverified", "main_skill_not_modelled", "cannot_sustain"} & set(found)
+    assert not any("doesn't compare with tuned builds'" in w for w in server._no_damage_if_unplayable(found)["warnings"])
     assert get_goal().score(found) == 0
     assert server._broken_reason(found, build(skill), 0.0).startswith(f"{kind.capitalize()} damage isn't supported yet")
 
@@ -89,6 +90,17 @@ def test_a_saved_builds_viewer_note():
     assert server._saved_notes({"damage_not_supported": {"kind": "companion"}})["not_supported"].startswith("Not supported yet")
     for other in (None, {}, {"stats": {}}, "x"):  # (an ordinary build's viewer page is as before)
         assert server._saved_notes(other) is None
+
+
+def test_older_notes_dont_hide_the_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("EXALT_DATA_DIR", str(tmp_path))
+    builds = server._builds()
+    bid = builds.put("eNrsome_code")
+    builds.put_notes(bid, {"runes_note": "r", "unverified": "u"})
+    server._keep_notes(bid, {"not_supported": "why"}, replace=False)
+    assert builds.get_notes(bid) == {"runes_note": "r", "not_supported": "why"}
+    server._keep_notes(bid, {"runes_note": "other"}, replace=False)  # an ordinary scoring still leaves them alone
+    assert builds.get_notes(bid) == {"runes_note": "r", "not_supported": "why"}
 
 
 def test_it_comes_before_what_the_build_is_short_of():

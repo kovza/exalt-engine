@@ -566,7 +566,7 @@ def _minion_damage(raw: Any) -> dict[str, Any] | None:
 def _minion_note(minion: dict[str, Any]) -> str:
     kind = minion["kind"]
     if minion.get("choose"):
-        shows = f"its damage once its {minion['choose']} is chosen there"
+        shows = f"its damage with its {minion['choose']} chosen there"
     else:
         shows = "what its companion deals (one of them, for a pack)" if kind == "companion" else "what one of its minions deals"
     return (f"{_UNSUPPORTED}Exalt Engine doesn't count {kind} damage, so this build has no Boss DPS here. That doesn't mean it "
@@ -738,6 +738,8 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
         summary["stats"] = playability.without_damage(summary["stats"])
         summary.pop("damage_split", None)
         summary.pop("full_dps", None)
+        summary.pop("main_skill_not_modelled", None)  # (not_modelled still lists its lines)
+        summary.pop("cannot_sustain", None)
         summary["warnings"].insert(0, _minion_note(minion))
     limited = _limited_verdict(result.get("limitedSupports"))
     if limited:
@@ -994,6 +996,9 @@ def _keep_notes(bid: str | None, notes: dict[str, Any], replace: bool = True) ->
     if not bid:
         return
     try:
+        if not replace and notes.get("not_supported"):  # notes from before this was said would hide it
+            kept = _builds().get_notes(bid) or {}
+            notes, replace = {**{k: v for k, v in kept.items() if k not in ("tags", "unverified", "damage_split")}, **notes}, True
         _builds().put_notes(bid, notes, replace=replace)
     except OSError as exc:  # the viewer just shows the build without them
         logging.getLogger(__name__).warning("could not store the build's notes: %s", exc)
@@ -1209,7 +1214,7 @@ def _no_damage_if_unplayable(summary: dict[str, Any]) -> dict[str, Any]:
     nobody can make); the problems say what to fix. A build whose sockets don't follow the rule every tuned
     build follows is said not to compare with them."""
     unruled = _socket_problems(summary)
-    if unruled:
+    if unruled and not summary.get("damage_not_supported"):
         summary["warnings"].append(
             "its sockets aren't filled by the rule every tuned build follows (" + "; ".join(unruled[:4])
             + "), so this number doesn't compare with tuned builds'; optimize_build fills them by the rule")
@@ -3094,17 +3099,19 @@ async def start_tuning_run(
     fallback_reason = None
     starter = imported = None
     if run_mode == "refine-meta":
-        passed: list[str] = []  # popular builds whose damage isn't counted
+        passed: dict[str, str] = {}  # popular builds whose damage isn't counted: each code's skill
         while True:
             starter = metagame.starter_for(wanted or "", asc or "", avail.snapshot, classes.get(cls) if classes else None,
                                            skip=passed)
             imported = await _import_starter(starter["pob_code"]) if starter is not None else None
-            minion = await _uncounted_minion(imported.build) if imported is not None else None
+            if imported is None or not _starter_fits(imported.build, cls, asc, wanted):
+                break  # (its code's main skill can be another than the one asked for: nothing to say of that one)
+            minion = await _uncounted_minion(imported.build)
             if not minion:
                 break
-            if wanted:
+            if wanted and skill_role == "boss":
                 raise ToolError(f"{_minion_refusal(minion, wanted)}. No run was started: ask the user for another skill to score.")
-            passed.append(starter["pob_code"])
+            passed[starter["pob_code"]] = f"{starter['skill']} ({starter['ascendancy']})"
         found = starter is not None
         if starter is not None:
             if imported is None or not _starter_fits(imported.build, cls, asc, wanted):
@@ -3126,7 +3133,7 @@ async def start_tuning_run(
         why = _minion_refusal(minion, own.build["main_skill"]["name"])
         if keep_skill:
             raise ToolError(f"{why}. No run was started. To go on, ask the user to choose 'Change anything' (keep_skill=false), "
-                            "or to make the skill they hit with the main one in Path of Building and copy the code again.")
+                            "or to make the skill their character deals damage with itself the main one in Path of Building and copy the code again.")
     if own is not None:
         main = own.build["main_skill"]["name"]
         request["original"] = {"source": own.source, "skill": main, "ascendancy": own.build.get("ascendancy"),
@@ -3197,6 +3204,10 @@ async def start_tuning_run(
         out["next"] = ("Add starter.build unchanged with add_concept(original=true): the original, re-tuned "
                        "like-for-like, is the yardstick and is not tuned. Then add 3-4 variations of it and tune "
                        "them; the report shows the answer's gain over the original.")
+        if passed:
+            out["next"] = (f"Tell the user: this starts from the most popular build Exalt Engine can score. {', '.join(passed.values())} "
+                           f"{'is' if len(passed) == 1 else 'are'} more popular, but minion and companion damage isn't supported yet. "
+                           + out["next"])
     elif run_mode == "improve":
         out["starter"] = {"build": run.starter_build, "import_warnings": own.warnings[:15],
                           "keep_skill": keep_skill}
@@ -3209,7 +3220,9 @@ async def start_tuning_run(
                        f"variation beats it by over {tuning.WORTH_CHANGING:.0%}, their build stays the answer.")
         if minion:
             out["next"] = (f"Tell the user: {why}. So don't add the original: it has no number to compare with. Add 3-4 "
-                           "variations of starter.build with another main skill, one that deals damage itself, and tune them.")
+                           "variations of starter.build with another main skill, one that deals damage itself, and tune them. Tell "
+                           f"the user these use another main skill in the {'companion' if minion['kind'] == 'companion' else 'minions'}"
+                           f"{chr(39)}{'s' if minion['kind'] == 'companion' else ''} place and can't be compared with their build.")
     return out
 
 

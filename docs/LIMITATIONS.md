@@ -23,8 +23,8 @@ check a build in Path of Building before you spend currency on it.
   changes the ranking. Builds Exalt Engine writes have no weapon-set passives. Weapon set 3 isn't
   supported: a build saved on it is scored with set 1, and skills used only in set 3 are dropped.
 - Minion damage, companions included, isn't counted. A build whose main skill is a minion or companion gets a
-  note instead of a Boss DPS and can't be improved, and a build with a damaging skill of its own is scored
-  without what its minions add.
+  note instead of a Boss DPS and can't be improved, and the Boss DPS of a build with a
+  damaging skill of its own leaves out what its minions add.
 - Choice passives: the optimizer doesn't try their options. One with no option asked for (often one
   on the way to another, such as Formative Years) has Path of Building's first option, and the
   report and card say that. A passive that needs a particular option (Lightning Strikes needs
