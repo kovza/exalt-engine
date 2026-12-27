@@ -636,9 +636,13 @@ def test_make_survivable_reshapes_full_rares(default_runs, name, constraint, tar
     assert best["constraints_met"] is True
     assert best["result"]["stats"][stat] >= target
     if name == "candidate-build":
-        # the trade costs damage. (The Titan's unconstrained first pass lands on a slightly weaker local best
-        # than this rerun since Hit and Run is no longer added, so its numbers don't show it.)
-        assert best["objective"] < first["objective"]
+        # The trade costs damage: the same search from the sturdier build, free of the constraints, finds more. (Not
+        # compared with the first search, which stops at a weaker local best: it keeps Controlled Destruction, which
+        # rules out critical hits, so it never sees what another support and critical hit mods do together.)
+        sturdy = apply_variant(optimized, best).to_driver()
+        free = engine.optimize(sturdy, {"locked_mods": {}, "top_n": 1})
+        free = next(v for v in free["variants"] if v.get("role") == "max damage")
+        assert best["objective"] < free["objective"]
     assert any(": - '" in c for c in best["changes"])  # damage mods were given up
     scored = engine.score(apply_variant(optimized, best).to_driver())
     assert scored["stats"]["CombinedDPS"] == pytest.approx(best["objective"], rel=0.005)
