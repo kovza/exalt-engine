@@ -75,7 +75,7 @@ class BuildStore:
             try:
                 os.utime(path)  # keep a build in use from expiring
             except OSError:
-                pass
+                pass  # only its age is wrong: the build is still there
             return bid
         self.dir.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".saving-", suffix=".tmp")
@@ -87,7 +87,7 @@ class BuildStore:
             try:
                 os.unlink(tmp)
             except OSError:
-                pass
+                pass  # the first error is the one to report
             raise
         self._cleanup_now_and_then()
         return bid
@@ -113,7 +113,7 @@ class BuildStore:
             try:
                 path.unlink()
             except OSError:
-                pass
+                pass  # there were no notes, or they can't be removed: the build works without
             return
         self.dir.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".saving-", suffix=".tmp")
@@ -125,7 +125,7 @@ class BuildStore:
             try:
                 os.unlink(tmp)
             except OSError:
-                pass
+                pass  # the first error is the one to report
             raise
 
     def build_path(self, bid: str) -> Path:
@@ -154,7 +154,7 @@ class BuildStore:
             try:
                 os.unlink(tmp)
             except OSError:
-                pass
+                pass  # the first error is the one to report
             raise
 
     def get_build(self, bid: str) -> dict | None:
@@ -194,7 +194,7 @@ class BuildStore:
         try:
             os.utime(path)  # a build that is still opened doesn't expire
         except OSError:
-            pass
+            pass  # only its age is wrong: the code was read
         return code
 
     def cleanup(self, now: float | None = None) -> int:

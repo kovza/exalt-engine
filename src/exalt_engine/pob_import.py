@@ -364,7 +364,7 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
             try:
                 selected = int(ln.split(":", 1)[1].strip())
             except ValueError:
-                pass
+                pass  # not a number: treated as not given
         elif ln.startswith(("Version:", "Selected Version:", "Selected Variant Group:")):
             has_versions = True
     if attrib_variant and attrib_variant.isdigit():
@@ -447,7 +447,7 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
             try:
                 rng = float(value)
             except ValueError:
-                pass
+                pass  # not a number: ignore the tag
         elif key in _LINE_FLAGS:
             flags.add(key)
         return ""

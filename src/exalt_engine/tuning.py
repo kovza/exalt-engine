@@ -1294,7 +1294,7 @@ class RunStore:
                 try:
                     os.unlink(tmp)
                 except OSError:
-                    pass
+                    pass  # the first error is the one to report
                 raise
 
     def load(self, run_id: str) -> Run:

@@ -461,7 +461,7 @@ def test_a_thin_first_pass_is_offered_a_top_up_once():
     out = run.close_first_pass()
     assert out["closed"] is False and out["working_concepts"] == 1 and "Add up to 3 more" in out["next"]
     assert run.phase == FIRST_PASS
-    out = run.close_first_pass()
+    run.close_first_pass()
     assert run.phase == TUNING and run.thin
     full = run_with(1000, 900, 800)
     assert full.close_first_pass()["phase"] == TUNING and not full.thin
@@ -513,7 +513,8 @@ def test_runs_saved_before_free_tries_still_load():
         data.pop(key)
     for c in data["concepts"]:
         c.pop("setup_errors"), c.pop("reopened")
-    assert run.score_version == tuning.SCORE_VERSION and data.pop("score_version") == tuning.SCORE_VERSION
+    saved_version = data.pop("score_version")
+    assert run.score_version == tuning.SCORE_VERSION and saved_version == tuning.SCORE_VERSION
     again = Run.from_json(json.loads(json.dumps(data)))
     assert again.tries == {} and not again.thin and again.concept("c1").setup_errors == []
     assert again.score_version == 1  # saved before per-second scoring: its numbers may be per use

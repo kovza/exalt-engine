@@ -225,7 +225,7 @@ def test_a_request_sends_only_what_it_asks_and_gives_up_quickly(monkeypatch):
             try:
                 self.wfile.write(body)
             except OSError:
-                pass
+                pass  # the client gave up, as the test wants
 
         def log_message(self, *a):
             pass

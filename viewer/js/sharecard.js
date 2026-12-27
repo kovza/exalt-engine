@@ -603,7 +603,7 @@ function drawSkill(ctx, model, x, y, w, icon = null) {
   if (model.skill.detail && shift + nameW + 24 < w) {
     text(ctx, model.skill.detail, nx + nameW + 14, y + 44, { size: 16, color: C.muted, maxWidth: w - shift - nameW - 14 });
   }
-  let bottom = y + 52;
+  let bottom;
   if (model.skill.supports.length) {
     bottom = drawChips(ctx, model.skill.supports, x, y + 60, w);
   } else {

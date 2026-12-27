@@ -272,13 +272,13 @@ def _atomic_write(path: Path, text: str, expect: bytes | None = None) -> None:
             try:
                 shutil.copymode(path, tmp)
             except OSError:
-                pass
+                pass  # keeps the new file's own permissions
         os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
-            pass
+            pass  # the first error is the one to report
         raise
 
 
