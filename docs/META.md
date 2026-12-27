@@ -67,7 +67,8 @@ they stay on your computer.
    skip it when nothing changed).
 
 Each build gets two numbers: **as played** (its own gear) and **re-tuned** (run through the same
-optimizer, with the same gear rules as a tuning run: mid rolls, 20% quality). Results compare against the
+optimizer, with the same gear rules as a tuning run: mid rolls, and 20% quality on rare
+weapons and armour; an item that grants the main skill stays as it is). Results compare against the
 re-tuned number, which is like-for-like for rares, uniques and gems. Jewels in the tree, flasks,
 charms, swap gear and corrupted gem levels (21+) keep their real values (runes and soul cores count as
 played; re-tuned fills the sockets by the rule every build follows, described in [HOW-IT-WORKS.md](HOW-IT-WORKS.md#the-build-card)), which a tuning run's

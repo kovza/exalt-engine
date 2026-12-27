@@ -56,7 +56,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _ITEM_PROPERTY = re.compile(
     r"^(rarity|quality|sockets|rune|levelreq|item level|implicits|requires|variant|selected variant|corrupted|"
     r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|catalystquality|talisman tier|evasion|armour|energy shield|"
-    r"ward|spirit)\s*:|^quality\s*\(|^\{|^corrupted$|^mirrored$|^unidentified$",
+    r"ward|spirit)\s*:|^corrupted$|^mirrored$|^unidentified$|"
+    # other ways to write a quality Path of Building reads, its line tags, and mods that only work through quality
+    r"^[^:]*\bquality\]?\s*\([^)]*\)\s*:|^.*[{}]|^.*\bper \d+% quality|^quality does not increase",
     re.I,
 )
 # Item types whose quality counts: every rare one has 20% (lua/quality.lua: the bases with weapon or armour numbers).
@@ -237,6 +239,13 @@ def _item_bases() -> dict[str, str]:
             continue
         for name, kind in entry.findall(text):
             out.setdefault(name.replace('\\"', '"'), kind)
+    try:  # names from before 1.0, which Path of Building still reads as the base's new one
+        renamed = (bases_dir.parent / "RenamedBases_1_0.lua").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        renamed = ""
+    for old, new in re.findall(r'^\t\["([^"]+)"\] = "([^"]+)",', renamed, re.M):
+        if new in out:
+            out.setdefault(old, out[new])
     for unique in _load_json("uniques"):
         if unique.get("base"):
             out.setdefault(unique["base"], unique.get("itemType") or "")
@@ -1034,7 +1043,7 @@ class _Importer:
         if kind in _QUALITY_TYPES:  # lua/quality.lua
             if quality != 20:
                 self.warn(f"item '{label}': quality {quality}% becomes 20%, as every rare weapon and armour piece has here")
-        elif quality and kind not in _QUALITY_DOES_NOTHING:
+        elif quality and kind and kind not in _QUALITY_DOES_NOTHING:
             self.warn(f"item '{label}': quality {quality}% is not kept")
         if "Catalyst" in item.props:
             self.warn(f"item '{label}': its catalyst is not kept, so the mods it raises are lower")

@@ -20,7 +20,7 @@ BUILD = {
     "name": "quality", "class": "Warrior", "ascendancy": "Titan", "level": 90,
     "main_skill": {"name": "Boneshatter", "level": 20, "supports": ["Heft"]},
     "items": [{"base": "Fortified Hammer", "slot": "Weapon 1", "mods": ["+30 to Strength"]},
-              {"base": "Rusted Cuirass", "slot": "Body Armour", "mods": ["+50 to maximum Life"]}],
+              {"base": "Rusted Cuirass", "name": "Old Vest", "slot": "Body Armour", "mods": ["+50 to maximum Life"]}],
 }
 
 
@@ -51,11 +51,11 @@ def test_rare_weapons_and_armour_have_20_and_other_rares_dont():
 
 
 @needs_pob
-def test_quality_raises_physical_damage_by_a_fifth():
+def test_quality_raises_physical_damage_and_armour():
     """The saved code scored with 0% and with 20%: the build's score is the one with 20%."""
     made = engine.score({**CandidateBuild.model_validate(BUILD).to_driver(), "config": GOAL.config})
     with_it = engine.score_xml(made["xml"], GOAL.config)
-    # a corrupted item keeps the quality it says (Path of Building lifts others to 20%)
+    # a corrupted item keeps the quality it says (so nothing lifts it back)
     bare = made["xml"].replace("Quality: 20", "Corrupted\nQuality: 0")
     assert bare != made["xml"]
     without = engine.score_xml(bare, GOAL.config)
@@ -103,3 +103,24 @@ def test_an_import_says_when_a_rares_own_quality_changes(line, said):
     xml = engine.score(CandidateBuild.model_validate(BUILD).to_driver())["xml"].replace("Quality: 20\n", line, 1)
     notes = [w for w in import_pob_xml(xml).warnings if "quality" in w]
     assert (len(notes) == 1 and said in notes[0]) if said else not notes
+
+
+@needs_pob
+def test_an_import_knows_a_bases_name_from_before_1_0():
+    """Path of Building reads "Armoured Vest" as Adorned Coat: it's armour, so its quality is 20%."""
+    xml = engine.score(CandidateBuild.model_validate(BUILD).to_driver())["xml"].replace("Rusted Cuirass", "Armoured Vest")
+    imported = import_pob_xml(xml)
+    assert not [w for w in imported.warnings if "quality" in w or "known PoB base" in w]
+    assert qualities(engine.score(imported.candidate().to_driver())["xml"])["Adorned Coat"] == 20
+    low = import_pob_xml(xml.replace("Quality: 20\n", "Quality: 5\n")).warnings
+    assert any("Old Vest" in w and "quality 5% becomes 20%" in w for w in low)
+
+
+@needs_pob
+def test_runes_swap_weapons_and_uniques_keep_20():
+    made = CandidateBuild.model_validate({**BUILD, "items": [
+        BUILD["items"][0], {"base": "Shortsword", "slot": "Weapon 1 Swap"}, {"unique": "Morior Invictus", "slot": "Body Armour"}],
+        "runes": {"Weapon 1": ["Perfect Iron Rune"]}})
+    result = engine.score(made.to_driver())
+    assert next(s for s in result["sockets"] if s["slot"] == "Weapon 1")["runes"] == ["Perfect Iron Rune"]
+    assert set(re.findall(r"Quality: (\d+)", result["xml"])) == {"20"} and result["xml"].count("Quality: 20") == 3

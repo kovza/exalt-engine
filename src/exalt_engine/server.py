@@ -30,7 +30,7 @@ from mcp.server.apps import APP_MIME_TYPE, Apps, ResourcePermissions, client_sup
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Completion, CompletionArgument, CompletionContext, PromptReference, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
 from .build_format import GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, TOTEM_GEMS, CandidateBuild
@@ -75,7 +75,7 @@ build's mana last: say its summary too), and say
 why other concepts lost in their outcome_text terms (too weak is not a setup error).
 Lead with the honest number: the answer's Boss DPS as scored, and one line on why it won (picked_because); an Estimate
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
-mid rolls, uniques at average rolls), not the same items.
+mid rolls and 20% quality, uniques at average rolls), not the same items.
 Tell the user what they can do in plain words ("I can make a sturdier version", "I can save it"), never the names
 of tools or fields. When a check came back incomplete (complete: false), say its tell_user line and move on.
 The goal is maximum damage against a Pinnacle boss; defenses are always shown, not optimized. If the user wants
@@ -1323,8 +1323,9 @@ async def import_pob_code(
         raise ToolError(f"could not import this PoB code: {exc}") from exc
     result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
-    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and weapons and armour have 20% quality, "
-                   "so the imported build can score below the original; the warnings list what changed.")
+    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and every weapon and armour piece has 20% "
+                   "quality (more isn't counted). Most tree jewels and catalysts aren't kept, so the imported build can score "
+                   "well below the original; the warnings list what changed.")
     if minion := await _uncounted_minion(result.build):
         out["damage_not_supported"] = _minion_note(minion)
     return out
@@ -3811,6 +3812,14 @@ def _compact(build: dict[str, Any]) -> dict[str, Any]:
     return CandidateBuild.model_validate(build).model_dump(by_alias=True, mode="json", exclude_defaults=True)
 
 
+def _compact_or_saved(build: dict[str, Any]) -> dict[str, Any]:
+    """The same for a report, which also shows old runs: a build today's rules refuse comes as it was saved."""
+    try:
+        return _compact(build)
+    except ValidationError:
+        return build
+
+
 @mcp.tool(title="Close the first pass", annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False))
 async def close_first_pass(run_id: Annotated[str, Field(max_length=40)]) -> dict:
     """Close the first pass: drop concepts under half of the best, keep the best 2 for tuning."""
@@ -4022,7 +4031,7 @@ async def tuning_report(
         result = {
             "concept_id": c.id, "concept": c.name, "idea": c.idea, "skills": c.skills, "round": a.round,
             **({"alternative": True} if c.alternative else {}),
-            "score": a.score, "stats": a.stats, "build": _compact(a.build) if a.build else None,
+            "score": a.score, "stats": a.stats, "build": _compact_or_saved(a.build) if a.build else None,
             "conditions_flagged": _flagged_conditions(a.conditions),
             "conditions_enabled": [x for x in a.conditions if x.get("value") not in (None, False, 0, "")],
             "warnings": a.warnings,
