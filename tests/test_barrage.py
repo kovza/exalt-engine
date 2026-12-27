@@ -42,7 +42,7 @@ def test_barrage_adds_nothing_to_boss_dps_and_the_result_says_so(skill, base):
     assert "barrage" not in without
     assert given["barrage"]["repeats"] == 2 and given["barrage"]["multiplier"] == pytest.approx(2)  # 2 at 50% less
     notes = [w for w in server._summarise(given)["warnings"] if w.startswith("Barrage: ")]
-    assert len(notes) == 1 and "aren't in Boss DPS" in notes[0] and "about 2 times as hard" in notes[0]
+    assert len(notes) == 1 and "aren't in Boss DPS" in notes[0] and "about 2 times a normal one in all" in notes[0]
     assert server._assumptions([], None, None, notes) == notes  # the result and the card show it
     assert not any(w.startswith("Barrage: ") for w in server._summarise(without)["warnings"])
 
@@ -77,7 +77,10 @@ def test_the_note_is_never_a_score():
     summary = server._summarise(copy.deepcopy(raw))
     assert summary["stats"]["combined_dps"] == 100.0 and "unverified" not in summary
     note = next(w for w in summary["warnings"] if w.startswith("Barrage: "))
-    assert "about 2.1 times as hard as a normal one (about 188,768, with 2 repeats)" in note
+    assert "about 2.1 times a normal one in all (about 188,768), with 2 weaker repeats" in note
+    longest = server._barrage_note({"repeats": 12, "multiplier": 12.75, "empowered": 123_456_789.0})
+    assert len(longest) <= 400  # the card would cut it
+    assert server._barrage_note({"repeats": 2}).startswith("Barrage: ")  # still said without the figures
 
 
 def test_a_bonus_that_wasnt_found_makes_the_number_unverified():
@@ -124,6 +127,28 @@ def test_only_barrages_own_bonus_is_dropped_and_path_of_buildings_function_goes_
 		assert(rawget(s.skillModList, "NewMod") == nil, "put back")
 		local said = M.describe(state, 10)
 		assert(said.repeats == 2 and said.multiplier == 2 and said.empowered == 20)
+		print("ok")
+	""") == "ok"
+
+
+@needs_lua
+def test_the_hook_puts_everything_back_when_path_of_building_fails():
+    assert run_lua("""
+		local s, fail = skill(2), true
+		local calcs = { offence = function(env, actor, activeSkill)
+			activeSkill.skillModList:NewMod("DPS", "MORE", 100, "Barrage Repeats")
+			if fail then error("PoB failed", 0) end
+			actor.output.TotalDPS, actor.output.Speed, actor.output.CombinedDPS = 30, 2, 30
+		end }
+		s.skillData, s.activeEffect, s.skillFlags = {}, { grantedEffect = { id = "IceShotPlayer" } }, {}
+		require("per_second").install(calcs)
+		local player = { mainSkill = s, output = {} }
+		local ok, why = pcall(calcs.offence, { player = player }, player, s)
+		assert(not ok and why == "PoB failed" and rawget(s.skillModList, "NewMod") == nil, tostring(why))
+		fail = false
+		calcs.offence({ player = player }, player, s)
+		assert(#s.skillModList == 0 and rawget(s.skillModList, "NewMod") == nil, "dropped both times")
+		assert(player.output.CombinedDPS == 30 and player.output.ExaltBarrage.empowered == 30)
 		print("ok")
 	""") == "ok"
 

@@ -1,7 +1,8 @@
 -- Barrage, left out of Boss DPS.
 --
--- Barrage empowers the player's NEXT attack to repeat (2 repeats at 50% less damage, one more per Frenzy Charge
--- consumed), then recharges for 2 seconds plus several of that attack's own attack times. Path of Building counts
+-- Barrage empowers the player's NEXT attack (3 with Olroth's Conviction) to repeat (2 repeats at 50% less damage, one
+-- more per Frenzy Charge consumed, each making the attack 5% longer), then is on cooldown for 2 seconds plus several
+-- of that attack's own attack times. Path of Building counts
 -- the repeats on every attack: 0.28.0 doubles the DPS of any bow or spear attack Barrage can empower, and 0.27.0
 -- adds 1 to 2%. Casting it takes attack time too (0.7 seconds before cast speed), so in a steady boss fight a fast
 -- attacker gains nothing without Frenzy Charges. So its repeats aren't counted, for any build; the result says so,
@@ -68,7 +69,7 @@ function M.describe(state, perHit)
 	end
 	local n, damage = repeats(mods, cfg), calcLib.mod(mods, cfg, "BarrageRepeatDamage")
 	if not finite(damage) then
-		return {}
+		return { repeats = n }
 	end
 	local multiplier = 1 + n * damage
 	return { repeats = n, multiplier = multiplier, empowered = finite(perHit) and perHit > 0 and perHit * multiplier or nil }

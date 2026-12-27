@@ -558,20 +558,21 @@ def _barrage_note(raw: Any) -> str | None:
     empowers deals. That figure is never ranked by."""
     if not isinstance(raw, dict) or raw.get("counted"):
         return None
-    note = (f"{_BARRAGE_NOTE}its repeats aren't in Boss DPS. It empowers only your next attack, then has to recharge, and "
-            "casting it takes attack time; Path of Building counts it on every attack")
+    note = (f"{_BARRAGE_NOTE}its repeats aren't in Boss DPS. It empowers only your next attack (3 with Olroth's Conviction), "
+            "then goes on cooldown; Path of Building counts it on every attack")
     more, empowered, n = _finite(raw.get("multiplier")), _finite(raw.get("empowered")), _finite(raw.get("repeats"))
     if more and n:
-        note += (f". One empowered attack hits about {more:.2g} times as hard as a normal one"
-                 + (f" (about {empowered:,.0f}, with {n:.0f} repeats)" if empowered else f" ({n:.0f} repeats)"))
-    return note + ". Keep the gem for bursts: more Frenzy Charges mean more repeats. Its mana cost isn't counted"
+        note += (f". An empowered attack deals about {more:.2g} times a normal one in all"
+                 + (f" (about {empowered:,.0f})" if empowered else "") + f", with {n:.0f} weaker repeats")
+    # (the card cuts a note at 400 characters)
+    return note + ". Keep the gem for bursts, best with Frenzy Charges. Its mana cost isn't counted"
 
 
 def _barrage_verdict(raw: Any) -> str | None:
     """Why the number is unverified when Path of Building may still count Barrage on every attack."""
     if not isinstance(raw, dict) or not raw.get("counted"):
         return None
-    return "Path of Building may count Barrage's repeats on every attack, though it empowers only the next one"
+    return "Path of Building may count Barrage's repeats on every attack, though it empowers only the next one or few"
 
 
 _TOTEM_NOTE = "Totem: "  # starts each note about a build whose main skill a totem uses (see _assumptions)
