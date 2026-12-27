@@ -3487,7 +3487,7 @@ def test_refine_meta_passes_over_a_popular_companion_build(popular, companions):
     out = call("start_tuning_run", {"class_name": "Sorceress", "mode": "refine-meta"})
     assert len(popular.asked) == 2 and popular.asked[0] != popular.asked[1]
     assert out["mode"] == {"mode": "refine-meta"} and out["starter"]["build"]["main_skill"]["name"] != "Wolf Pack"
-    assert out["next"].startswith("Tell the user: this starts from the most popular build Exalt Engine can score. ")
+    assert out["next"].startswith("Tell the user: this starts from the most popular build Exalt Engine can score. Wolf Pack (")
 
 
 def test_refine_meta_with_only_companion_builds_says_so(popular, companions):

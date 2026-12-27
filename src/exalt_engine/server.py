@@ -998,7 +998,8 @@ def _keep_notes(bid: str | None, notes: dict[str, Any], replace: bool = True) ->
     try:
         if not replace and notes.get("not_supported"):  # notes from before this was said would hide it
             kept = _builds().get_notes(bid) or {}
-            notes, replace = {**{k: v for k, v in kept.items() if k not in ("tags", "unverified", "damage_split")}, **notes}, True
+            of_the_number = ("tags", "unverified", "damage_split", "full_dps", "cannot_sustain", "assumptions")
+            notes, replace = {**{k: v for k, v in kept.items() if k not in of_the_number}, **notes}, True
         _builds().put_notes(bid, notes, replace=replace)
     except OSError as exc:  # the viewer just shows the build without them
         logging.getLogger(__name__).warning("could not store the build's notes: %s", exc)
@@ -3111,7 +3112,7 @@ async def start_tuning_run(
                 break
             if wanted and skill_role == "boss":
                 raise ToolError(f"{_minion_refusal(minion, wanted)}. No run was started: ask the user for another skill to score.")
-            passed[starter["pob_code"]] = f"{starter['skill']} ({starter['ascendancy']})"
+            passed[starter["pob_code"]] = f"{imported.build['main_skill']['name']} ({starter['ascendancy']})"
         found = starter is not None
         if starter is not None:
             if imported is None or not _starter_fits(imported.build, cls, asc, wanted):

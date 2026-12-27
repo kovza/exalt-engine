@@ -96,7 +96,7 @@ def test_older_notes_dont_hide_the_reason(tmp_path, monkeypatch):
     monkeypatch.setenv("EXALT_DATA_DIR", str(tmp_path))
     builds = server._builds()
     bid = builds.put("eNrsome_code")
-    builds.put_notes(bid, {"runes_note": "r", "unverified": "u"})
+    builds.put_notes(bid, {"runes_note": "r", "unverified": "u", "assumptions": ["a"], "full_dps": {"total": 1}})
     server._keep_notes(bid, {"not_supported": "why"}, replace=False)
     assert builds.get_notes(bid) == {"runes_note": "r", "not_supported": "why"}
     server._keep_notes(bid, {"runes_note": "other"}, replace=False)  # an ordinary scoring still leaves them alone
