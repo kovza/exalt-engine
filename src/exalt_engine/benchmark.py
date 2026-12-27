@@ -64,8 +64,8 @@ def retune_options(goal: Goal) -> dict[str, Any]:
 
 
 # What a re-tuned number is, beside the settings: 2 since a build that keeps up several totems is re-tuned to pay for all of
-# them when that's the better version (tuning.all_totems_first).
-RULE = 2
+# them when that's the better version (tuning.all_totems_first); 3 since Barrage's repeats are left out (lua/barrage.lua).
+RULE = 3
 
 
 def reset_keys(goal: Goal) -> list[str]:

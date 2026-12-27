@@ -550,6 +550,31 @@ def _sustain_verdict(raw: Any) -> str | None:
             f"{min(shares):.0%} of the time")
 
 
+_BARRAGE_NOTE = "Barrage: "  # starts the note about a build that has Barrage (see _assumptions)
+
+
+def _barrage_note(raw: Any) -> str | None:
+    """What a build with Barrage is told: its repeats aren't in Boss DPS (lua/barrage.lua), and what an attack it
+    empowers deals. That figure is never ranked by."""
+    if not isinstance(raw, dict) or raw.get("counted"):
+        return None
+    note = (f"{_BARRAGE_NOTE}its repeats aren't in Boss DPS. It empowers only your next attack (3 with Olroth's Conviction), "
+            "then goes on cooldown; Path of Building counts it on every attack")
+    more, empowered, n = _finite(raw.get("multiplier")), _finite(raw.get("empowered")), _finite(raw.get("repeats"))
+    if more and n:
+        note += (f". An empowered attack deals about {more:.2g} times a normal one in all"
+                 + (f" (about {empowered:,.0f})" if empowered else "") + f", with {n:.0f} weaker repeats")
+    # (the card cuts a note at 400 characters)
+    return note + ". Keep the gem for bursts, best with Frenzy Charges. Its mana cost isn't counted"
+
+
+def _barrage_verdict(raw: Any) -> str | None:
+    """Why the number is unverified when Path of Building may still count Barrage on every attack."""
+    if not isinstance(raw, dict) or not raw.get("counted"):
+        return None
+    return "Path of Building may count Barrage's repeats on every attack, though it empowers only the next one or few"
+
+
 _TOTEM_NOTE = "Totem: "  # starts each note about a build whose main skill a totem uses (see _assumptions)
 
 
@@ -679,7 +704,10 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
         summary["limited_supports"] = [u["gem"] for u in result["limitedSupports"]
                                        if isinstance(u, dict) and isinstance(u.get("gem"), str)][:4]
     summary["warnings"].extend(_uncounted_supports(result.get("uncountedSupports")))
-    for extra in (_per_use_verdict(result.get("perUse")), limited, _cannon_gap(result.get("totem")), sustain):
+    barrage = _barrage_note(result.get("barrage"))
+    if barrage:
+        summary["warnings"].append(barrage)
+    for extra in (_per_use_verdict(result.get("perUse")), limited, _barrage_verdict(result.get("barrage")), _cannon_gap(result.get("totem")), sustain):
         if extra:
             unverified = f"{unverified}; also, {extra}" if unverified else extra
     if unverified:
@@ -4127,10 +4155,10 @@ def _tags(a: Any) -> list[dict[str, str]]:
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
                  warnings: list[str] | None = None) -> list[str]:
     """What the Boss DPS number assumes: the league's bonus passive point and a tree jewel it needs (when the
-    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, Barrage's repeats left out, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
-    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith((_UNCOUNTED, _TOTEM_NOTE))]
+    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith((_UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")

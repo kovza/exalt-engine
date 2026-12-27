@@ -39,7 +39,7 @@ ENEMY_STAT_KEYS = frozenset({
 #      attacks, its bonuses and ailments for one totem, its mana at every use, Font of Mana; when paying for mana costs
 #      over 30% of the damage, the stronger build is the answer (unverified), beside the one that sustains;
 #      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted; an
-#      import used in weapon set 2 scored in set 2 (Rigwald's Ferocity)
+#      import used in weapon set 2 scored in set 2 (Rigwald's Ferocity); Barrage's repeats left out (lua/barrage.lua)
 SCORE_VERSION = 6
 
 

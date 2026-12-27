@@ -172,6 +172,15 @@ isn't counted either, so the flask is if anything undercounted). A cost paid in 
 energy shield pays first and mana after, so both pools' regeneration and leech count, and the mana
 flask (energy shield recharge isn't counted: being hit stops it).
 
+Barrage's repeats aren't in Boss DPS. Barrage empowers only your next attack (three with Olroth's Conviction),
+then goes on cooldown, and casting it takes time you could attack in; each repeat also makes the attack 5%
+longer. Path of Building counts the repeats on every attack: version 0.27.0 adds 1 to 2%, and 0.28.0 about
+doubles the number of a bow or spear build that has the gem. In a steady boss fight a fast attack gains nothing
+from it without Frenzy Charges, so it's left out for every build. The result says so, with what one empowered
+attack deals in all beside it, and that figure never ranks. This undercounts slow, heavy attacks (a few percent
+at one attack a second, more for a charged shot such as Snipe) and builds that refill their Frenzy Charges
+quickly. Barrage's own mana cost isn't counted either.
+
 A skill a totem uses (Ancestral Warrior Totem, Spell Totem, Mortar Cannon, or a totem gem's own
 attack) is scored as one totem's. An imported build keeps such a totem, and so do variations of it with
 the same main skill. Path of Building leaves some of it out or counts it differently, so Exalt Engine
