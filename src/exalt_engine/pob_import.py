@@ -169,6 +169,11 @@ def _passives() -> dict[int, dict]:
     return {int(p["id"]): p for p in _load_json("passives") if "id" in p}
 
 
+def _is_mastery(node: int) -> bool:
+    """A Weapon Mastery: Master at Arms' free passive of one weapon set (lua/weapon_mastery.lua)."""
+    return (_passives().get(node) or {}).get("name", "").startswith("Weapon Mastery: ")
+
+
 @cache
 def _gem_names() -> dict[str, tuple[str, bool]]:
     """skillId -> (gem name, is support)."""
@@ -711,14 +716,15 @@ class _Importer:
                 self.warn("this build is scored with the usual campaign quest rewards (Spirit, life, mana and "
                           "resistances), not its own choice of them"
                           + (f"; not kept: {', '.join(extra)}" if extra else ""))
-        if own_set and two_sets:
-            self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept for this set's skills")
-        elif own_set:
-            self.warn(f"{len(own_set)} weapon-set {weapon_set} passives are kept as ordinary passives (they cost main-tree points)")
+        paid = sum(not _is_mastery(n) for n in own_set)
+        if paid and two_sets:
+            self.warn(f"{paid} weapon-set {weapon_set} passives are kept for this set's skills")
+        elif paid:
+            self.warn(f"{paid} weapon-set {weapon_set} passives are kept as ordinary passives (they cost main-tree points)")
         nodes = [n for n in nodes if n not in other_set]
         if second:
             known = _passives()
-            second = [n for n in second if not (known.get(n) or {}).get("ascendancy")][:MAX_SET_PASSIVES]
+            second = [n for n in second if _is_mastery(n) or not (known.get(n) or {}).get("ascendancy")][:MAX_SET_PASSIVES]
         dropped = len(other_set) - len(second)
         if second:
             self.warn(f"{len(second)} weapon-set {partner} passives are kept for its own skills (Full DPS)")

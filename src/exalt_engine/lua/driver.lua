@@ -22,6 +22,7 @@ local totem = require("totem")
 local weaponSet = require("weapon_set")
 local runes = require("runes")
 local questRewards = require("quest_rewards")
+local weaponMastery = require("weapon_mastery")
 
 -- Make per-use skills' Boss DPS per second (see per_second.lua), and check every calculation's mana
 -- sustain (mana_sustain.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
@@ -34,6 +35,7 @@ local function hookPerSecond()
 	if calcs and calcs.perform then
 		manaSustain.install(calcs)
 	end
+	weaponMastery.install(common.classes)
 end
 hookPerSecond()
 
@@ -492,11 +494,24 @@ local function allocatePassives(spec, refs, warnings)
 		table.remove(pending, bestIdx)
 		if not bestNode.alloc then
 			local before = countNodes(spec.allocNodes)
-			spec:AllocNode(bestNode)
-			if bestNode.alloc then
+			local mode = spec.allocMode
+			if bestNode.isOnlyWeaponSet and mode == 0 then
+				spec.allocMode = weaponSet.set(1) -- a Weapon Mastery is always a weapon set's: the scored one's
+			end
+			local other = bestNode.isOnlyWeaponSet and weaponMastery.other(spec, bestNode, spec.allocMode)
+			if not other then
+				spec:AllocNode(bestNode)
+			end
+			spec.allocMode = mode
+			if other then
+				table.insert(warnings, string.format("passive '%s' cannot be reached: each weapon set gets one free Weapon "
+					.. "Mastery, and the set this build is scored in already has '%s'. In the game a second one goes to another "
+					.. "weapon set, which isn't scored here", tostring(bestNode.dn), tostring(other.dn)))
+			elseif bestNode.alloc then
 				table.insert(allocated, { id = bestNode.id, name = bestNode.dn, type = bestNode.type,
 					-- what was really bought: a path jewel's passive is taken without the path PoB lists for it
-					cost = countNodes(spec.allocNodes) - before })
+					-- (and a Weapon Mastery is free)
+					cost = countNodes(spec.allocNodes) - before - (bestNode.isOnlyWeaponSet and 1 or 0) })
 			else
 				-- PoB refused the path (a weapon set's can't start in the other set or cross a keystone or socket)
 				table.insert(warnings, string.format("passive '%s' cannot be reached for its weapon set (no path of "
@@ -1001,10 +1016,15 @@ end
 
 local function allocateBySet(spec, b, warnings)
 	local marked, setRefs = {}, { {}, {} }
+	local asked = {}
+	for _, ref in ipairs(b.passives or {}) do
+		asked[refKey(ref)] = true
+	end
 	for set, key in ipairs({ "set1_passives", "set2_passives" }) do
 		for _, ref in ipairs(type(b[key]) == "table" and b[key] or {}) do
 			local k = refKey(ref)
-			if not marked[k] then
+			-- (a Weapon Mastery the scored set asks for is that set's, whatever set 2 had)
+			if not marked[k] and not (set == 2 and asked[k] and weaponMastery.is(spec, ref)) then
 				marked[k] = set
 				setRefs[set][#setRefs[set] + 1] = tonumber(ref) or ref
 			end
@@ -1024,13 +1044,21 @@ local function allocateBySet(spec, b, warnings)
 	for set = 1, 2 do
 		if #setRefs[set] > 0 then
 			spec.allocMode = weaponSet.set(set)
-			local quiet = {}
-			for _, a in ipairs(allocatePassives(spec, setRefs[set], quiet)) do
+			local quiet, refs = {}, {}
+			for _, ref in ipairs(setRefs[set]) do
+				-- set 2's mastery never buys Manifold Master for a build that doesn't take it (a variation of an import)
+				if set == 2 and weaponMastery.is(spec, ref) and not weaponMastery.open(spec) then
+					lost = lost + 1
+				else
+					refs[#refs + 1] = ref
+				end
+			end
+			for _, a in ipairs(allocatePassives(spec, refs, quiet)) do
 				allocated[#allocated + 1] = a
 			end
 			spec.allocMode = 0
 			for _, w in ipairs(quiet) do
-				if w:find("cannot be reached", 1, true) then
+				if w:find("cannot be reached", 1, true) and (set == 2 or not w:find("free Weapon Mastery", 1, true)) then
 					lost = lost + 1
 				else
 					warnings[#warnings + 1] = w
@@ -1723,6 +1751,9 @@ local function collectStats()
 	local okSockets, sockets = pcall(collectSockets)
 	local perUse = type(out.ExaltPerUse) == "table" and out.ExaltPerUse or nil
 	local okFull, fullDps = pcall(collectFullDps, out)
+	-- a pasted code's main skill can be one of its other weapon set
+	local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local okMastery, mastery = pcall(weaponMastery.readout, spec, mainGroup and mainGroup.usingSkillSet or weaponSet.set(1))
 	local setMax
 	if mostUsed > 0 then
 		local quest = build.acts and build.maxActs and build.acts[build.maxActs] and build.acts[build.maxActs].questPoints or 0
@@ -1751,6 +1782,7 @@ local function collectStats()
 		perUse = perUse,
 		totem = type(out.ExaltTotem) == "table" and out.ExaltTotem or nil, -- a totem uses the main skill (totem.lua)
 		minionDamage = okMinion and minion or nil,
+		weaponMastery = okMastery and mastery or nil, -- Master at Arms' free one for the scored set (weapon_mastery.lua)
 		barrage = type(out.ExaltBarrage) == "table" and out.ExaltBarrage or nil, -- its repeats, left out (barrage.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,

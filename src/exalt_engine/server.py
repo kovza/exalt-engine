@@ -586,6 +586,28 @@ def _minion_refusal(minion: dict[str, Any], main: str) -> str:
             + ("companion's damage" if kind == "companion" else "minions' damage"))
 
 
+_MASTERY_NOTE = "Weapon Mastery: "  # starts the note about Master at Arms' free passive (see _assumptions)
+_MASTERIES = "Bombardment, Consideration, Determination, Malice, Pinpoint or Ruin"
+_NOT_AGAINST_A_BOSS = re.compile(r"\bkill|\bsplash|\bchain|\bdarkness", re.IGNORECASE)  # lines that add nothing to a single boss's damage
+
+
+def _mastery_note(raw: Any) -> str | None:
+    """What a Master at Arms build is told of the free passive its scored weapon set can have (lua/weapon_mastery.lua): that
+    it has none, or which of its lines Path of Building doesn't count."""
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("missing"):
+        return (f"{_MASTERY_NOTE}none is chosen for the weapon set this build is scored in. Manifold Master gives one for free (no "
+                f"passive or ascendancy point), and some add damage. Ask for one by name: 'Weapon Mastery: Conviction', or "
+                f"{_MASTERIES} in its place")
+    lines = [x[:100] for x in raw.get("uncounted") or [] if isinstance(x, str) and not _NOT_AGAINST_A_BOSS.search(x)][:3]
+    if not lines or not isinstance(raw.get("name"), str):
+        return None
+    name = raw["name"].removeprefix(_MASTERY_NOTE)[:40]
+    return (f"{_MASTERY_NOTE}Path of Building doesn't count these lines of {name}, so any damage they add isn't in Boss DPS: "
+            f"{'; '.join(lines)}")
+
+
 def _barrage_note(raw: Any) -> str | None:
     """What a build with Barrage is told: its repeats aren't in Boss DPS (lua/barrage.lua), and what an attack it
     empowers deals. That figure is never ranked by."""
@@ -741,6 +763,9 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
         summary.pop("main_skill_not_modelled", None)  # (not_modelled still lists its lines)
         summary.pop("cannot_sustain", None)
         summary["warnings"].insert(0, _minion_note(minion))
+    mastery = _mastery_note(result.get("weaponMastery"))
+    if mastery:  # early: a missing one is free damage, and an imported build's warnings can be many
+        summary["warnings"].insert(0, mastery)
     limited = _limited_verdict(result.get("limitedSupports"))
     if limited:
         summary["limited_supports"] = [u["gem"] for u in result["limitedSupports"]
@@ -4276,10 +4301,10 @@ def _tags(a: Any) -> list[dict[str, str]]:
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
                  warnings: list[str] | None = None) -> list[str]:
     """What the Boss DPS number assumes: the league's bonus passive point and a tree jewel it needs (when the
-    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, Barrage's repeats left out, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, Barrage's repeats left out, a free Weapon Mastery missing or partly counted, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
-    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith((_UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE))]
+    out += [w for w in warnings or [] if playability.needed_jewels([w]) or w.startswith((_UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
