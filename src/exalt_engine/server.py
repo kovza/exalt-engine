@@ -1111,7 +1111,7 @@ def _uniques(query: str, item_type: str | None, limit: int) -> list[dict]:
 @mcp.tool(title="List weapon bases", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 async def list_weapon_bases(
     item_type: Annotated[str | None, Field(description="e.g. 'Two Hand Sword', 'sword', 'quarterstaff', 'Bow', "
-                                                       "'Shield', 'Focus'.")] = None,
+                                                       "'shield' (every kind), 'Buckler', 'Focus'.")] = None,
     query: Annotated[str, Field(description="Words to match in the name or implicit, e.g. 'parry'.")] = "",
     max_level: Annotated[int | None, Field(ge=1, le=100, description="Only bases a character of this level "
                                                                     "can wear.")] = None,

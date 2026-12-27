@@ -2235,7 +2235,7 @@ def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monke
     for tried, lasting in (([(1500, False), (900, True)], 900), ([(695, True)], 695)):
         r = report(_made(5000, False), tried=tried)["result"]
         assert r["score"] == 5000 and r["other_version"]["score"] == lasting and f"({lasting} Boss DPS)" in r["unverified"]
-        assert server.pobcode.decode(server.Path(r["other_version"]["code_file"]).read_text().strip()) == f"<swapped{lasting}/>"
+        assert server.pobcode.decode(server.Path(r["other_version"]["code_file"]).expanduser().read_text().strip()) == f"<swapped{lasting}/>"
     # over the re-tuned build that leads theirs, too: theirs stays beside it
     r = report(_made(6000, False), retuned=_made(5000, False))["result"]
     assert r["score"] == 6000 and r["other_version"]["score"] == 900
@@ -2282,7 +2282,7 @@ def test_the_users_own_version_that_lasts_stays_in_reach_when_another_build_is_b
         server._runs().save(run)
         return call("tuning_report", {"run_id": run.id})["result"]
 
-    both, code = [(1500, False), (900, True)], lambda r: server.pobcode.decode(server.Path(r["code_file"]).read_text().strip())
+    both, code = [(1500, False), (900, True)], lambda r: server.pobcode.decode(server.Path(r["code_file"]).expanduser().read_text().strip())
     # their own build is the answer, or a variation, with another build beside it
     for r, first, lasting in ((report(both, _made(1007)), 1500, 900), (report([(600, True)], _made(657)), 1000, 600),
                               (report(both, _made(5000, False), _made(917)), 5000, 900)):

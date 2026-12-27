@@ -91,7 +91,7 @@ by type then level
 ```jsonc
 { "name": "Bastard Sword", "itemType": "Two Hand Sword", "hands": 2, "reqLevel": 5, "reqStr": 9, "reqDex": 8,
   "damage": { "physical": [12, 22] }, "critChance": 5, "attacksPerSecond": 1.25,
-  "subType": "Warstaff",          // optional: quarterstaffs (Warstaff); shields' Armour, Evasion, ...
+  "subType": "Evasion",           // optional: shields' Armour, Evasion, ...
   "implicit": "Grants Skill: Parry", "block": 20 }   // optional
 ```
 
