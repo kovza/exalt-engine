@@ -1639,6 +1639,32 @@ local function damageSplit(out)
 	}
 end
 
+-- When the main skill's damage is dealt by what it summons, which isn't counted (the numbers here are the character's own):
+-- its kind, "companion" or "minion", and what still has to be chosen in Path of Building, "beast" or "monster" (an import
+-- doesn't keep the choice, so the skill has no minion then). nil for a skill with damage of its own, for one whose minion
+-- deals none either (a Skeletal Cleric heals), and for one Path of Building has no minion for (Mist Raven).
+-- name: grantedEffect.name isn't used, as Path of Building writes the last beast it worked out into that shared table
+-- ("Companion: {0}" when there was none), whichever skill is the main one.
+local function minionDamage(out)
+	local env = build.calcsTab.mainEnv
+	local skill = env and env.player and env.player.mainSkill
+	local gem = skill and skill.activeEffect and skill.activeEffect.grantedEffect
+	if not gem or type(gem.minionList) ~= "table" or (num(out.CombinedDPS) or 0) > 0 then
+		return nil
+	end
+	if skill.minion and not (type(out.Minion) == "table" and (num(out.Minion.CombinedDPS) or 0) > 0) then
+		return nil
+	end
+	local companion = skill.skillTypes and skill.skillTypes[SkillType.Companion]
+	local source = skill.activeEffect.srcInstance or {}
+	local calcs = package.loaded["Modules.CalcBase"]
+	return {
+		name = skill.minion and calcs.getActiveSkillDisplayName(skill) or source.nameSpec or source.gemData and source.gemData.name,
+		kind = companion and "companion" or "minion",
+		choose = not skill.minion and (companion and "beast" or "monster") or nil,
+	}
+end
+
 local function collectStats()
 	local out = build.calcsTab.mainOutput or {}
 	local stats = {}
@@ -1676,6 +1702,7 @@ local function collectStats()
 		mainSkill = env.player.mainSkill.activeEffect.grantedEffect.name
 	end
 
+	local okMinion, minion = pcall(minionDamage, out)
 	local pobWarnings = {}
 	for _, line in pairs(build.controls.warnings.lines or {}) do
 		pobWarnings[#pobWarnings + 1] = (tostring(line):gsub("%^%x", ""):gsub("%^x%x%x%x%x%x%x", ""))
@@ -1705,7 +1732,7 @@ local function collectStats()
 		class = spec.curClassName,
 		ascendancy = spec.curAscendClassName ~= "None" and spec.curAscendClassName or nil,
 		level = build.characterLevel,
-		mainSkill = mainSkill,
+		mainSkill = okMinion and minion and minion.name or mainSkill,
 		stats = stats,
 		passivePointsUsed = used,
 		ascendancyPointsUsed = ascUsed,
@@ -1723,6 +1750,7 @@ local function collectStats()
 		damageSplit = okSplit and split or nil,
 		perUse = perUse,
 		totem = type(out.ExaltTotem) == "table" and out.ExaltTotem or nil, -- a totem uses the main skill (totem.lua)
+		minionDamage = okMinion and minion or nil,
 		barrage = type(out.ExaltBarrage) == "table" and out.ExaltBarrage or nil, -- its repeats, left out (barrage.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,

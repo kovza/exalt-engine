@@ -544,6 +544,13 @@ await test('a skill made per second shows the math, and old numbers say they may
     h.sendResult({ ...REAL.saved, score_note: 'Saved before Exalt Engine scored per second; score it again to compare' });
     await until(() => h.visible('warnings') && h.$('warnings').children[0].textContent.startsWith('Saved before'),
       'the saved warning');
+    const why = 'Not supported yet: Exalt Engine doesn\'t count companion damage.';
+    const { combined_dps: gone, ...stats } = REAL.saved.summary.stats;
+    h.sendResult({ ...REAL.saved, summary: { ...REAL.saved.summary, stats, damage_not_supported: { kind: 'companion' },
+      warnings: [why, 'another warning'] } });
+    await until(() => h.visible('warnings') && h.$('warnings').textContent.includes(why), 'the minion note');
+    ok(!h.$('warnings').textContent.includes('another warning'), 'only that one');
+    eq([...h.$('stats').children].find((n) => n.textContent.includes('Boss DPS'))?.textContent.replace('Boss DPS', '').trim(), '-', 'a dash, not 0');
   } finally {
     h.close();
   }

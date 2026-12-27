@@ -553,6 +553,39 @@ def _sustain_verdict(raw: Any) -> str | None:
 _BARRAGE_NOTE = "Barrage: "  # starts the note about a build that has Barrage (see _assumptions)
 
 
+_UNSUPPORTED = "Not supported yet: "  # starts the note about a build whose damage isn't counted
+
+
+def _minion_damage(raw: Any) -> dict[str, Any] | None:
+    """The driver's minionDamage, tidied: the main skill's damage is its companion's or minions', which isn't counted."""
+    if not isinstance(raw, dict) or raw.get("kind") not in ("companion", "minion"):
+        return None
+    return {"kind": raw["kind"], **({"choose": raw["choose"]} if raw.get("choose") in ("beast", "monster") else {})}
+
+
+def _minion_note(minion: dict[str, Any]) -> str:
+    kind = minion["kind"]
+    if minion.get("choose"):
+        shows = f"its damage once its {minion['choose']} is chosen there"
+    else:
+        shows = "what its companion deals (one of them, for a pack)" if kind == "companion" else "what one of its minions deals"
+    return (f"{_UNSUPPORTED}Exalt Engine doesn't count {kind} damage, so this build has no Boss DPS here. That doesn't mean it "
+            f"deals none: Path of Building shows {shows}")
+
+
+def _not_supported(summary: dict[str, Any]) -> str | None:
+    """The note of a build whose damage isn't counted, for the card and the viewer."""
+    return _minion_note(summary["damage_not_supported"]) if summary.get("damage_not_supported") else None
+
+
+def _minion_refusal(minion: dict[str, Any], main: str) -> str:
+    kind = minion["kind"]
+    return (f"{kind.capitalize()} damage isn't supported yet, so Exalt Engine can't score or improve a build whose main skill is "
+            f"'{main}'. The build isn't at fault. If the character also uses a damaging skill of its own, such as an attack or a "
+            "spell, choose that as the main skill: Exalt Engine can score and improve that part, without the "
+            + ("companion's damage" if kind == "companion" else "minions' damage"))
+
+
 def _barrage_note(raw: Any) -> str | None:
     """What a build with Barrage is told: its repeats aren't in Boss DPS (lua/barrage.lua), and what an attack it
     empowers deals. That figure is never ranked by."""
@@ -699,6 +732,13 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
         if totem["held"] and totem["name"] in TOTEM_GEMS:
             summary["main_skill"] = f"{result.get('mainSkill')} ({TOTEM_GEMS[totem['name']]} {totem['name']})"
         summary["warnings"].extend(_totem_notes(totem, result["totem"]))
+    minion = _minion_damage(result.get("minionDamage"))
+    if minion:  # no number rather than 0 (goal.score() gives 0 for both), nor anything said of one
+        summary["damage_not_supported"] = minion
+        summary["stats"] = playability.without_damage(summary["stats"])
+        summary.pop("damage_split", None)
+        summary.pop("full_dps", None)
+        summary["warnings"].insert(0, _minion_note(minion))
     limited = _limited_verdict(result.get("limitedSupports"))
     if limited:
         summary["limited_supports"] = [u["gem"] for u in result["limitedSupports"]
@@ -710,7 +750,7 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     for extra in (_per_use_verdict(result.get("perUse")), limited, _barrage_verdict(result.get("barrage")), _cannon_gap(result.get("totem")), sustain):
         if extra:
             unverified = f"{unverified}; also, {extra}" if unverified else extra
-    if unverified:
+    if unverified and not minion:
         summary["unverified"] = unverified
         summary["warnings"].append(f"Unverified: {unverified}")
     elif resource_note:
@@ -1161,6 +1201,9 @@ async def score_build(build: CandidateBuild) -> dict:
     return summary
 
 
+_STOPS_PLAY = "these would stop the build being played as built"
+
+
 def _no_damage_if_unplayable(summary: dict[str, Any]) -> dict[str, Any]:
     """A build that breaks the game's rules gets no damage number (it would describe a character
     nobody can make); the problems say what to fix. A build whose sockets don't follow the rule every tuned
@@ -1174,7 +1217,8 @@ def _no_damage_if_unplayable(summary: dict[str, Any]) -> dict[str, Any]:
         summary["stats"] = playability.without_damage(summary.get("stats") or {})
         summary.pop("damage_split", None)  # its parts would give the damage away
         summary.pop("full_dps", None)
-        summary["playability"]["note"] = "no damage is shown until these are fixed"
+        summary["playability"]["note"] = (_STOPS_PLAY if summary.get("damage_not_supported") else
+                                          "no damage is shown until these are fixed")
     return summary
 
 
@@ -1214,8 +1258,9 @@ async def score_pob_code(
     result.pop("xml", None)
     summary = _summarise(result)
     if _problems(summary):
-        summary["playability"]["note"] = ("these would stop the build being played as built; its damage is shown "
-                                          "because it is an existing build, not one of yours")
+        summary["playability"]["note"] = _STOPS_PLAY + (
+            "" if summary.get("damage_not_supported") else
+            "; its damage is shown because it is an existing build, not one of yours")
     _share(summary, pobcode.encode(xml), notes=_summary_notes(summary, enabled=_enabled(result.get("conditions"))),
            replace_notes=False)
     return summary
@@ -1249,6 +1294,8 @@ async def import_pob_code(
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
     out["note"] = ("Uniques come back with average rolls, rares keep their mods, and item quality is not kept, so the "
                    "imported build can score a little below the original; the warnings list what changed.")
+    if minion := await _uncounted_minion(result.build):
+        out["damage_not_supported"] = _minion_note(minion)
     return out
 
 
@@ -1365,7 +1412,7 @@ async def save_build(
     }
     entry = await _saved_call(_saved().save, record)
     out = {"saved": entry, "folder": _display_path(_saved().dir)}
-    _share(out, code)
+    _share(out, code, notes=_saved_notes(summary), replace_notes=False)
     return out
 
 
@@ -1405,8 +1452,15 @@ async def load_saved_build(
     record["saved_id"] = build_id
     if not isinstance(record.get("score_version"), int) or record["score_version"] < SCORE_VERSION:
         record["score_note"] = _OLD_SCORE
-    _share(record, code if isinstance(code, str) else None, ctx, card=True)
+    _share(record, code if isinstance(code, str) else None, ctx, card=True, notes=_saved_notes(record.get("summary")),
+           replace_notes=False)
     return record
+
+
+def _saved_notes(summary: Any) -> dict[str, Any] | None:
+    """What the viewer says beside a saved build: only that its damage isn't counted, where the code itself says 0."""
+    minion = _minion_damage(summary.get("damage_not_supported")) if isinstance(summary, dict) else None
+    return {"not_supported": _minion_note(minion)} if minion else None
 
 
 @mcp.tool(title="Delete a saved build", annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False))
@@ -1490,6 +1544,8 @@ def _broken_reason(summary: dict[str, Any], build: CandidateBuild, score: float)
     for w in summary.get("warnings") or []:
         if w.startswith(f"unknown gem '{main}'"):
             return f"the main skill '{main}' is not a known gem"
+    if minion := summary.get("damage_not_supported"):  # before any shortage: fixing that wouldn't give it a number
+        return _minion_refusal(minion, main)
     found = _problems(summary)
     if found:
         return playability.sentence(found)
@@ -1512,6 +1568,8 @@ async def _precheck(build: CandidateBuild, goal_key: str | None = None, fair_tes
     With fair_test (a tuning run's concepts), also one that wouldn't test what it was designed as: an
     item it asks for isn't equipped (Perforate's second sword), or its tree leaves many points unspent."""
     summary = await _engine_retry(_plain_summary, build, goal_key)
+    if minion := summary.get("damage_not_supported"):
+        raise DamageNotCounted(_minion_refusal(minion, build.main_skill.name))
     unreachable = [w for w in summary.get("warnings") or [] if _PASSIVE_PROBLEM.search(w)]
     found = playability.structural(_problems(summary))
     unfair = _unfair_test(summary) if fair_test else []
@@ -1547,6 +1605,11 @@ def _unfair_test(summary: dict[str, Any]) -> list[str]:
 _PASSIVE_PROBLEM = re.compile(r"^unknown passive|^passive '.+' (cannot be reached|belongs to a different ascendancy|"
                               r"needs '.+' set to|needs an option)|^'.+' and '.+' are both options of|"
                               r"^'.+' is an option of several choice passives")
+
+
+class DamageNotCounted(ToolError):
+    """The main skill's damage is its companion's or minions', which isn't counted: not a mistake sending the build again can
+    fix, so nothing is recorded and no try is used."""
 
 
 class SetupRefused(ToolError):
@@ -2691,7 +2754,7 @@ async def _broken_attempt(
         await _precheck(build, goal_key, fair_test=fair_test)
     except SetupRefused as exc:
         return broken(str(exc))
-    except EngineFailure:
+    except (EngineFailure, DamageNotCounted):
         raise
     except ToolError as exc:
         return broken(f"Path of Building failed: {exc}")
@@ -2943,6 +3006,8 @@ async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
         await _precheck(build)
     except SetupRefused as exc:
         raise ToolError(f"{exc}. Nothing was optimized; fix it and send it again.") from exc
+    except DamageNotCounted as exc:
+        raise ToolError(f"{exc}. Nothing was optimized.") from exc
     o = _put_first(await _engine_retry(_optimized, build, ctx, "optimizing", totems="own"))
     broken = _broken_reason(o["summary"], o["build"], o["score"])
     for problem in o.get("socket_problems") or []:
@@ -3029,10 +3094,19 @@ async def start_tuning_run(
     fallback_reason = None
     starter = imported = None
     if run_mode == "refine-meta":
-        starter = metagame.starter_for(wanted or "", asc or "", avail.snapshot, classes.get(cls) if classes else None)
+        passed: list[str] = []  # popular builds whose damage isn't counted
+        while True:
+            starter = metagame.starter_for(wanted or "", asc or "", avail.snapshot, classes.get(cls) if classes else None,
+                                           skip=passed)
+            imported = await _import_starter(starter["pob_code"]) if starter is not None else None
+            minion = await _uncounted_minion(imported.build) if imported is not None else None
+            if not minion:
+                break
+            if wanted:
+                raise ToolError(f"{_minion_refusal(minion, wanted)}. No run was started: ask the user for another skill to score.")
+            passed.append(starter["pob_code"])
         found = starter is not None
         if starter is not None:
-            imported = await _import_starter(starter["pob_code"])
             if imported is None or not _starter_fits(imported.build, cls, asc, wanted):
                 starter = None
         if starter is None:
@@ -3042,13 +3116,23 @@ async def start_tuning_run(
             else:
                 given = ["class"] + (["ascendancy"] if asc else []) + (["skill"] if wanted else [])
                 asked = given[0] if len(given) == 1 else ", ".join(given[:-1]) + " and " + given[-1]
-                why, fallback_reason = f"no popular build matches this {asked}", "no_starter"
+                why, fallback_reason = (f"no popular build matches this {asked}" if not passed else
+                                        f"the popular builds that match this {asked} deal their damage with minions or a "
+                                        "companion, which isn't supported yet"), "no_starter"
             mode_note = metagame.fallback_note("refine-meta", why)
     request["mode"] = run_mode
+    minion = await _uncounted_minion(own.build) if own is not None else None
+    if minion:
+        why = _minion_refusal(minion, own.build["main_skill"]["name"])
+        if keep_skill:
+            raise ToolError(f"{why}. No run was started. To go on, ask the user to choose 'Change anything' (keep_skill=false), "
+                            "or to make the skill they hit with the main one in Path of Building and copy the code again.")
     if own is not None:
         main = own.build["main_skill"]["name"]
         request["original"] = {"source": own.source, "skill": main, "ascendancy": own.build.get("ascendancy"),
                                "keep_skill": keep_skill}
+        if minion:
+            request["original"]["not_counted"] = f"{minion['kind']} damage isn't supported yet"
     if mode_note:
         request["mode_note"] = mode_note
         request["requested_mode"] = metagame.normal_mode(mode)
@@ -3123,7 +3207,20 @@ async def start_tuning_run(
                        "when that is the better one). Then add 3-4 variations of it that "
                        f"{change}, and tune them. The report shows the user's build beside the best one; if no "
                        f"variation beats it by over {tuning.WORTH_CHANGING:.0%}, their build stays the answer.")
+        if minion:
+            out["next"] = (f"Tell the user: {why}. So don't add the original: it has no number to compare with. Add 3-4 "
+                           "variations of starter.build with another main skill, one that deals damage itself, and tune them.")
     return out
+
+
+async def _uncounted_minion(build: dict[str, Any]) -> dict[str, Any] | None:
+    """What the summary's damage_not_supported says of a build as imported or described. None too when it can't be worked
+    out: this is only a help, and scoring the build says it."""
+    try:
+        return (await _engine_retry(_plain_summary, CandidateBuild.model_validate(build))).get("damage_not_supported")
+    except (ToolError, OSError, ValueError):
+        logging.getLogger(__name__).warning("couldn't check whose damage a build's main skill is", exc_info=True)
+        return None
 
 
 @dataclass
@@ -3272,8 +3369,17 @@ async def add_concept(
         _check_realistic(build, run.goal)
         _check_off_meta(run, build)
         # the original is the starter as its player built it: what it tests is theirs to decide
-        attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original,
-                                        own_code=run.original_code if own else None, totems=_totems_for(run, build))
+        try:
+            attempt = await _broken_attempt(build, f"first pass: {name}", ctx, goal_key=run.goal, fair_test=not original,
+                                            own_code=run.original_code if own else None, totems=_totems_for(run, build))
+        except DamageNotCounted as exc:
+            asked = run.request.get("skill")
+            if asked and run.request.get("skill_role", "boss") == "boss" and _skill_key(asked) == _skill_key(build.main_skill.name):
+                then = (f"This run scores {asked}, so it can't go on: start a new one with another boss skill ({asked} can be its "
+                        "clear skill)")
+            else:
+                then = "Leave the original out" if original else "Give this concept another main skill"
+            raise ToolError(f"{exc}. Nothing was recorded and no try was used. {then}.") from exc
         if _with_lost_jewel(run, attempt, sent).broken:
             tries_left = run.refuse_new(name, attempt.broken)
             if tries_left:
@@ -3578,6 +3684,7 @@ def _annotate_result(result: dict[str, Any], run: Run, c: Any, a: Any, avail: me
         if base is None or base.first_score <= 0 or base.status == tuning.DROPPED:
             result["vs_original"] = None
             result["vs_original_note"] = (
+                f"no comparison: {own['not_counted']}, so your build has no number here" if own and own.get("not_counted") else
                 "the original build was dropped, so there is no yardstick" if base and base.status == tuning.DROPPED
                 else "the original build wasn't scored (add it with add_concept(original=true))")
         elif (pair := _like_for_like(a, tuning.as_given(base.attempts[0]))) is None:
@@ -4185,7 +4292,7 @@ def _viewer_notes(*, unverified: str | None, main: dict[str, Any] | None, resour
     if unverified and not notes.get("unverified"):
         notes["unverified"] = _unverified_text(unverified)
     if problems:
-        notes = {"problems": problems, "assumptions": notes["assumptions"]}
+        notes = {"problems": problems, "assumptions": notes["assumptions"], "not_supported": notes.get("not_supported")}
     return {k: v for k, v in notes.items() if v not in (None, "", [], {})}
 
 
@@ -4214,7 +4321,7 @@ def _summary_notes(summary: dict[str, Any], **extra: Any) -> dict[str, Any]:
                          not_modelled=summary.get("not_modelled"), choice_passives=summary.get("choice_passives"),
                          choices=summary.get("choices"), cannot_sustain=summary.get("cannot_sustain"),
                          full_dps=summary.get("full_dps"), problems=problems, warnings=summary.get("warnings"),
-                         **extra)
+                         not_supported=_not_supported(summary), **extra)
 
 
 def _enabled(conditions: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

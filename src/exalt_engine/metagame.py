@@ -609,17 +609,20 @@ def cost_tiebreak(a: Mapping, b: Mapping, snapshot: Mapping) -> dict | None:
 # -- refine-meta ------------------------------------------------------------------------
 
 def starter_for(skill: str, ascendancy: str, snapshot: Mapping,
-                ascendancies: Iterable[str] | None = None) -> dict | None:
+                ascendancies: Iterable[str] | None = None, skip: Iterable[str] = ()) -> dict | None:
     """The most popular starting build that fits the request: its skill when one is asked for, its
     ascendancy when one is asked for, and (given `ascendancies`, the class's) the class. A starter
-    that doesn't fit is never offered, because a run refuses builds outside its request. Adds
+    that doesn't fit is never offered, because a run refuses builds outside its request; nor is one whose
+    code is in `skip`. Adds
     "match": "exact" (skill and ascendancy asked for), "skill", "ascendancy" or "class"."""
     starters = snapshot.get("starters") or []
     share = {_pair(c["skill"], c["ascendancy"]): c["share"] for c in snapshot.get("combos") or []}
     want_skill, want_asc = _pair(skill, ascendancy)
     allowed = {norm(a) for a in ascendancies} if ascendancies is not None else None
+    passed = set(skip)
     hits = [s for s in starters
-            if (not want_skill or norm(s["skill"]) == want_skill)
+            if s["pob_code"] not in passed
+            and (not want_skill or norm(s["skill"]) == want_skill)
             and (not want_asc or norm(s["ascendancy"]) == want_asc)
             and (allowed is None or norm(s["ascendancy"]) in allowed)]
     if not hits:
