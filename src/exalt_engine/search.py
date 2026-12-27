@@ -113,6 +113,8 @@ def _haystack(entry: dict[str, Any]) -> str:
             parts.append(value)
     if entry.get("itemType") in _SHIELD_TYPES:
         parts.append("shield")
+    elif entry.get("itemType") == "Quarterstaff":
+        parts.append("warstaff")  # Path of Building's older name for them
     for key in ("tags", "stats", "implicits", "mods"):
         parts.extend(entry.get(key) or ())
     for option in entry.get("options") or ():  # a choice passive's options
@@ -241,15 +243,18 @@ def search_uniques(query: str = "", item_type: str | None = None, limit: int = 2
 def search_bases(query: str = "", item_type: str | None = None, max_level: int | None = None,
                  limit: int = 30) -> list[dict]:
     """Weapon and off-hand bases (for rare items, which name a base). ``item_type`` as for uniques
-    ("Two Hand Sword", "sword", "quarterstaff", "shield": every kind, "buckler"); ``max_level``: only bases a character of
-    that level can wear. Without a query they come by type, then level."""
+    ("Two Hand Sword", "sword", "quarterstaff", "shield": every kind, "buckler"); ``max_level``: only bases
+    a character of that level can wear. Without a query they come by type, then level (shields: every kind together)."""
     keep = _type_filter(item_type)
     if max_level is not None:
         inner = keep
         keep = lambda e: (inner is None or inner(e)) and e.get("reqLevel", 1) <= max_level  # noqa: E731
-    if not (query or "").strip():  # the data's own order: by type, then level
-        limit = _clamp(limit)
-        return [dict(e) for e, _n, _h in _load("bases") if keep is None or keep(e)][:limit]
+    if not (query or "").strip():
+        found = [e for e, _n, _h in _load("bases") if keep is None or keep(e)]
+        # by type, then level; the kinds of shield as one type, or a short list would only show bucklers
+        found.sort(key=lambda e: ("Shield" if e["itemType"] in _SHIELD_TYPES else e["itemType"],
+                                  e.get("reqLevel", 1), e["name"]))
+        return [dict(e) for e in found[:_clamp(limit)]]
     return _search("bases", query, keep, limit)
 
 

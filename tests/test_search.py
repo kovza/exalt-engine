@@ -207,23 +207,30 @@ def test_every_shield_a_rare_can_be_built_on_is_listed():
     keep = search._type_filter("shield")
     assert all(keep(e) for e in shields)
     assert {e["name"] for e in shields} >= {"Leather Buckler", "Splintered Tower Shield"}
+    first = search.search_bases(item_type="shield")  # a short list shows every kind, lowest level first
+    assert {b["itemType"] for b in first} == {"Buckler", "Targe", "Crest Shield", "Tower Shield"}
+    assert [b["reqLevel"] for b in first] == sorted(b["reqLevel"] for b in first)
+    assert search.search_bases("warstaff")[0]["itemType"] == "Quarterstaff"  # the older name still finds them
     buckler = search.search_bases("shield evasion", item_type="buckler", limit=1)  # by words too
     assert buckler and buckler[0]["itemType"] == "Buckler"
 
 
 def test_no_kind_of_item_drops_out_of_the_bases():
     # A type Path of Building renames or splits must not vanish from the data: every base it lists as a weapon or
-    # shield (by its own fields) that can drop is there.
+    # off-hand (by its own fields and tags, not its type) that can drop is there.
     folder = _default_pob_dir() / "src" / "Data" / "Bases"
     known = {e["name"] for e, _n, _h in search._load("bases")}
-    missing = {}
+    held = re.compile(r"\btags = \{[^}]*\b(shield|focus|quiver|wand|sceptre|staff) = true")
+    missing, looked_at = {}, 0
     for path in sorted(folder.glob("*.lua")):
         for block in path.read_text(encoding="utf-8").split("\nitemBases[")[1:]:
             name, kind = re.search(r'\n\tname = "([^"]+)"', block), re.search(r'\n\ttype = "([^"]+)"', block)
-            wearable = "\n\tweapon = {" in block or re.search(r"\btags = \{[^}]*\bshield = true", block)
+            wearable = "\n\tweapon = {" in block or held.search(block)
             if name and kind and wearable and "not_for_sale = true" not in block and "hidden = true" not in block:
+                looked_at += 1
                 if name[1] not in known:
                     missing.setdefault(kind[1], []).append(name[1])
+    assert looked_at > 600  # Path of Building's files were there and read as expected
     assert not missing
 
 
