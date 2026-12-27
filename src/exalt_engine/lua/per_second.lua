@@ -15,6 +15,7 @@
 -- It hooks PoB's calcs.offence once, so the optimizer, which reads PoB's output table directly, ranks
 -- the same converted number.
 
+local barrage = require("barrage")
 local totem = require("totem")
 
 local M = {}
@@ -327,7 +328,20 @@ local function channelTime(actor, activeSkill, release)
 	end
 end
 
--- Hook PoB's offence calculation once: the main skill's CombinedDPS becomes per second where it can be.
+-- An attack's hit damage, from its damage a second (nil when PoB gives no rate to go by).
+local function hitPerUse(output, skill)
+	local info = type(output.ExaltPerUse) == "table" and output.ExaltPerUse or nil
+	if info and info.converted then
+		return info.perUse
+	elseif skill.skillData and skill.skillData.showAverage then
+		return output.AverageDamage
+	end
+	local rate = output.HitSpeed or output.Speed
+	return finite(output.TotalDPS) and finite(rate) and rate > 0 and output.TotalDPS / rate or nil
+end
+
+-- Hook PoB's offence calculation once: the main skill's CombinedDPS becomes per second where it can be, and
+-- Barrage's repeats are left out of every skill (barrage.lua).
 function M.install(calcs)
 	if calcs.exaltPerSecond then
 		return
@@ -369,7 +383,11 @@ function M.install(calcs)
 				end
 			end
 		end
+		local okBarrage, repeated = pcall(barrage.before, activeSkill)
 		local ok, r = pcall(offence, env, actor, activeSkill, ...)
+		if okBarrage then
+			barrage.after(repeated)
+		end
 		if weaponRate then
 			weapon.AttackRate = weaponRate
 		end
@@ -417,6 +435,9 @@ function M.install(calcs)
 					output.CombinedDPS = info.converted
 				end
 			end
+			local described, left = pcall(barrage.describe, okBarrage and repeated or nil, hitPerUse(output, activeSkill))
+			-- (when that failed, nothing says the repeats were left out)
+			output.ExaltBarrage = okBarrage and described and left or (not okBarrage or not described) and { counted = true } or nil
 		end
 		return r
 	end
