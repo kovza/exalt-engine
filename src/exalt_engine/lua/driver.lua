@@ -1723,6 +1723,7 @@ local function collectStats()
 		damageSplit = okSplit and split or nil,
 		perUse = perUse,
 		totem = type(out.ExaltTotem) == "table" and out.ExaltTotem or nil, -- a totem uses the main skill (totem.lua)
+		barrage = type(out.ExaltBarrage) == "table" and out.ExaltBarrage or nil, -- its repeats, left out (barrage.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,
 		manaSustain = okSustain and sustain or nil,
