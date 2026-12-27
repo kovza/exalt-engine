@@ -18,6 +18,7 @@ local manaSustain = require("mana_sustain")
 local weaponSet = require("weapon_set")
 local totem = require("totem")
 local runes = require("runes")
+local quality = require("quality")
 
 -- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
 -- the league's popular builds it cost 0-8%, and then 36%, 40% and 99%. The three that lost that much have mana
@@ -338,7 +339,7 @@ end
 -- The rare as a PoB item, with the runes its slot has in the live build (or `names`, when given).
 local function makeItem(r, extra, names)
 	local item = new("Item"):Item(rareRaw(r, extra))
-	item:BuildModList()
+	quality.apply(item):BuildModList()
 	names = names or (r.slot and liveRunes[r.slot])
 	if names and #names > 0 then
 		runes.set(item, names)

@@ -55,10 +55,17 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # Same checks ItemSpec applies to a mod line (kept in sync with build_format._ITEM_PROPERTY).
 _ITEM_PROPERTY = re.compile(
     r"^(rarity|quality|sockets|rune|levelreq|item level|implicits|requires|variant|selected variant|corrupted|"
-    r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|talisman tier|evasion|armour|energy shield|"
-    r"ward|spirit)\s*:|^corrupted$|^mirrored$|^unidentified$",
+    r"prefix|suffix|crafted|unique id|radius|limited to|league|catalyst|catalystquality|talisman tier|evasion|armour|energy shield|"
+    r"ward|spirit)\s*:|^quality\s*\(|^\{|^corrupted$|^mirrored$|^unidentified$",
     re.I,
 )
+# Item types whose quality counts: every rare one has 20% (lua/quality.lua: the bases with weapon or armour numbers).
+_QUALITY_TYPES = frozenset({
+    "Boots", "Body Armour", "Helmet", "Gloves", "Focus", "Targe", "Buckler", "Tower Shield", "Crest Shield",
+    "Bow", "Crossbow", "Quarterstaff", "Spear", "Flail", "Talisman", "Dagger", "Claw", "Trap", "Fishing Rod",
+    "One Hand Sword", "Two Hand Sword", "One Hand Axe", "Two Hand Axe", "One Hand Mace", "Two Hand Mace",
+})
+_QUALITY_DOES_NOTHING = frozenset({"Wand", "Staff", "Sceptre"})
 # PoB's line flags ({crafted}, " (crafted)", ...), Item.lua lineFlags.
 _LINE_FLAGS = frozenset(
     {"crafted", "custom", "disabled", "enchant", "fractured", "implicit", "desecrated", "mutated", "rune",
@@ -1015,17 +1022,22 @@ class _Importer:
             notes.append(f"{moved['crafted']} crafted lines kept as ordinary mods")
         if notes:
             self.warn(f"item '{label}': " + ", ".join(notes))
-        self._property_notes(item, label)
+        self._property_notes(item, label, bases.get(base))
 
         spec: dict[str, Any] = {"base": base[:80], "implicits": implicits, "mods": mods, "slot": slot}
         if name and name != base:
             spec["name"] = name[:60]
         return spec
 
-    def _property_notes(self, item: _Item, label: str) -> None:
+    def _property_notes(self, item: _Item, label: str, kind: str | None) -> None:
         quality = _int(_first(item.props, "Quality"), 0)
-        if quality:
-            self.warn(f"item '{label}': quality {quality}% is not kept (the build format has no quality), so its base defences or damage are lower")
+        if kind in _QUALITY_TYPES:  # lua/quality.lua
+            if quality != 20:
+                self.warn(f"item '{label}': quality {quality}% becomes 20%, as every rare weapon and armour piece has here")
+        elif quality and kind not in _QUALITY_DOES_NOTHING:
+            self.warn(f"item '{label}': quality {quality}% is not kept")
+        if "Catalyst" in item.props:
+            self.warn(f"item '{label}': its catalyst is not kept, so the mods it raises are lower")
         if item.has_versions:
             self.warn(f"item '{label}': versioned or grouped variants are read as written, without choosing a version")
 
