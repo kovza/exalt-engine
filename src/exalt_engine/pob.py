@@ -92,7 +92,7 @@ def _default_luajit() -> str:
             try:  # some installers drop the executable bit
                 BUNDLED_LUAJIT.chmod(0o755)
             except OSError:
-                pass
+                pass  # can't be changed: starting it reports the problem
         return str(BUNDLED_LUAJIT)
     built = REPO_ROOT / "vendor" / "luajit" / "bin" / BUNDLED_LUAJIT.name
     if built.is_file():
@@ -197,7 +197,7 @@ class PobEngine:
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                pass
+                pass  # already killed: don't hang waiting for it
 
     def close(self) -> None:
         with self._lock:
@@ -208,7 +208,7 @@ class PobEngine:
                     self._proc.stdin.flush()
                     self._proc.wait(timeout=5)
                 except (OSError, subprocess.TimeoutExpired):
-                    pass
+                    pass  # it didn't stop by itself: killed below
             self._kill()
 
     # -- protocol -----------------------------------------------------------

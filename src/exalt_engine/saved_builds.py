@@ -161,7 +161,7 @@ def _unlink(path: str | Path) -> None:
     try:
         os.unlink(path)
     except OSError:
-        pass
+        pass  # already gone, or in use: only a leftover file
 
 
 def _replace(src: str, dst: Path) -> None:

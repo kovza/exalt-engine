@@ -332,7 +332,7 @@ def test_make_survivable_shows_the_trade():
     assert "not_reached" not in out
     out = call("make_survivable", {"run_id": run_id, "min_life": 9000})
     assert "life 3,000 of 9,000" in out["not_reached"]
-    out = call("make_survivable", {"run_id": run_id, "min_energy_shield": 5000})
+    call("make_survivable", {"run_id": run_id, "min_energy_shield": 5000})
     assert CALLS[-1]["constraints"] == {"cap_elemental_res": True, "min_life": None, "min_es": 5000}
 
 

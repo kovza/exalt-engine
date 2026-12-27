@@ -189,7 +189,7 @@ def _take_lock(lock: Path) -> bool:
             try:
                 lock.unlink()  # left by a refresh that died
             except FileNotFoundError:
-                pass
+                pass  # another refresh removed it first
             continue
         with os.fdopen(fd, "w") as fh:
             fh.write(str(os.getpid()))

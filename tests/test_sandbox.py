@@ -47,7 +47,8 @@ def test_sandbox(tmp_path):
     )
     assert out.returncode == 0, out.stderr[-2000:]
     result = json.loads(out.stdout.strip().splitlines()[-1])
-    assert result.pop("leaked", None) is None
+    leaked = result.pop("leaked", None)
+    assert leaked is None
     assert all(result.values()), result
     assert not probe_file.exists()
 

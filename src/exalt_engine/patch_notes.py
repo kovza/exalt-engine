@@ -11,11 +11,13 @@ import re
 import time
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 import httpx
 
 FORUM_URL = "https://www.pathofexile.com/forum/view-forum/2212"  # PoE2 patch notes
 BASE_URL = "https://www.pathofexile.com"
+GAME_SITE = "pathofexile2.com"  # big updates put their full notes here
 USER_AGENT = "exalt-engine/0.1 (open-source PoE2 theorycrafting tool)"
 CACHE_SECONDS = 30 * 60
 MAX_PAGE_BYTES = 5 * 1024 * 1024
@@ -179,6 +181,17 @@ def list_patch_notes(limit: int = 10) -> list[dict]:
     return [{"title": t.title, "url": t.url} for t in threads[: max(1, min(limit, 50))]]
 
 
+def _on_game_site(link: str) -> bool:
+    """True for a link to pathofexile2.com or a subdomain, not one that only has the name somewhere in it."""
+    if "\\" in link:  # a browser reads it as "/", so it would open another site than the one read here
+        return False
+    try:
+        host = (urlsplit(link).hostname or "").removesuffix(".")
+    except ValueError:  # not a usable address
+        return False
+    return host == GAME_SITE or host.endswith("." + GAME_SITE)
+
+
 def get_patch_notes(version: str | None = None, query: str | None = None, max_chars: int = 20000) -> dict:
     """Return the text of a patch-notes thread.
 
@@ -207,7 +220,8 @@ def get_patch_notes(version: str | None = None, query: str | None = None, max_ch
     }
     if version and not re.search(r"(?<![\w.])" + re.escape(version.strip()) + r"(?![\w.])", chosen.title, re.I):
         result["note_version"] = f"No thread title has exactly '{version}'; returned the closest match."
-    elsewhere = any("pathofexile2.com" in link for link in links)
+    game_site_links = [link for link in links if _on_game_site(link)]
+    elsewhere = bool(game_site_links)
     if elsewhere:
         result["note"] = (
             "This thread points to pathofexile2.com, which needs a browser to read. Ask the user to open "
@@ -218,7 +232,7 @@ def get_patch_notes(version: str | None = None, query: str | None = None, max_ch
         why = "the full notes are on pathofexile2.com, which needs a browser" if elsewhere else (
             f"only the first {max_chars:,} characters were read")
         result["complete"] = False
-        where = next((link for link in links if "pathofexile2.com" in link), chosen.url)
+        where = game_site_links[0] if elsewhere else chosen.url
         result["tell_user"] = f"Patch check incomplete: {why} ({where})."
     else:
         result["complete"] = True
