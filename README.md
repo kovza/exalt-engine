@@ -14,7 +14,7 @@ Grinding Gear Games. Path of Exile is a trademark of Grinding Gear Games.</sub>
 
 ## How it works
 
-<p align="center"><img src="https://raw.githubusercontent.com/kovza/exalt-engine/main/docs/img/how-it-works.svg" alt="You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kovza/exalt-engine/main/docs/img/how-it-works.svg" alt="You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with the numbers worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds." width="100%"></p>
 
 Your AI comes up with the ideas; Exalt Engine checks each one with
 [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), the community's
@@ -309,9 +309,11 @@ have and never pays for, or sees, your AI usage.
 **Is it safe for my account?** It never touches the game: no mods, no injection, no reading the
 game's memory. It only works with build data and Path of Building.
 
-**How accurate are the numbers?** Every number is Path of Building's, from its own calculations,
-against a Pinnacle boss with Path of Building's default settings. Path of Building doesn't model
-every mechanic, so the results flag what it doesn't count (a skill that spends charges, a support
+**How accurate are the numbers?** They come from Path of Building's own calculations, against a Pinnacle
+boss with Path of Building's default settings. Some skills are counted differently from what Path of Building
+shows, closer to how they play on a boss, and the results say so: a skill it shows per use (Sunder, Leap Slam,
+Worldcutter) is made per second, Flameblast is a full 10-stage channel, a skill your totems use is one totem's
+damage, and Barrage's repeats are left out. Path of Building doesn't model every mechanic, so the results flag what it doesn't count (a skill that spends charges, a support
 with a condition, damage that's likely higher than shown). Check a build in Path of Building before
 you spend currency on it. The full list: [docs/LIMITATIONS.md](https://github.com/kovza/exalt-engine/blob/main/docs/LIMITATIONS.md).
 
