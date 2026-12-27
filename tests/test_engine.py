@@ -399,7 +399,7 @@ def test_worldcutter_ranks_on_one_stage_with_full_stages_as_up_to():
     full = score({**MASTER_AT_ARMS, "main_skill": {"name": "Worldcutter"}, "items": SWORD})
     stages = full["perUse"]["stages"]
     assert (stages["count"], stages["perStage"], stages["multiplier"]) == (3, 150, 4)
-    assert stages["upTo"] == pytest.approx(full["stats"]["CombinedDPS"] * 4, rel=1e-3)  # stats are rounded
+    assert stages["upTo"] == pytest.approx(full["perUse"]["converted"] * 4)  # the stats are rounded
     assert full["stats"]["CombinedDPS"] == pytest.approx(full["perUse"]["converted"], abs=0.01)
     summary = server._summarise(full)
     main = summary["main_skill_not_modelled"]

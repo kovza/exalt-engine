@@ -279,7 +279,7 @@ table.sort(uniques, byName)
 -- bases a rare can't name: a name always means the first base PoB lists under it (data.getItemBase).
 ------------------------------------------------------------------------------
 
-local OFF_HANDS = { Shield = true, Focus = true, Quiver = true }
+local OFF_HANDS = { Focus = true, Quiver = true } -- shields go by their tag: PoB has a type for each kind
 local SPELL_WEAPONS = { Wand = true, Sceptre = true, Staff = true } -- no attack stats, still weapons
 local DAMAGE_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 
@@ -290,7 +290,7 @@ end
 local bases = {}
 for _, base in pairs(data.itemBases) do
 	local tags = base.tags or {}
-	if (base.weapon or OFF_HANDS[base.type] or SPELL_WEAPONS[base.type]) and not tags.not_for_sale
+	if (base.weapon or tags.shield or OFF_HANDS[base.type] or SPELL_WEAPONS[base.type]) and not tags.not_for_sale
 		and not base.hidden and data.getItemBase(base.name) == base then
 		local entry = {
 			name = base.name,

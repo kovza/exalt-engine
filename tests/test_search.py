@@ -1,10 +1,12 @@
 """Tests for exalt_engine.search against the committed, generated data."""
 
 import json
+import re
 
 import pytest
 
 from exalt_engine import search
+from exalt_engine.pob import _default_pob_dir
 
 
 def names(results):
@@ -179,14 +181,50 @@ def test_every_weapon_type_has_bases_and_uniques_or_says_why(item_type):
     ("two-handed sword", {"Two Hand Sword"}),
     ("2h sword", {"Two Hand Sword"}),
     ("one_hand_mace", {"One Hand Mace"}),
-    ("quarterstaff", {"Staff"}),
+    ("quarterstaff", {"Quarterstaff"}),
+    ("quarterstaves", {"Quarterstaff"}),
+    ("warstaff", {"Quarterstaff"}),
+    ("staves", {"Staff"}),
+    ("shield", {"Buckler", "Targe", "Crest Shield", "Tower Shield"}),
+    ("bucklers", {"Buckler"}),
+    ("targe", {"Targe"}),
+    ("tower shield", {"Tower Shield"}),
     ("axes", {"One Hand Axe", "Two Hand Axe"}),
 ])
 def test_item_types_as_players_write_them(asked, types):
-    assert {b["itemType"] for b in search.search_bases(item_type=asked, limit=100)} == types
-    if asked == "quarterstaff":
-        assert {b.get("subType") for b in search.search_bases(item_type=asked, limit=100)} == {"Warstaff"}
-        assert search.search_uniques(item_type=asked)  # quarterstaff uniques, found through their bases
+    # every entry, not a search's first 100: there are more shields than that
+    keep = search._type_filter(asked)
+    assert {e["itemType"] for e, _n, _h in search._load("bases") if keep(e)} == types
+    assert search.search_bases(item_type=asked)[0]["itemType"] in types
+    if asked in ("quarterstaff", "shield"):
+        assert {e["itemType"] for e, _n, _h in search._load("uniques") if keep(e)} == types
+
+
+def test_every_shield_a_rare_can_be_built_on_is_listed():
+    # Path of Building 0.28.0 split its Shield type into four, and all of them dropped out of the data unnoticed.
+    shields = [e for e, _n, _h in search._load("bases") if e.get("block")]
+    assert len(shields) > 150
+    keep = search._type_filter("shield")
+    assert all(keep(e) for e in shields)
+    assert {e["name"] for e in shields} >= {"Leather Buckler", "Splintered Tower Shield"}
+    buckler = search.search_bases("shield evasion", item_type="buckler", limit=1)  # by words too
+    assert buckler and buckler[0]["itemType"] == "Buckler"
+
+
+def test_no_kind_of_item_drops_out_of_the_bases():
+    # A type Path of Building renames or splits must not vanish from the data: every base it lists as a weapon or
+    # shield (by its own fields) that can drop is there.
+    folder = _default_pob_dir() / "src" / "Data" / "Bases"
+    known = {e["name"] for e, _n, _h in search._load("bases")}
+    missing = {}
+    for path in sorted(folder.glob("*.lua")):
+        for block in path.read_text(encoding="utf-8").split("\nitemBases[")[1:]:
+            name, kind = re.search(r'\n\tname = "([^"]+)"', block), re.search(r'\n\ttype = "([^"]+)"', block)
+            wearable = "\n\tweapon = {" in block or re.search(r"\btags = \{[^}]*\bshield = true", block)
+            if name and kind and wearable and "not_for_sale = true" not in block and "hidden = true" not in block:
+                if name[1] not in known:
+                    missing.setdefault(kind[1], []).append(name[1])
+    assert not missing
 
 
 def test_unknown_item_types_list_the_known_ones():

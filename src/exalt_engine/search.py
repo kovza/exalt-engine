@@ -48,7 +48,7 @@ def _norm_item_type(text: str) -> str:
 
 # Words players use for an item type, in Path of Building's terms.
 _TYPE_ALIASES = {"1h": "one hand", "2h": "two hand", "1 hand": "one hand", "2 hand": "two hand",
-                 "quarterstaff": "warstaff", "quarterstaves": "warstaff", "staves": "staff", "buckler": "shield",
+                 "warstaff": "quarterstaff", "quarterstaves": "quarterstaff", "staves": "staff",
                  "trap tool": "trap", "traptool": "trap", "body": "body armour", "chest": "body armour",
                  "helm": "helmet", "glove": "gloves", "boot": "boots", "foci": "focus", "scepter": "sceptre"}
 
@@ -61,21 +61,13 @@ def _type_words(text: str) -> set[str]:
     return {w[:-1] if w.endswith("s") and w not in {"boots", "gloves"} else w for w in words}
 
 
-def _weapon_subtype(entry: dict[str, Any]) -> str | None:
-    """A weapon's subtype (Warstaff: a quarterstaff); shields' armour subtypes aren't item types."""
-    return entry.get("subType") if entry.get("itemType") not in ("Shield", "Focus", "Quiver") else None
+# Path of Building has a type for each kind of shield; all of them are found as "shield" too.
+_SHIELD_TYPES = {"Buckler", "Targe", "Crest Shield", "Tower Shield"}
 
 
-@cache
-def _base_subtypes() -> dict[str, str]:
-    """Base name -> its weapon subtype."""
-    return {e["name"]: sub for e, _n, _h in _load("bases") if (sub := _weapon_subtype(e))}
-
-
-def _entry_type_words(entry: dict[str, Any]) -> set[str]:
-    words = _type_words(entry.get("itemType") or "")
-    sub = _weapon_subtype(entry) or _base_subtypes().get(entry.get("base") or "")
-    return words | (_type_words(sub) if sub else set())
+def _item_type_words(item_type: str) -> set[str]:
+    words = _type_words(item_type)
+    return words | {"shield"} if item_type in _SHIELD_TYPES else words
 
 
 def _type_filter(item_type: str | None):
@@ -87,21 +79,18 @@ def _type_filter(item_type: str | None):
     known = known_item_types()
     if not any(wanted <= words for words in known.values()):
         raise ValueError(f"unknown item type {item_type!r}; known types: {', '.join(sorted(known))}")
-    return lambda entry: wanted <= _entry_type_words(entry)
+    return lambda entry: wanted <= _item_type_words(entry.get("itemType") or "")
 
 
 @cache
 def known_item_types() -> dict[str, set[str]]:
-    """Every item type in the uniques and bases data (and weapon subtypes), with its words."""
+    """Every item type in the uniques and bases data, with its words."""
     out: dict[str, set[str]] = {}
     for file in ("uniques", "bases"):
         for entry, _n, _h in _load(file):
             kind = entry.get("itemType")
             if kind:
-                out.setdefault(kind, _type_words(kind))
-            sub = _weapon_subtype(entry)
-            if sub:
-                out.setdefault(sub, _type_words(sub) | _type_words(kind or ""))
+                out.setdefault(kind, _item_type_words(kind))
     return out
 
 
@@ -122,6 +111,8 @@ def _haystack(entry: dict[str, Any]) -> str:
         value = entry.get(key)
         if isinstance(value, str):
             parts.append(value)
+    if entry.get("itemType") in _SHIELD_TYPES:
+        parts.append("shield")
     for key in ("tags", "stats", "implicits", "mods"):
         parts.extend(entry.get(key) or ())
     for option in entry.get("options") or ():  # a choice passive's options
@@ -250,7 +241,7 @@ def search_uniques(query: str = "", item_type: str | None = None, limit: int = 2
 def search_bases(query: str = "", item_type: str | None = None, max_level: int | None = None,
                  limit: int = 30) -> list[dict]:
     """Weapon and off-hand bases (for rare items, which name a base). ``item_type`` as for uniques
-    ("Two Hand Sword", "sword", "quarterstaff", "shield"); ``max_level``: only bases a character of
+    ("Two Hand Sword", "sword", "quarterstaff", "shield": every kind, "buckler"); ``max_level``: only bases a character of
     that level can wear. Without a query they come by type, then level."""
     keep = _type_filter(item_type)
     if max_level is not None:
