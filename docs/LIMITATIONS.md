@@ -1,11 +1,17 @@
 # Known limitations (v1)
 
-What Path of Building and Exalt Engine don't cover yet. Every number is Path of Building's, so
-check a build in Path of Building before you spend currency on it.
+What Path of Building and Exalt Engine don't cover yet. The numbers come from Path of Building's
+calculations, so check a build in Path of Building before you spend currency on it.
 
-- Numbers are Path of Building's, with PoB's default configuration (no flasks, charges or
+- Numbers come from Path of Building, with PoB's default configuration (no flasks, charges or
   conditional buffs unless you set `config`). PoB doesn't model every mechanic; unmodelled item mods
   come back as warnings.
+- Some skills are counted differently from what Path of Building shows, closer to how they play on a boss, and
+  the result says so. A skill Path of Building shows per use (Sunder, Leap Slam, Geyser, Worldcutter and others)
+  is made per second where its use rate is known: damage per use x uses a second, used back to back. Flameblast
+  is a full 10-stage channel, with 0.6 s added for its release. A skill a totem uses is one totem's damage, and an
+  Ancestral Warrior Totem uses its skill once every 150% of that skill's attack time. Barrage's repeats are left
+  out, as Barrage empowers only your next attack (three with Olroth's Conviction) and then goes on cooldown.
 - Rare items are "stat targets": PoB accepts any mod lines, so check that they can actually roll.
 - Pathing is greedy shortest-path, not optimal point usage, and there are no jewels, except two an
   imported build keeps because some of its passives need them: From Nothing and Split Personality, which

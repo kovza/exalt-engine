@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d">
   <title id="t">How Exalt Engine works</title>
-  <desc id="d">You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with every number worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
+  <desc id="d">You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with the numbers worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 10 5 0 10z" fill="#dfb366"/>
@@ -59,7 +59,7 @@
   <text class="title" x="760" y="68">Path of Building</text>
   <text class="body" x="760" y="104">The community's build</text>
   <text class="body" x="760" y="124">calculator, which works</text>
-  <text class="body" x="760" y="144">out every number.</text>
+  <text class="body" x="760" y="144">out the numbers.</text>
 
   <!-- arrows between the boxes -->
   <path class="line" d="M222 132H256" marker-end="url(#m)"/>
