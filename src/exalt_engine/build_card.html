@@ -598,6 +598,11 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       if (full) notes.push(full);
       notes.push(...choiceNotes(data.summary.choices, data.summary.choice_passives));
       const warnings = data.score_note ? [text(data.score_note)] : [];
+      // why there is no Boss DPS (a minion's or companion's damage isn't counted)
+      if (data.summary.damage_not_supported) {
+        warnings.push(...(Array.isArray(data.summary.warnings) ? data.summary.warnings : [])
+          .map((w) => text(w)).filter((w) => w.startsWith('Not supported yet: ')).slice(0, 1));
+      }
       return {
         kind: 'saved',
         glass: {

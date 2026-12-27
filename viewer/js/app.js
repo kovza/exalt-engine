@@ -174,6 +174,11 @@ async function renderEngineNotes(build) {
   if ((await buildIdOf(shown.code)) !== engineNotes.id || current !== shown) return;
   const notes = await fetchNotes(engineNotes.id); // each time: they can change, and it's a tiny local request
   if (current !== shown) return;
+  if (notes && notes.not_supported) {
+    // its damage isn't counted: the code says 0, which would read as none (the share image reads these too)
+    for (const stat of ['CombinedDPS', 'TotalDPS']) build.stats.delete(stat);
+    renderStats(build);
+  }
   const box = notesElement(notes);
   if (!box) return;
   ui.engineNotes.replaceChildren(box);

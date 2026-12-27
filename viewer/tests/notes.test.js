@@ -245,6 +245,14 @@ await test('a code\'s own notes lose Exalt Engine\'s boilerplate: the "Generated
   eq(tidyCodeNotes('Why this breaks the game:'), '', 'a heading on its own');
 });
 
+await test('why a minion build has no damage number comes first, and stays beside what stops it being played', () => {
+  const why = 'Not supported yet: Exalt Engine doesn\'t count companion damage.';
+  const first = notesElement({ not_supported: why, picked_because: 'x' }).children[0];
+  eq(first.textContent, why);
+  ok(first.classList.contains('engine-warn'), 'as a warning');
+  ok(notesElement({ problems: ['short'], not_supported: why }).textContent.includes(why), 'with problems');
+});
+
 await test('a player\'s own notes are kept, near-misses included; only long gaps shrink', () => {
   const own = 'Level with Spark.\n\nSwap to the staff at 40.';
   eq(tidyCodeNotes(own), own);

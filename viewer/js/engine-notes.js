@@ -192,6 +192,7 @@ export function notesElement(notes) {
   const problems = list(notes.problems).map((p) => text(p)).filter(Boolean);
   if (problems.length) box.append(el('p', 'engine-warn', `Can't be played as built: ${problems.join('; ')}`));
   const lines = [
+    ['not_supported', 'engine-warn', ''],
     ['picked_because', 'engine-picked', 'Picked: '],
     ['standing', 'engine-picked', ''], // a runner-up's place beside its run's answer
     ['unverified', 'engine-warn', ''],

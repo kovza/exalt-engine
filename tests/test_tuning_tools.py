@@ -3401,3 +3401,115 @@ def test_a_sturdier_version_of_a_kept_build_is_compared_with_its_retuned_copy():
     assert "5,000" in call("tuning_report", {"run_id": run_id})["survivable"]["compared_with"]
     # the user's own build in the run is untouched
     assert server._runs().load(run_id).concepts[0].attempts[0].score == 5000
+
+
+# -- a build whose damage is its companion's or minions' (not supported yet) ----------------
+
+@pytest.fixture
+def companions(monkeypatch):
+    """Wolf Pack is a companion skill, as Path of Building says."""
+    async def plain(b, goal_key=None):
+        raw = fake_plain_result(b)
+        if b.main_skill.name == "Wolf Pack":
+            raw["minionDamage"] = {"kind": "companion"}
+        return server._summarise(raw)
+    monkeypatch.setattr(server, "_plain_summary", plain)
+
+
+def _wolves(name="Wolves", why="1000"):
+    return {**build(name, why), "main_skill": {"name": "Wolf Pack"}}
+
+
+def test_a_companion_concept_is_refused_without_using_a_try(companions):
+    run_id = call("start_tuning_run", {"class_name": "Sorceress"})["run_id"]
+    for _ in range(4):  # (three refusals would record an ordinary mistake as dropped)
+        text = call("add_concept", {"run_id": run_id, "name": "Wolves", "idea": "i", "build": _wolves()}, error=True)
+        assert text.count("Companion damage isn't supported yet") == 1 and "The build isn't at fault" in text
+        assert "no try was used. Give this concept another main skill." in text
+        assert "fix it" not in text and "dropped" not in text
+    assert call("tuning_report", {"run_id": run_id}).get("concepts") in (None, [])
+    call("add_concept", {"run_id": run_id, "name": "Wolves", "idea": "i", "build": build("A", 1000)})  # the run goes on
+    text = call("optimize_build", {"build": _wolves()}, error=True)
+    assert "Companion damage isn't supported yet" in text and "Nothing was optimized" in text and "fix it" not in text
+
+
+def test_a_run_for_a_companion_skill_says_to_start_another(companions):
+    run_id = call("start_tuning_run", {"class_name": "Sorceress", "skill": "Wolf Pack"})["run_id"]
+    text = call("add_concept", {"run_id": run_id, "name": "Wolves", "idea": "i", "build": _wolves()}, error=True)
+    assert "start a new one with another boss skill (Wolf Pack can be its clear skill)" in text
+
+
+def test_improve_says_at_the_start_that_companions_arent_counted(companions):
+    args = {"mode": "improve", "original_build": _wolves()}
+    text = call("start_tuning_run", args, error=True)
+    assert "Companion damage isn't supported yet" in text and "No run was started" in text and "'Change anything'" in text
+
+    out = call("start_tuning_run", {**args, "keep_skill": False})
+    assert "in the companion's place and can't be compared with their build" in out["next"]
+    assert "don't add the original" in out["next"] and "original=true" not in out["next"]
+    run_id, own = out["run_id"], out["starter"]["build"]
+    text = call("add_concept", {"run_id": run_id, "name": "Mine", "idea": "i", "build": own, "original": True}, error=True)
+    assert "Leave the original out." in text
+    for name, dps in (("A", 1000), ("B", 900)):
+        call("add_concept", {"run_id": run_id, "name": name, "idea": "i", "build": build(name, dps)})
+    close_pass({"run_id": run_id})
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    assert result["vs_original"] is None
+    assert result["vs_original_note"] == ("no comparison: companion damage isn't supported yet, so your build has no number here")
+
+
+def test_improve_starts_when_the_check_itself_fails(monkeypatch):
+    async def fails(b, goal_key=None):
+        raise server.ToolError("Path of Building stopped")
+    monkeypatch.setattr(server, "_plain_summary", fails)
+    out = call("start_tuning_run", {"mode": "improve", "original_build": _wolves()})
+    assert out["run_id"] and "original=true" in out["next"]
+
+
+@pytest.fixture
+def popular(meta, monkeypatch):
+    """Popular builds whose codes' main skill is what `popular` says for each, in the order they're tried."""
+    real, mains, asked = server._import_starter, [], []
+
+    async def imported(code):
+        got = await real(code)
+        main = mains[len(asked)] if len(asked) < len(mains) else None
+        asked.append(code)
+        if main:
+            got.build["main_skill"] = {"name": main}
+        return got
+    monkeypatch.setattr(server, "_import_starter", imported)
+    return SimpleNamespace(mains=mains, asked=asked)
+
+
+def test_refine_meta_passes_over_a_popular_companion_build(popular, companions):
+    popular.mains.append("Wolf Pack")
+    out = call("start_tuning_run", {"class_name": "Sorceress", "mode": "refine-meta"})
+    assert len(popular.asked) == 2 and popular.asked[0] != popular.asked[1]
+    assert out["mode"] == {"mode": "refine-meta"} and out["starter"]["build"]["main_skill"]["name"] != "Wolf Pack"
+    assert out["next"].startswith("Tell the user: this starts from the most popular build Exalt Engine can score. Wolf Pack (")
+
+
+def test_refine_meta_with_only_companion_builds_says_so(popular, companions):
+    popular.mains += ["Wolf Pack"] * 20
+    out = call("start_tuning_run", {"class_name": "Sorceress", "mode": "refine-meta"})
+    assert len(set(popular.asked)) == len(popular.asked) and "starter" not in out
+    assert out["mode"]["mode"] == "open" and (
+        "the popular builds that match this class deal their damage with minions or a companion, which isn't supported "
+        "yet, so there was no popular build to start from") in out["mode"]["note"]
+
+
+def test_a_popular_builds_other_main_skill_says_nothing_of_the_one_asked_for(popular, companions):
+    popular.mains.append("Wolf Pack")  # poe.ninja says Spark; its code has the wolves selected
+    out = call("start_tuning_run", {"class_name": "Sorceress", "skill": "Spark", "mode": "refine-meta"})
+    assert out["mode"]["mode"] == "open" and "no popular build matches this class and skill" in out["mode"]["note"]
+
+
+def test_refine_meta_for_a_minion_skill(meta, monkeypatch):
+    async def plain(b, goal_key=None):
+        return server._summarise({**fake_plain_result(b), "minionDamage": {"kind": "minion"}})
+    monkeypatch.setattr(server, "_plain_summary", plain)
+    args = {"class_name": "Sorceress", "skill": "Spark", "mode": "refine-meta"}
+    text = call("start_tuning_run", args, error=True)
+    assert "Minion damage isn't supported yet" in text and "another skill to score" in text
+    assert call("start_tuning_run", {**args, "skill_role": "clear"})["mode"]["mode"] == "open"  # it was never to be scored
