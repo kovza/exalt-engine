@@ -1323,9 +1323,9 @@ async def import_pob_code(
         raise ToolError(f"could not import this PoB code: {exc}") from exc
     result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
-    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and every weapon and armour piece has 20% "
-                   "quality (more isn't counted). Most tree jewels and catalysts aren't kept, so the imported build can score "
-                   "well below the original; the warnings list what changed.")
+    out["note"] = ("Uniques come back with average rolls, rares keep their mods, and rare weapons and armour count at 20% "
+                   "quality (wands, staves and sceptres have none here). Most tree jewels and catalysts aren't kept, so the "
+                   "imported build often scores well below the original; the warnings list what changed.")
     if minion := await _uncounted_minion(result.build):
         out["damage_not_supported"] = _minion_note(minion)
     return out
