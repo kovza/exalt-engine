@@ -1294,6 +1294,7 @@ async def score_pob_code(
         raise ToolError("this is not a Path of Building PoE2 build")
     result = await _run(_engine.score_xml, xml)
     result.pop("xml", None)
+    xml = result.pop("mendedXml", None) or xml  # (with its Time-Lost jewels' words back, the code shared is the one scored)
     summary = _summarise(result)
     if _problems(summary):
         summary["playability"]["note"] = _STOPS_PLAY + (

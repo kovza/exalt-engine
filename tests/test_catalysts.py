@@ -461,7 +461,7 @@ def test_a_piece_the_re_tune_leaves_alone_keeps_its_own_quality():
 @needs_pob
 @pytest.mark.slow
 def test_the_benchmarks_re_rolled_amulet_keeps_the_codes_kind():
-    assert benchmark.RULE == 5
+    assert benchmark.RULE == 6
     goal = get_goal()
     items = [{"base": "Withered Wand", "slot": "Weapon 1"}, amulet("+3 to Level of all Spell Skills", ESSENCE)]
     codes = [score(items, c)["xml"] for c in ([cat(quality=40)], [])]
