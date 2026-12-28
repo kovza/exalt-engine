@@ -12,6 +12,8 @@ calculations, so check a build in Path of Building before you spend currency on 
   is a full 10-stage channel, with 0.6 s added for its release. A skill a totem uses is one totem's damage, and an
   Ancestral Warrior Totem uses its skill once every 150% of that skill's attack time. Barrage's repeats are left
   out, as Barrage empowers only your next attack (three with Olroth's Conviction) and then goes on cooldown.
+  The damage buffs of Freezing Mark, Voltaic Mark and Mana Tempest are left out too: a build has them only some of
+  the time (after the marked enemy is Frozen or Electrocuted; while standing in the storm).
 - Rare items are "stat targets": PoB accepts any mod lines, so check that they can actually roll.
 - Pathing is greedy shortest-path, not optimal point usage, and the engine never picks tree jewels itself. An
   imported build keeps its own, as rolled (see below). Two of them are kept because some of its passives
