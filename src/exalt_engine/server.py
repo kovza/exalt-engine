@@ -636,16 +636,29 @@ def _barrage_verdict(raw: Any) -> str | None:
 # Why each buff that's left out of Boss DPS is (lua/conditional_buffs.lua); each has its skill id,
 # and the name that starts its note (see _assumptions)
 _LEFT_OUT_BUFFS = {
-    "FreezingMarkPlayer": ("Freezing Mark", "the extra Cold damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the "
-                           "marked enemy is Frozen, which uses up the mark, and Path of Building counts it all the time"),
-    "VoltaicMarkPlayer": ("Voltaic Mark", "the extra Lightning damage it gives isn't in Boss DPS. You get it for about 10 seconds each time "
-                          "the marked enemy is Electrocuted, which uses up the mark, and Path of Building counts it all the time"),
-    "ManaTempestPlayer": ("Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
-                          "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
-    "EternalManaTempestPlayer": ("Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while its storm is up, "
-                          "from using a Mana Flask until your mana runs out, and Path of Building counts it all the time"),
+    "FreezingMarkPlayer": (
+        "Freezing Mark", "the extra Cold damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the marked "
+        "enemy is Frozen, which uses up the mark, and Path of Building counts it all the time"),
+    "VoltaicMarkPlayer": (
+        "Voltaic Mark", "the extra Lightning damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the marked "
+        "enemy is Electrocuted, which uses up the mark, and Path of Building counts it all the time"),
+    "ManaTempestPlayer": (
+        "Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
+        "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
+    "EternalManaTempestPlayer": (
+        "Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while its storm is up, "
+        "from using a Mana Flask until your mana runs out, and Path of Building counts it all the time"),
 }
 _LEFT_OUT_NOTES = tuple(f"{name}: " for name, _ in _LEFT_OUT_BUFFS.values())
+
+_WHILE_UP = ". While it's up, Boss DPS would be up to about "
+
+
+def _notes_without_damage(warnings: list[str] | None) -> list[str]:
+    """A build's warnings when its damage isn't shown (it can't be played as built): the same, without the figures that
+    would give the damage away."""
+    return [w.split(_WHILE_UP)[0] if w.startswith(_LEFT_OUT_NOTES)
+            else re.sub(r" \(about [\d,]+\)", "", w) if w.startswith(_BARRAGE_NOTE) else w for w in warnings or []]
 
 
 def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]:
@@ -662,7 +675,7 @@ def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]
             notes.append(f"{name}: {why}")
         elif up / dps - 1 >= 0.0005:
             gain = up / dps - 1
-            notes.append(f"{name}: {why}. While it's up, Boss DPS would be up to about {up:,.0f} "
+            notes.append(f"{name}: {why}{_WHILE_UP}{up:,.0f} "
                          f"(+{gain:.{0 if gain >= 0.1 else 1}%})")
     return notes, (f"Path of Building may count the extra damage of {' and '.join(counted)} all the time, though you have it "
                    "only some of the time" if counted else None)
@@ -1288,6 +1301,7 @@ def _no_damage_if_unplayable(summary: dict[str, Any]) -> dict[str, Any]:
     if _problems(summary):
         summary["stats"] = playability.without_damage(summary.get("stats") or {})
         summary.pop("damage_split", None)  # its parts would give the damage away
+        summary["warnings"] = _notes_without_damage(summary.get("warnings"))
         summary.pop("full_dps", None)
         summary["playability"]["note"] = (_STOPS_PLAY if summary.get("damage_not_supported") else
                                           "no damage is shown until these are fixed")
@@ -2748,7 +2762,7 @@ def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
         changes=o["changes"],
         proposal=proposal,
         broken=broken,
-        warnings=list(o["summary"].get("warnings") or []) + list(o["summary"].get("pob_warnings") or []),
+        warnings=(_notes_without_damage if broken else list)(o["summary"].get("warnings") or []) + list(o["summary"].get("pob_warnings") or []),
         conditions=o["conditions"],
         runners_up=o["runners_up"],
         not_modelled=list(o["summary"].get("not_modelled") or []),
@@ -3087,7 +3101,7 @@ async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
         "score": 0.0 if broken else o["score"],
         "broken": broken,
         "stats": playability.without_damage(stats) if broken else stats,
-        "warnings": o["summary"].get("warnings"),
+        "warnings": _notes_without_damage(o["summary"].get("warnings")) if broken else o["summary"].get("warnings"),
         "changes": _short(o["changes"]),
         **({"sustain_fix": {k: v for k, v in o["sustain_fix"].items() if k != "other_version"}}
            if o.get("sustain_fix") and not broken else {}),

@@ -50,7 +50,7 @@ def test_the_buff_isnt_in_boss_dps_and_the_result_says_what_it_would_add(gem):
     note, = notes_of(given)
     assert "isn't in Boss DPS" in note and f"up to about {buff['with']:,.0f} (+" in note
     assert server._assumptions([], None, None, [note]) == [note]  # the result and the card show it
-    assert "unverified" not in given
+    assert "all the time" not in (server._summarise(given).get("unverified") or "")
 
 
 @needs_pob
@@ -98,6 +98,32 @@ def test_the_notes_are_never_a_score():
     assert notes[1].startswith("Mana Tempest: ") and "up to about" not in notes[1]  # still said without the figure
     minion = {**raw, "minionDamage": {"kind": "companion", "name": "X"}}
     assert not any(w.startswith(server._LEFT_OUT_NOTES) for w in server._summarise(minion)["warnings"])
+
+
+def test_a_build_that_cant_be_played_doesnt_show_its_damage_through_a_note():
+    raw = {"level": 90, "mainSkill": "Ice Shot", "stats": {"CombinedDPS": 1000.0},
+           "passivePointsUsed": 200, "passivePointsAvailable": 100,
+           "conditionalBuffs": [{"id": "FreezingMarkPlayer", "with": 1199.0}],
+           "barrage": {"multiplier": 1.9, "empowered": 1900.0, "repeats": 2}}
+    shown = server._summarise(copy.deepcopy(raw))
+    assert "1,199" in str(shown["warnings"]) and "1,900" in str(shown["warnings"])
+    hidden = server._no_damage_if_unplayable(shown)
+    assert "combined_dps" not in hidden["stats"]
+    notes = [w for w in hidden["warnings"] if w.startswith((*server._LEFT_OUT_NOTES, server._BARRAGE_NOTE))]
+    assert len(notes) == 2 and notes[0].startswith("Barrage") and notes[1].endswith("counts it all the time")
+    assert not re.search(r"1,199|1,900|20%", str(hidden))
+    assert server._notes_without_damage(None) == []
+
+
+def test_a_broken_attempt_in_a_run_hides_it_too():
+    summary = server._summarise({"level": 90, "mainSkill": "Spark", "stats": {"CombinedDPS": 1000.0},
+                                 "passivePointsUsed": 200, "passivePointsAvailable": 100,
+                                 "conditionalBuffs": [{"id": "ManaTempestPlayer", "with": 1510.0}]})
+    attempt = server._attempt({"build": CandidateBuild.model_validate(build("Mana Tempest")), "summary": summary, "score": 1000.0,
+                               "pob_code": "", "changes": [], "conditions": [], "runners_up": []})
+    assert attempt.broken and attempt.score == 0
+    note, = [w for w in attempt.warnings if w.startswith("Mana Tempest: ")]
+    assert "up to about" not in note and "1,510" not in str(attempt)
 
 
 def test_a_long_reply_keeps_the_note():
