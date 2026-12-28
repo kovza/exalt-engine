@@ -22,6 +22,7 @@ local totem = require("totem")
 local weaponSet = require("weapon_set")
 local runes = require("runes")
 local quality = require("quality")
+local jewels = require("jewels")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
 
@@ -441,6 +442,91 @@ local function openedLater(spec, pending)
 	return opened or {}
 end
 
+-- The tree jewels an imported build keeps as rolled (build_format.py: tree_jewels; jewels.lua checks them). Kept
+-- here for the build being assembled only, as pathJewels.
+local treeJewels = {}
+
+local function readTreeJewels(list, warnings)
+	treeJewels = {}
+	local taken, limits = {}, {}
+	for _, j in ipairs(pathJewels) do
+		taken[j.socket] = true
+	end
+	for _, j in ipairs(type(list) == "table" and list or {}) do
+		local name = tostring(j.name or (tostring(j.rarity):lower() .. " " .. tostring(j.base)))
+		local socket = tonumber(j.socket)
+		local item, dropped, bare = jewels.make(j)
+		local why = not item and dropped or nil
+		if item then
+			local key = jewels.limitKey(item)
+			if not socket or not build.itemsTab.sockets[socket] or taken[socket]
+				or not build.itemsTab:IsItemValidForSlot(item, "Jewel " .. socket) then
+				why = "it can't go in socket " .. tostring(j.socket)
+			elseif key and (limits[key] or 0) >= item.limit then
+				why = "a character can have only " .. item.limit .. " of it"
+			else
+				limits[key or 0] = (limits[key or 0] or 0) + 1
+			end
+		end
+		if why then
+			table.insert(warnings, string.format("tree jewel '%s' (socket %s) isn't counted: %s", name, tostring(j.socket), why))
+		else
+			taken[socket] = true
+			treeJewels[#treeJewels + 1] = { name = name, socket = socket, item = item,
+				timeless = item.base.subType == "Timeless" }
+			local left = { unknown = {}, full = {} }
+			for _, line in ipairs(dropped) do
+				table.insert(line.full and left.full or left.unknown, line.text)
+			end
+			for _, x in ipairs({ { left.unknown, "Path of Building's data has no such mod or value for it" },
+				{ left.full, "it can't have them beside its other mods" } }) do
+				if #x[1] > 0 then
+					table.insert(warnings, string.format("tree jewel '%s' (socket %s): lines left out, as %s: %s", name, socket, x[2],
+						table.concat(x[1], "; ")))
+				end
+			end
+			if bare > 0 then
+				table.insert(warnings, string.format("tree jewel '%s' (socket %s): %d of its lines lack%s the words '... Passive Skills "
+					.. "in Radius also grant' in this code, so %s once, not for each passive in its radius; for the full effect, "
+					.. "import the character again in the current Path of Building", name, socket, bare, bare == 1 and "s" or "",
+					bare == 1 and "it counts" or "they count"))
+			end
+		end
+	end
+end
+
+-- Put them in their sockets. A socket the tree doesn't take counts only when an item or another jewel grants it,
+-- which Path of Building works out when it calculates.
+local function equipTreeJewels(spec)
+	for _, j in ipairs(treeJewels) do
+		build.itemsTab:AddItem(j.item, true)
+		build.itemsTab.sockets[j.socket]:SetSelItemId(j.item.id)
+	end
+	if #treeJewels > 0 then
+		build.itemsTab:PopulateSlots()
+		spec:BuildAllDependsAndPaths()
+	end
+end
+
+-- After the calculation: which of them count. One in a socket the build doesn't have is taken out again (it did
+-- nothing), so the build's code doesn't show it.
+local function countTreeJewels(spec)
+	local out, removed = {}, false
+	for _, j in ipairs(treeJewels) do
+		local counted = spec.allocNodes[j.socket] ~= nil
+		if not counted then
+			build.itemsTab.sockets[j.socket]:SetSelItemId(0)
+			build.itemsTab:DeleteItem(j.item, true)
+			removed = true
+		end
+		out[#out + 1] = { name = j.name, socket = j.socket, counted = counted, timeless = j.timeless or nil }
+	end
+	if removed then
+		build.itemsTab:PopulateSlots()
+	end
+	return #out > 0 and out or nil
+end
+
 local function countNodes(nodes)
 	local n = 0
 	for _ in pairs(nodes) do
@@ -823,8 +909,9 @@ local function placeItems(warnings)
 			end
 		end
 		if not equippedIn and item.type == "Jewel" then
-			-- not a slot it was refused: the build format has no jewel sockets
-			table.insert(warnings, "jewel '" .. item.name .. "' isn't counted: the build format has no jewel sockets")
+			-- not a slot it was refused: a jewel isn't gear
+			table.insert(warnings, "jewel '" .. item.name .. "' isn't counted: jewels aren't gear, and a build keeps tree "
+				.. "jewels only from an imported Path of Building code")
 		elseif not equippedIn then
 			table.insert(warnings, "item '" .. item.name .. "' is not equipped (slot taken or not valid)")
 		elseif equippedIn:match("Swap") then
@@ -838,7 +925,10 @@ end
 
 local function gemLine(gem)
 	local name = tostring(gem.name):gsub("[^%a%s':%-]", "")
-	return string.format("%s %d/%d  1", name, tonumber(gem.level) or 20, tonumber(gem.quality) or 0)
+	-- an imported build's corrupted gem: " C" and the level corruption gave or took
+	local change = tonumber(gem.corrupted)
+	local corrupted = change and (change == 0 and " C" or string.format(" C%+d", change)) or ""
+	return string.format("%s %d/%d  1%s", name, tonumber(gem.level) or 20, tonumber(gem.quality) or 0, corrupted)
 end
 
 -- Position in the payload's skills of the group that became the main socket group.
@@ -1235,6 +1325,7 @@ local function unmodelledLines(gem, stageStat)
 		return nil
 	end
 	local key = tostring(effect.id) .. "|" .. tostring(gem.level) .. "|" .. tostring(gem.quality)
+		.. "|" .. tostring(gem.corruptLevel or 0)
 		.. "|" .. tostring(stageStat)
 	if unmodelledCache[key] == nil then
 		local lines = {}
@@ -1868,8 +1959,10 @@ local function assemble(b)
 	frame()
 	addSkills(b.skills, warnings)
 	readPathJewels(spec, b.path_jewels, warnings)
+	readTreeJewels(b.tree_jewels, warnings)
 	local allocated = allocateBySet(spec, b, warnings)
 	equipPathJewels(spec) -- one no path needed yet: its socket is taken, so it's in the build all the same
+	equipTreeJewels(spec)
 	local items = placeItems(warnings)
 	applyRunes(b.runes, warnings, false)
 	noteDefaultChoices(spec, warnings)
@@ -1899,6 +1992,7 @@ local function assemble(b)
 		result.pathJewels = result.pathJewels or {}
 		table.insert(result.pathJewels, { jewel = j.jewel, of = j.of, socket = j.socket, equipped = j.equipped })
 	end
+	result.treeJewels = countTreeJewels(spec)
 	return result
 end
 

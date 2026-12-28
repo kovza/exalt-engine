@@ -891,9 +891,9 @@ def test_a_second_two_handed_weapon_is_equipped_with_giants_blood():
 
 
 def test_a_jewel_is_said_to_be_left_out_not_refused():
-    # the build format has no jewel sockets: a jewel isn't a slot the build got wrong, so it's no unfair test
+    # a jewel isn't gear, nor a slot the build got wrong, so it's no unfair test
     from exalt_engine import server
 
     r = score({**MASTER_AT_ARMS, "items": [*SWORD, {"base": "Ruby", "mods": ["+10 to Strength"]}]})
-    assert any(w.startswith("jewel '") and "no jewel sockets" in w for w in r["warnings"])
+    assert any(w.startswith("jewel '") and "jewels aren't gear" in w for w in r["warnings"])
     assert not any("isn't equipped" in x for x in server._unfair_test(server._summarise(r)))

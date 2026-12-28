@@ -19,6 +19,7 @@ local weaponSet = require("weapon_set")
 local totem = require("totem")
 local runes = require("runes")
 local quality = require("quality")
+local lineTemplates = require("mod_lines")
 
 -- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
 -- the league's popular builds it cost 0-8%, and then 36%, 40% and 99%. The three that lost that much have mana
@@ -96,67 +97,7 @@ local function ordinal(n)
 	return n .. suffix
 end
 
----------------------------------------------------------------------------
--- Mod line templates: "+(5-8) to Strength" and "+7 to Strength" both become "# to strength"
----------------------------------------------------------------------------
-
-local NUMBER = "^(%d+%.?%d*)"
-local RANGE = "^%((%-?%d+%.?%d*)%-(%-?%d+%.?%d*)%)"
-
-local function decimals(s)
-	local frac = s:match("%.(%d+)$")
-	return frac and #frac or 0
-end
-
-local function normaliseTemplate(s)
-	s = s:lower():gsub("%+#", "#"):gsub("%s+", " ")
-	return trim(s)
-end
-
--- Template of a mod-pool line plus one {lo, hi, dec} per number, in order.
-local function poolTemplate(line)
-	local parts, ranges = {}, {}
-	local i, n = 1, #line
-	while i <= n do
-		local s, e, a, b = line:find(RANGE, i)
-		if s then
-			local lo, hi = tonumber(a), tonumber(b)
-			ranges[#ranges + 1] = { lo = m_min(lo, hi), hi = m_max(lo, hi), dec = m_max(decimals(a), decimals(b)) }
-			parts[#parts + 1] = "#"
-			i = e + 1
-		else
-			s, e, a = line:find(NUMBER, i)
-			if s and not line:sub(i - 1, i - 1):match("[%a]") then
-				local v = tonumber(a)
-				ranges[#ranges + 1] = { lo = v, hi = v, dec = decimals(a), fixed = true }
-				parts[#parts + 1] = "#"
-				i = e + 1
-			else
-				parts[#parts + 1] = line:sub(i, i)
-				i = i + 1
-			end
-		end
-	end
-	return normaliseTemplate(t_concat(parts)), ranges
-end
-
--- Template of a concrete line plus its numbers.
-local function lineTemplate(line)
-	local parts, values = {}, {}
-	local i, n = 1, #line
-	while i <= n do
-		local s, e, a = line:find(NUMBER, i)
-		if s and not line:sub(i - 1, i - 1):match("[%a]") then
-			values[#values + 1] = tonumber(a)
-			parts[#parts + 1] = "#"
-			i = e + 1
-		else
-			parts[#parts + 1] = line:sub(i, i)
-			i = i + 1
-		end
-	end
-	return normaliseTemplate(t_concat(parts)), values
-end
+local decimals, poolTemplate, lineTemplate = lineTemplates.decimals, lineTemplates.poolTemplate, lineTemplates.lineTemplate
 
 local function formatNumber(v, dec)
 	if dec == 0 then
@@ -1482,7 +1423,8 @@ local function supportSetup(ctx, b, keepToo)
 	local original = {}
 	for k, i in ipairs(positions) do
 		local gem = sg.gemList[i]
-		original[k] = { gemData = gem.gemData, level = gem.level, quality = gem.quality, payload = payloadGems[i] }
+		original[k] = { gemData = gem.gemData, level = gem.level, quality = gem.quality, corrupted = gem.corrupted,
+			corruptLevel = gem.corruptLevel, payload = payloadGems[i] }
 	end
 	return { sg = sg, mainIndex = mainIndex, positions = positions, alternatives = alternatives, fonts = fonts, original = original }
 end
@@ -1537,8 +1479,10 @@ local function applyGems(setup, gems)
 		gem.gemData = gems[k]
 		if gems[k] == orig.gemData then
 			gem.level, gem.quality = orig.level, orig.quality
+			gem.corrupted, gem.corruptLevel = orig.corrupted, orig.corruptLevel
 		else
 			gem.level, gem.quality = 1, 0
+			gem.corrupted, gem.corruptLevel = false, 0 -- (a corrupted gem's level is that gem's own)
 		end
 		gem.displayEffect = nil
 		-- PoB counts a build's support colours from this, and only sets it on a full calculation: left alone, a

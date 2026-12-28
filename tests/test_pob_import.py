@@ -332,7 +332,7 @@ def test_features_warnings(features):
     # an attribute passive the import drops (here with the other weapon set's) isn't counted
     dropped = import_pob_xml(FEATURES_XML.replace('<WeaponSet2 nodes="111,222"/>', '<WeaponSet2 nodes="111,222,4059"/>'))
     assert (dropped.candidate().attribute_preference, dropped.candidate().attribute_split) == ("intelligence", None)
-    assert warned(features, "tree jewels", "Glimmer Spark")
+    assert warned(features, "tree jewels are kept as they rolled: a rare Sapphire")
     assert warned(features, "Third Loop", "Ring 3")
     assert warned(features, "Adonia's Ego", "average rolls")
     assert not warned(features, "Storm Shroud", "quality")  # 20%, as every rare armour piece has here

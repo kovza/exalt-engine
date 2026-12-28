@@ -12,6 +12,7 @@ would describe a character nobody can make. The server checks twice:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MAX_ASCENDANCY_POINTS = 8
@@ -25,6 +26,9 @@ LEAGUE_POINT_NOTE = (
     "Assumes: the league's bonus passive point, as its tree uses one point more than levels and quests give. It's "
     "claimed at the Site of the Chosen, once someone in the league has sacrificed a level 100 character; without "
     "it, remove one passive")
+# the notes about an imported build's other tree jewels (tree_jewel_notes)
+TREE_JEWELS_USED = re.compile(r"Assumes: \d+ tree jewels? of the imported build, as rolled there: (.+)$")
+TREE_JEWELS_SAID = re.compile(r"(Assumes: )?\d+ tree jewels? of the imported build|of [^,].*, only the keystone it changes is counted")
 PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
@@ -71,11 +75,39 @@ def path_jewel_unused(jewel: dict[str, Any]) -> str:
             f"socket (passive {jewel.get('socket')}); without it, the passives it opened each need a path")
 
 
+def tree_jewel_notes(raw: Any) -> list[str]:
+    """What a build with an imported build's other tree jewels assumes (lua/driver.lua countTreeJewels)."""
+    jewels = [j for j in raw if isinstance(j, dict)] if isinstance(raw, list) else []
+    used, unused = ([j for j in jewels if (j.get("counted") is True) is want] for want in (True, False))
+    names = lambda js: ", ".join(str(j.get("name"))[:60] for j in js)  # noqa: E731
+    notes = []
+    if used:
+        notes.append(f"Assumes: {len(used)} tree jewel{'' if len(used) == 1 else 's'} of the imported build, as rolled there: "
+                     f"{names(used)}")
+        if timeless := [j for j in used if j.get("timeless")]:
+            notes.append(f"of {names(timeless)}, only the keystone it changes is counted, not what it does to other passives")
+    if unused:
+        one = len(unused) == 1
+        notes.append(f"{len(unused)} tree jewel{'' if one else 's'} of the imported build {'isn' if one else 'aren'}'t counted, as this "
+                     f"build has no socket for {'it' if one else 'them'} (its tree doesn't take the socket, or what granted it is "
+                     f"gone): {names(unused)}")
+    return notes
+
+
 def needed_jewels(warnings: list[str] | None) -> list[str]:
-    """The path jewels a scored build uses, by name, from its warnings."""
+    """The unique tree jewels a scored build uses, by name, from its warnings: its path jewels, and an imported build's
+    others."""
     from .build_format import PATH_JEWELS
 
-    return [j for j in PATH_JEWELS if any(w.startswith(f"{PATH_JEWEL_NOTE}{j} jewel (") for w in warnings or [])]
+    out = [j for j in PATH_JEWELS if any(w.startswith(f"{PATH_JEWEL_NOTE}{j} jewel (") for w in warnings or [])]
+    for w in warnings or []:
+        if said := TREE_JEWELS_USED.match(w):
+            out += [n for n in said[1].split(", ") if not n.startswith(("rare ", "magic "))]
+    return out
+
+
+def says_tree_jewels(warning: str) -> bool:
+    return bool(TREE_JEWELS_SAID.match(warning))
 
 
 def uses_league_point(summary: dict[str, Any]) -> bool:
