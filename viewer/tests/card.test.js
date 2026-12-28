@@ -348,6 +348,26 @@ await test('the last line says which Exalt Engine made the result', async () => 
   }
 });
 
+await test('each view names the Exalt Engine that made it', async () => {
+  const h = await mount({ 'tools/call:make_survivable': asResult({ ...SURVIVABLE, exalt_engine_version: '0.1.4' }) });
+  const version = () => h.$('version').textContent;
+  try {
+    for (const [older, line] of [['0.1.3', 'Made with Exalt Engine 0.1.3. '], [undefined, '']]) { // made before an update
+      h.sendResult({ ...report(), exalt_engine_version: older });
+      await until(() => h.visible('card') && !h.visible('switch') && version() === line, 'the older one');
+      h.$('sturdy-btn').click();
+      await until(() => h.visible('switch'), 'the survivable version');
+      eq(version(), 'Made with Exalt Engine 0.1.4. ', 'made now');
+      h.$('show-glass').click();
+      eq(version(), line, 'back on the first');
+      h.$('show-sturdy').click();
+      eq(version(), 'Made with Exalt Engine 0.1.4. ', 'and again');
+    }
+  } finally {
+    h.close();
+  }
+});
+
 await test('a newer Exalt Engine is said in a banner above the build, as text', async () => {
   const h = await mount();
   try {

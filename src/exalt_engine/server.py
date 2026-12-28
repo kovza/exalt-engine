@@ -4143,7 +4143,7 @@ async def tuning_report(
     out: dict[str, Any] = {
         "run_id": run.id, "phase": run.phase, "goal": get_goal(run.goal).info(), "request": run.request,
         **({"score_note": _OLD_RUN} if run.score_version < SCORE_VERSION else {}),
-        **({"exalt_engine_version": run.engine_version} if run.engine_version else {}),
+        **({"exalt_engine_version": best[1].engine_version} if best and best[1].engine_version else {}),
         "calls_used": run.calls, "rounds_left": run.budget_left,
     }
     if run.phase != tuning.FINISHED:

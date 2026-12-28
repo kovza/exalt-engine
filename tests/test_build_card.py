@@ -233,11 +233,14 @@ def test_every_card_result_says_which_exalt_engine_made_it(card_results):
         assert card_results[name]["exalt_engine_version"] == server.__version__, name
 
 
-def test_a_run_from_before_the_version_was_kept_names_none(card_results):
+def test_a_report_names_the_version_that_scored_its_build(card_results):
     run = server._runs().load(card_results["report"]["run_id"])
-    run.engine_version = ""
+    for c, version in zip(run.concepts, ("", "0.1.0")):  # saved before it was kept, or scored before an update
+        for a in c.attempts:
+            a.engine_version = version
     server._runs().save(run)
     assert "exalt_engine_version" not in _call("tuning_report", {"run_id": run.id})
+    assert _call("tuning_report", {"run_id": run.id, "concept_id": "c2"})["exalt_engine_version"] == "0.1.0"
 
 
 def test_without_the_card_the_ai_gets_a_short_link_and_a_file(card_results):

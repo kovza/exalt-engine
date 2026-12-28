@@ -102,6 +102,7 @@ class Attempt:
     conditions: list[dict[str, Any]] = field(default_factory=list)
     runners_up: list[dict[str, Any]] = field(default_factory=list)  # other optimizer variants
     verdict: str = ""
+    engine_version: str = ""  # the Exalt Engine that scored it, for the build card; none on one saved before this was kept
     # gem lines Path of Building leaves out of its numbers: other gems, and the main skill's own (its
     # mechanics, e.g. Worldcutter's stages: assumptions behind the number)
     not_modelled: list[dict[str, Any]] = field(default_factory=list)
@@ -226,7 +227,6 @@ class Run:
     thin: bool = False
     working_concepts: int = 0  # concepts with a working first pass when it closed
     score_version: int = 1  # how its scores were worked out (goal.SCORE_VERSION); runs saved before it are 1
-    engine_version: str = ""  # the Exalt Engine that scored it last, for the build card; runs saved before it have none
 
     # -- construction ---------------------------------------------------------
 
@@ -236,7 +236,7 @@ class Run:
         stamp = now.isoformat(timespec="seconds")
         run_id = f"run-{now.strftime('%Y%m%dt%H%M%Sz')}-{secrets.token_hex(3)}"
         return cls(id=run_id, created_at=stamp, updated_at=stamp, goal=get_goal(goal).key, request=request,
-                   score_version=SCORE_VERSION, engine_version=__version__)
+                   score_version=SCORE_VERSION)
 
     # -- lookups --------------------------------------------------------------
 
@@ -566,7 +566,7 @@ class Run:
         _guard(attempt)
         attempt.round = 0
         concept.attempts.append(attempt)
-        self.engine_version = __version__
+        attempt.engine_version = __version__
         self.concepts.append(concept)
         self._settle_all()  # (theirs can come after a variation of it, and raise the number to beat)
         self.calls += 1
@@ -783,7 +783,7 @@ class Run:
         self.calls += 1
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
-        self.engine_version = __version__
+        attempt.engine_version = __version__
         now_best = self._best_round(c) is attempt
         if now_best and order_before and (order[:2] != order_before[:2] or over != over_before):
             # its first fully counted build, or its first that may replace the user's own (or go before every
@@ -1013,8 +1013,7 @@ class Run:
         if (not isinstance(self.tries, dict) or not all(isinstance(k, str) and isinstance(v, int) for k, v in self.tries.items())
                 or not isinstance(self.pending_errors, list) or not all(isinstance(r, str) for r in self.pending_errors)
                 or not isinstance(self.thin, bool) or not isinstance(self.top_up_offered, bool)
-                or not isinstance(self.working_concepts, int) or not isinstance(self.score_version, int)
-                or not isinstance(self.engine_version, str)):
+                or not isinstance(self.working_concepts, int) or not isinstance(self.score_version, int)):
             raise bad("try counters")
         if len(self.concepts) > MAX_CONCEPTS:
             raise bad("too many concepts")
