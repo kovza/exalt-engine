@@ -18,6 +18,9 @@ steps or keep a worse build.
    Before that, a concept that wouldn't be a fair test is refused for free, like a setup mistake:
    an item it asks for that can't be equipped, or a tree that leaves more than 8 passive points
    unspent (a thinner tree would lose for that alone).
+   A build imported from a Path of Building code keeps its tree jewels and corrupted gems as they are. In a run
+   started from it, each version uses a jewel when it has that jewel's socket and a corrupted gem when it uses the same
+   gem; the result says which are used. The engine never picks or re-rolls a jewel.
 2. **Cut.** Concepts scoring under half of the best are dropped, with the numbers. The best two are
    tuned; the rest wait in reserve. A concept whose main skill has damage Path of Building doesn't
    count (likely understated) goes to reserve instead of being dropped, unless the leader uses the

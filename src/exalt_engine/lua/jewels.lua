@@ -5,8 +5,11 @@
 -- * a unique's lines must be its own (by Path of Building's list), with values in their ranges. Corrupting one can
 --   take a rolled value to 0.78-1.22 times its range;
 -- * a rare's (or magic's) must be mods its base can have: rolled, desecrated, or added with liquid emotions. Two
---   prefixes and two suffixes (magic: one of each), and one more on a corrupted rare;
--- * a corrupted jewel can have one line from its corruption.
+--   prefixes and two suffixes (magic: one of each), one of them desecrated, and one more on a corrupted rare;
+-- * a corrupted jewel can have one line from its corruption (two when corrupted twice).
+--
+-- Many codes (all but those of Path of Building 0.28.0's own importer) write a Time-Lost jewel's lines without "Notable Passive Skills in Radius
+-- also grant". Such a line is kept as written, so it counts once, as Path of Building counts it in that code.
 --
 -- A line that fits none of these is left out and said, not the whole jewel. Jewels that let passives be taken
 -- without a path are the build's path_jewels, not these.
@@ -49,11 +52,21 @@ local function sortedKeys(t)
 	return keys
 end
 
+-- Put a line in a pool by its template, and one for passives in a radius by its template without those words too.
+local function addLine(pool, template, entry)
+	pool[template] = pool[template] or {}
+	table.insert(pool[template], entry)
+	local bare, found = template:gsub("^%a+ passive skills in radius also grant ", "")
+	if found > 0 then
+		pool[bare] = pool[bare] or {}
+		table.insert(pool[bare], setmetatable({ bare = true }, { __index = entry }))
+	end
+end
+
 local function addMod(pool, id, mod, extra)
 	for i, text in ipairs(mod) do
 		local template, ranges = lines.poolTemplate(text)
-		pool[template] = pool[template] or {}
-		table.insert(pool[template], { id = id, line = i, type = mod.type, group = mod.group or id, ranges = ranges,
+		addLine(pool, template, { id = id, line = i, type = mod.type, group = mod.group or id, ranges = ranges,
 			tags = mod.modTags, desecrated = extra and extra.desecrated })
 	end
 end
@@ -159,8 +172,7 @@ local function uniqueLines(unique)
 			out.radius = text
 		elseif text ~= "" and text ~= "Corrupted" and not text:match("^%u[%a ]*: ") then
 			local template, ranges = lines.poolTemplate(text)
-			out.pool[template] = out.pool[template] or {}
-			table.insert(out.pool[template], { id = text, line = 1, ranges = ranges, kind = heart[template],
+			addLine(out.pool, template, { id = text, line = 1, ranges = ranges, kind = heart[template],
 				enchant = raw:find("{enchant}", 1, true) ~= nil,
 				groups = numbers(raw:match("{group:([%d,]+)}")), variants = numbers(raw:match("{variant:([%d,]+)}")) })
 		end
@@ -185,7 +197,8 @@ local function findUnique(name, base)
 	end
 end
 
--- Pick what each line is. Returns the kept lines ({ text, flags }) and the ones left out ({ text }).
+-- Pick what each line is. Returns the kept lines ({ text, flags }) and the ones left out ({ text, full: the jewel could have
+-- it, but not beside its other lines }).
 local function checkUnique(j, unique, corruption)
 	local own = uniqueLines(unique)
 	local kept, dropped, used, groups, kinds, count, corrupted = {}, {}, {}, {}, {}, 0, 0
@@ -224,9 +237,9 @@ local function checkUnique(j, unique, corruption)
 			if match.kind then
 				kinds[match.kind] = (kinds[match.kind] or 0) + 1
 			end
-			kept[#kept + 1] = { text = text, enchant = match.enchant }
+			kept[#kept + 1] = { text = text, enchant = match.enchant, bare = match.bare }
 		else
-			local added = j.corrupted and corrupted < 1 and corruption[template]
+			local added = j.corrupted and corrupted < j.corruptions and corruption[template]
 			local ok = false
 			for _, mod in ipairs(added or {}) do
 				ok = ok or fits(mod.ranges, values, false)
@@ -235,7 +248,7 @@ local function checkUnique(j, unique, corruption)
 				corrupted = corrupted + 1
 				kept[#kept + 1] = { text = text, enchant = true }
 			else
-				dropped[#dropped + 1] = text
+				dropped[#dropped + 1] = { text = text }
 			end
 		end
 	end
@@ -254,11 +267,12 @@ local function checkRare(j, pool, corruption)
 			room[ALLOWED[template]], total = each + 1, total + 1
 		end
 	end
+	local desecrated = 0
 	local spare = j.corrupted and j.rarity == "RARE" and 1 or 0
 	local kept, dropped, groups, counts, corrupted = {}, {}, {}, { Prefix = 0, Suffix = 0 }, 0
 	for _, text in ipairs(j.lines) do
 		local template, values = lines.lineTemplate(text)
-		local match, again
+		local match, again, full
 		for _, mod in ipairs(pool[template] or {}) do
 			if not match and fits(mod.ranges, values, false) then
 				local group = groups[mod.group]
@@ -266,8 +280,11 @@ local function checkRare(j, pool, corruption)
 					if group.id == mod.id and not group.lines[mod.line] then
 						match, again = mod, true
 					end
-				elseif counts[mod.type] < room[mod.type] or spare > 0 then
+					full = not match
+				elseif (counts[mod.type] < room[mod.type] or spare > 0) and not (mod.desecrated and desecrated > 0) then
 					match = mod
+				else
+					full = true
 				end
 			end
 		end
@@ -280,18 +297,20 @@ local function checkRare(j, pool, corruption)
 					spare = spare - 1
 				end
 				counts[match.type] = counts[match.type] + 1
+				desecrated = desecrated + (match.desecrated and 1 or 0)
 			end
-			kept[#kept + 1] = { text = text, kind = match.type:lower(), desecrated = match.desecrated, tags = match.tags }
+			kept[#kept + 1] = { text = text, kind = match.type:lower(), desecrated = match.desecrated, tags = match.tags,
+				bare = match.bare }
 		else
 			local ok = false
-			for _, mod in ipairs(j.corrupted and corrupted < 1 and corruption[template] or {}) do
+			for _, mod in ipairs(j.corrupted and corrupted < j.corruptions and corruption[template] or {}) do
 				ok = ok or fits(mod.ranges, values, false)
 			end
 			if ok then
 				corrupted = corrupted + 1
 				kept[#kept + 1] = { text = text, enchant = true }
 			else
-				dropped[#dropped + 1] = text
+				dropped[#dropped + 1] = { text = text, full = full }
 			end
 		end
 	end
@@ -306,10 +325,11 @@ local function jewelBase(name)
 	end
 end
 
--- The Path of Building item for a jewel of the payload, and the lines left out; nil and why when it can't be one.
--- j: {rarity, name?, base, lines, corrupted}.
+-- The Path of Building item for a jewel of the payload, the lines left out and how many lack their "in Radius" words; nil and why when it can't be one.
+-- j: {rarity, name?, base, lines, corrupted, twice_corrupted}.
 function M.make(j)
-	local spec = { rarity = j.rarity, corrupted = j.corrupted == true, lines = {} }
+	local spec = { rarity = j.rarity, corrupted = j.corrupted == true, corruptions = j.twice_corrupted == true and 2 or 1,
+		lines = {} }
 	for _, text in ipairs(type(j.lines) == "table" and j.lines or {}) do
 		text = tostring(text)
 		if text:find("[%c{}]") then
@@ -357,10 +377,14 @@ function M.make(j)
 		if line.enchant then
 			enchants[#enchants + 1] = "{enchant}" .. line.text
 		else
-			-- (the range changes nothing, as the value is rolled already: Path of Building applies "increased Effect of
-			-- Prefixes" only to items with one)
-			rest[#rest + 1] = (line.kind and "{range:1}" or "") .. (line.tags and #line.tags > 0 and "{tags:" .. table.concat(line.tags, ",") .. "}" or "")
-				.. (line.kind and "{" .. line.kind .. "}" or "") .. (line.desecrated and "{desecrated}" or "") .. line.text
+			local text = line.text
+			if text:lower():find("increased effect of %a+fixes") then
+				-- Path of Building applies this only to items with a line that has a range, and keeps the range only
+				-- of a line that shows one: this one's is its rolled value
+				text = "{range:1}" .. text:gsub("%d+%.?%d*", "(%0-%0)", 1)
+			end
+			rest[#rest + 1] = (line.tags and #line.tags > 0 and "{tags:" .. table.concat(line.tags, ",") .. "}" or "")
+				.. (line.kind and "{" .. line.kind .. "}" or "") .. (line.desecrated and "{desecrated}" or "") .. text
 		end
 	end
 	out[#out + 1] = "Implicits: " .. #enchants
@@ -370,14 +394,18 @@ function M.make(j)
 		end
 	end
 	if spec.corrupted then
-		out[#out + 1] = "Corrupted"
+		out[#out + 1] = spec.corruptions == 2 and "Twice Corrupted" or "Corrupted"
 	end
 	local item = new("Item"):Item(table.concat(out, "\n"))
 	if not item.base then
 		return nil, "its base isn't a jewel"
 	end
 	item:BuildModList()
-	return item, dropped
+	local bare = 0
+	for _, line in ipairs(kept) do
+		bare = bare + (line.bare and 1 or 0)
+	end
+	return item, dropped, bare
 end
 
 -- What a character can have only so many of: a jewel's name, or one word for every Timeless jewel.

@@ -274,6 +274,7 @@ class TreeJewel(BaseModel):
     name: str | None = Field(None, max_length=60, description="A unique's name.")
     lines: list[str] = Field(min_length=1, max_length=MAX_JEWEL_LINES)
     corrupted: bool = False
+    twice_corrupted: bool | None = Field(None, description="Set when it was corrupted twice (it can have two lines from it).")
 
     @field_validator("base", "name")
     @classmethod

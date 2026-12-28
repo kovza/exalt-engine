@@ -3235,7 +3235,7 @@ async def start_tuning_run(
                            f"{'is' if len(passed) == 1 else 'are'} more popular, but minion and companion damage isn't supported yet. "
                            + out["next"])
     elif run_mode == "improve":
-        out["starter"] = {"build": run.starter_build, "import_warnings": own.warnings[:15],
+        out["starter"] = {"build": run.starter_build, "import_warnings": _shown_warnings(own.warnings),
                           "keep_skill": keep_skill}
         change = ("keep its main skill and change what helps it: supports, passives, gear, ascendancy nodes"
                   if keep_skill else "change whatever helps, the main skill too")
@@ -3432,7 +3432,7 @@ async def add_concept(
         await _runs_call(store.save, run)
     verdict["stats"] = _headline(attempt.stats)
     verdict["changes"] = _short(attempt.changes)
-    verdict["warnings"] = attempt.warnings[:15] + _import_only_dropped(sent, build)
+    verdict["warnings"] = _shown_warnings(attempt.warnings) + _import_only_dropped(sent, build)
     if sent.main_skill.totem and not build.main_skill.totem:
         verdict["warnings"].append(_totem_dropped(sent))
     verdict["conditions_flagged"] = _flagged_conditions(attempt.conditions)
@@ -3654,6 +3654,16 @@ def _starter_notes(run: Run, build: CandidateBuild) -> list[str]:
             _skill_key(build.main_skill.name), _skill_key(build.ascendancy)):
         notes.append(_JEWELS_NOT_PICKED)
     return notes
+
+
+def _shown_warnings(warnings: list[str]) -> list[str]:
+    """The warnings a reply has room for: what a build loses of its tree jewels first, as a version can take it back."""
+    def order(w: str) -> int:
+        if w.startswith(PATH_JEWEL_LOST):
+            return 0
+        return 1 if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, "tree jewel")) or playability.says_tree_jewels(w) else 2
+
+    return sorted(warnings, key=order)[:15]
 
 
 def _import_only_dropped(sent: CandidateBuild, build: CandidateBuild) -> list[str]:
@@ -3969,7 +3979,7 @@ async def tune_concept(
         out["filled_from_best"] = filled  # slots the round left empty: the best build's items went in
     out["stats"] = _headline(attempt.stats)
     out["changes"] = _short(attempt.changes)
-    out["warnings"] = attempt.warnings[:15] + _import_only_dropped(sent, build)
+    out["warnings"] = _shown_warnings(attempt.warnings) + _import_only_dropped(sent, build)
     if sent.main_skill.totem and not build.main_skill.totem:
         out["warnings"].append(_totem_dropped(sent))
     out["conditions_flagged"] = _flagged_conditions(attempt.conditions)

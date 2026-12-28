@@ -14,7 +14,7 @@ calculations, so check a build in Path of Building before you spend currency on 
   out, as Barrage empowers only your next attack (three with Olroth's Conviction) and then goes on cooldown.
 - Rare items are "stat targets": PoB accepts any mod lines, so check that they can actually roll.
 - Pathing is greedy shortest-path, not optimal point usage, and the engine never picks tree
-  jewels itself. An imported build keeps its own, as rolled (next point). Two of them are kept because some of its passives need them: From Nothing and Split Personality, which
+  jewels itself. An imported build keeps its own, as rolled (see below). Two of them are kept because some of its passives need them: From Nothing and Split Personality, which
   let passives be taken without a path to them and do nothing else. Tuning such a build keeps them in every
   version whose tree still has their sockets (for passives listed by name, Split Personality's can still be
   given a longer path than they need, when the jewel's socket is further away); a run's builds made from
@@ -32,10 +32,12 @@ calculations, so check a build in Path of Building before you spend currency on 
   note instead of a Boss DPS and can't be improved, and the Boss DPS of a build with a
   damaging skill of its own leaves out what its minions add.
 - Tree jewels and corrupted gems come only from an imported Path of Building code, and only that build and a tuning
-  run started from it have them. A version of it keeps each jewel in its own socket when its tree takes that socket (same class
-  only), and a corrupted gem's level and quality where it uses the same gem; nothing swaps or re-rolls them, and
+  run started from it have them. A version of it keeps each jewel in its own socket when its tree takes that socket, or something the build keeps
+  grants it, such as Voices (same class only), and a corrupted gem's level and quality where it uses the same gem; nothing swaps or re-rolls them, and
   the result says which are used. A jewel's lines are checked against Path of Building's data, and one it doesn't have is
-  left out with a warning. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels' own
+  left out with a warning. Many codes write a Time-Lost jewel's lines without "Passive Skills in Radius also grant": such a
+  line counts once, as Path of Building counts it in that code, not for each passive in the radius; a new import of the
+  character in the current Path of Building has the full text. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels' own
   catalysts aren't kept, nor are jewels in gloves.
 - An imported build's own runes are replaced by the engine's socket rule when it is tuned, so its number then differs
   from Path of Building's for the same code.

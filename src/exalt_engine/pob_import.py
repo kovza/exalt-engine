@@ -494,6 +494,15 @@ def _corrupted_values(line: _ModLine) -> str:
     return re.sub(r"\d+(?:\.\d+)?", lambda m: _fmt(float(m[0]) * line.scale, _decimals(m[0])), line.text)
 
 
+def _number(value: str, default: float | None) -> float | None:
+    """A tag's number, or the default when it isn't one (or is infinite)."""
+    try:
+        number = float(value)
+    except ValueError:
+        return default
+    return number if math.isfinite(number) else default
+
+
 def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
     """Strip PoB's {tags}; None if the line belongs to a variant that isn't selected."""
     flags: set[str] = set()
@@ -508,15 +517,9 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
             if selected_variant not in _id_list(value):
                 keep = False
         elif key == "range":
-            try:
-                rng = float(value)
-            except ValueError:
-                pass  # not a number: ignore the tag
+            rng = _number(value, rng)
         elif key == "corruptedRange":
-            try:
-                scale = float(value)
-            except ValueError:
-                pass
+            scale = _number(value, scale)
         elif key in _LINE_FLAGS:
             flags.add(key)
         return ""
@@ -935,9 +938,12 @@ class _Importer:
                         and not _CONTROL.search(x) and not _ITEM_PROPERTY.match(x)][:MAX_JEWEL_LINES]
         if out["rarity"] not in ("UNIQUE", "RARE", "MAGIC") or not out["base"] or not out["lines"] or "Unidentified" in item.markers:
             return None, "they have no mods to keep"
-        if _CONTROL.search(out["base"]) or len(out["base"]) > 60:
+        bases = _item_bases()  # (a rare's base is a stranger's text until it is one of these)
+        if (bases and bases.get(out["base"]) != "Jewel") or _CONTROL.search(out["base"]) or len(out["base"]) > 60:
             return None, "their base isn't known"
         out["corrupted"] = bool(item.markers & {"Corrupted", "Twice Corrupted"})
+        if "Twice Corrupted" in item.markers:
+            out["twice_corrupted"] = True
         if "Catalyst" in item.props:
             self.warn("tree jewels' own catalysts are not kept, so the mods they raise are lower")
         return out, ""

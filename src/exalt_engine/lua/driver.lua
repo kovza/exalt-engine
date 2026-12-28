@@ -455,7 +455,7 @@ local function readTreeJewels(list, warnings)
 	for _, j in ipairs(type(list) == "table" and list or {}) do
 		local name = tostring(j.name or (tostring(j.rarity):lower() .. " " .. tostring(j.base)))
 		local socket = tonumber(j.socket)
-		local item, dropped = jewels.make(j)
+		local item, dropped, bare = jewels.make(j)
 		local why = not item and dropped or nil
 		if item then
 			local key = jewels.limitKey(item)
@@ -474,9 +474,22 @@ local function readTreeJewels(list, warnings)
 			taken[socket] = true
 			treeJewels[#treeJewels + 1] = { name = name, socket = socket, item = item,
 				timeless = item.base.subType == "Timeless" }
-			if #dropped > 0 then
-				table.insert(warnings, string.format("tree jewel '%s' (socket %s): lines left out, as Path of Building's data "
-					.. "has no such mod or value for it: %s", name, socket, table.concat(dropped, "; ")))
+			local left = { unknown = {}, full = {} }
+			for _, line in ipairs(dropped) do
+				table.insert(line.full and left.full or left.unknown, line.text)
+			end
+			for _, x in ipairs({ { left.unknown, "Path of Building's data has no such mod or value for it" },
+				{ left.full, "it can't have them beside its other mods" } }) do
+				if #x[1] > 0 then
+					table.insert(warnings, string.format("tree jewel '%s' (socket %s): lines left out, as %s: %s", name, socket, x[2],
+						table.concat(x[1], "; ")))
+				end
+			end
+			if bare > 0 then
+				table.insert(warnings, string.format("tree jewel '%s' (socket %s): %d of its lines lack%s the words '... Passive Skills "
+					.. "in Radius also grant' in this code, so %s once, not for each passive in its radius; for the full effect, "
+					.. "import the character again in the current Path of Building", name, socket, bare, bare == 1 and "s" or "",
+					bare == 1 and "it counts" or "they count"))
 			end
 		end
 	end
