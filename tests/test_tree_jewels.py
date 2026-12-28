@@ -275,7 +275,7 @@ def test_a_strangers_code_is_read_as_it_is_written_and_fast():
         try:
             engine.score_xml(made["xml"].replace("</Items>", odd + "</Items>"))
         except PobError:
-            pass
+            pass  # (it may refuse such a code: only how long it takes matters here)
         assert time.monotonic() - started < 30
 
 
