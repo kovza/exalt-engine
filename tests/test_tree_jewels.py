@@ -262,20 +262,36 @@ def test_a_strangers_code_is_read_as_it_is_written_and_fast():
     bare = without_words(made["xml"])
     item = re.search(r'<Item id="(\d+)">(?:(?!</Item>).)*Time-Lost.*?</Item>', bare, re.S)
     for other in (item[0].replace("\n", "\r\n"), re.sub(r"\n[ \t]*Implicits: \d+", "", item[0]), '<Item id="99"/>' + item[0],
-                  item[0].replace(f'id="{item[1]}"', f"id='{item[1]}'")):
+                  item[0].replace(f'id="{item[1]}"', f"id='{item[1]}'"), item[0].replace("Rarity: RARE", "Rarity: Rare")):
         assert other != item[0]
         got = engine.score_xml(bare.replace(item[0], other))
         assert dps(got) == dps(made) and "Small" + RADIUS in got["mendedXml"], other
     # only the base's own line says what it is
     named = re.sub(r"Kept Jewel(\s+)Time-Lost Sapphire", r"Time-Lost Sapphire\1Sapphire", item[0])
     assert named != item[0] and "mendedXml" not in engine.score_xml(bare.replace(item[0], named))
-    broken = made["xml"].replace("</Items>", '<Item id="1"/>' * 20000 + "</Items>")
-    started = time.monotonic()
-    try:
-        engine.score_xml(broken)
-    except PobError:
-        pass
-    assert time.monotonic() - started < 30
+    gap = " " * 20000
+    for odd in ('<Item id="1"/>' * 20000, f'<Item id="99">Rarity: RARE\n{gap}x\nTime-Lost Ruby\n{gap}x{gap}y\n{{{gap}</Item>'):
+        started = time.monotonic()
+        try:
+            engine.score_xml(made["xml"].replace("</Items>", odd + "</Items>"))
+        except PobError:
+            pass
+        assert time.monotonic() - started < 30
+
+
+@needs_pob
+def test_a_line_with_an_apostrophe_gets_its_words_too():
+    line = "3% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds"
+    made = engine.score(payload([{**LOST, "base": "Time-Lost Emerald", "lines": [line]}]))
+    assert "Small" + RADIUS + line.replace("'", "&apos;") in made["xml"]
+    bare = without_words(made["xml"])
+    for xml in (bare, bare.replace("&apos;", "'"), bare.replace("&apos;", "&#39;")):
+        got = engine.score_xml(xml)
+        assert "Small" + RADIUS + line in got["mendedXml"].replace("&apos;", "'").replace("&#39;", "'")
+        assert any(w.startswith("Time-Lost jewel: ") for w in got["warnings"])
+    assert engine.score_xml(bare)["mendedXml"] == made["xml"]
+    (kept,) = import_pob_xml(bare).candidate().tree_jewels
+    assert kept.lines == [line]
 
 
 @needs_pob

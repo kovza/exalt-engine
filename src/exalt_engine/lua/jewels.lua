@@ -491,13 +491,38 @@ function M.make(j)
 	return item, dropped, given, left
 end
 
+local ENTITIES = { lt = "<", gt = ">", amp = "&", apos = "'", quot = '"', ["#39"] = "'", ["#x27"] = "'" }
+
+-- A line of an item as a code writes it: the spaces and tags before it, its text in the code and as it reads.
+local function splitLine(line)
+	local from = line:find("%S") or #line + 1
+	local tags = line:match("^{[%w:,._%-{}]*}", from)
+	from = from + (tags and #tags or 0)
+	local text = line:sub(from):match("^.*%S") or ""
+	return line:sub(1, from - 1), text, (text:gsub("&(#?%w+);", ENTITIES))
+end
+
 -- A code with the "in Radius" words back on its Time-Lost jewels, as M.make gives them to a kept one, and what was
 -- done: { item id -> { name, given, left } }. Nothing else of the code changes.
 function M.mend(xml)
 	local done, parts, at = {}, {}, 1
 	local function mendItem(open, body)
 		local id = tonumber(open:match('%sid="(%d+)"') or open:match("%sid='(%d+)'"))
-		local rarity, title, second = body:match("Rarity: (%u+)%s*\n%s*([^\n]-)%s*\n%s*([^\n]*)")
+		local rarity, title, second
+		for line in body:gmatch("[^\n]+") do
+			local _, _, text = splitLine(line)
+			if text ~= "" and second == nil then
+				if not rarity then
+					rarity = text:match("^Rarity: (%a+)$")
+					rarity = rarity and rarity:upper()
+				elseif not title then
+					title = text
+				else
+					second = text
+					break
+				end
+			end
+		end
 		-- (a magic jewel's base is in its name)
 		local baseName = (rarity == "MAGIC" and title or second or ""):match(rarity == "MAGIC" and "Time%-Lost %a+" or "^Time%-Lost %a+")
 		local base = baseName and jewelBase(baseName)
@@ -510,16 +535,9 @@ function M.mend(xml)
 		end
 		-- its mod lines, each with the tags before it; the first ones are its corruption's (and marked so)
 		local texts, implicits = {}, 0
-		local function split(line)
-			local tags, text = line:match("^(%s*{[%w:,._%-{}]*})(.-)%s*$")
-			if not tags then
-				tags, text = line:match("^(%s*)(.-)%s*$")
-			end
-			return tags, text
-		end
 		local corrupted, twice = false, false
 		for line in body:gmatch("[^\n]+") do
-			local _, text = split(line)
+			local _, _, text = splitLine(line)
 			texts[#texts + 1] = text
 			corrupted, twice = corrupted or text == "Corrupted" or text == "Twice Corrupted", twice or text == "Twice Corrupted"
 		end
@@ -527,7 +545,7 @@ function M.mend(xml)
 			corruptionPool(base, baseName), corrupted, twice and 2 or 1, corrupted and unique)
 		local given, left = 0, 0
 		body = body:gsub("[^\n]+", function(line)
-			local tags, text = split(line)
+			local tags, raw, text = splitLine(line)
 			local n = text:match("^Implicits: (%d+)$")
 			if n then
 				implicits = tonumber(n)
@@ -541,7 +559,7 @@ function M.mend(xml)
 			left = left + (asWritten[text] and 1 or 0)
 			if words[text] then
 				given = given + 1
-				return tags .. words[text] .. text
+				return tags .. words[text] .. raw
 			end
 		end)
 		if given + left == 0 then
