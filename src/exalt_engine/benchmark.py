@@ -66,8 +66,8 @@ def retune_options(goal: Goal) -> dict[str, Any]:
 # What a re-tuned number is, beside the settings: 2 since a build that keeps up several totems is re-tuned to pay for all of
 # them when that's the better version (tuning.all_totems_first); 3 since Barrage's repeats are left out (lua/barrage.lua);
 # 4 since the re-rolled rare weapons and armour have 20% quality (lua/quality.lua); 5 since re-rolled rings and amulets keep the
-# kind of their catalyst (lua/catalyst.lua).
-RULE = 5
+# kind of their catalyst (lua/catalyst.lua); 6 since a code's Time-Lost jewels get back the "in Radius" words it lacks (lua/jewels.lua).
+RULE = 6
 
 
 def reset_keys(goal: Goal) -> list[str]:
