@@ -33,7 +33,7 @@ from mcp.types import Completion, CompletionArgument, CompletionContext, PromptR
 from pydantic import Field, ValidationError
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
-from .build_format import (CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, TOTEM_GEMS,
+from .build_format import (CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, SHOWN_LINES, TOTEM_GEMS,
                            CandidateBuild, Catalyst, Gem, ItemSpec, MainSkill)
 from .goal import SCORE_VERSION, get_goal
 from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
@@ -3605,16 +3605,19 @@ def _version_catalysts(given: CandidateBuild, build: CandidateBuild) -> list[Cat
     """The catalysts of `given` for a version of it, each used once. A ring or amulet the version still has keeps its own, in
     whichever ring slot it is now. Another piece gets the kind its slot had, or else the other ring's when that is free, with no
     more quality than it can have by itself (lua/catalyst.lua); lines still on it that show the raised value aren't raised again."""
+    from . import pob_import
+
     def same(a: ItemSpec, b: ItemSpec) -> bool:
         return (a.unique, a.base, a.implicits, a.mods) == (b.unique, b.base, b.implicits, b.mods)
 
     worn = {x.slot: x for x in given.items if x.slot in CATALYST_SLOTS}
     now = {x.slot: x for x in build.items if x.slot in CATALYST_SLOTS}
     for x in (x for x in build.items if x.slot is None):  # (the driver puts it in the first free slot)
-        slot = next((s for s, piece in worn.items() if same(x, piece)), None) or ("Ring" if (x.base or "").endswith(" Ring") else None)
-        if slot:
-            now.setdefault("Amulet" if slot == "Amulet" else "Ring 1" if "Ring 1" not in now else "Ring 2", x)
+        kind = pob_import.item_type(x.base, x.unique) or next((s.split()[0] for s, piece in worn.items() if same(x, piece)), None)
+        if kind in ("Amulet", "Ring"):
+            now.setdefault("Amulet" if kind == "Amulet" else "Ring 1" if "Ring 1" not in now else "Ring 2", x)
     left, out = {c.slot: c for c in given.catalysts}, {}
+    raised = {x for c in given.catalysts for x in c.shown or []}
     kept = set()  # the slots of `given` whose piece the version has
     for slot, piece in now.items():
         near = [slot] if slot == "Amulet" else [slot, "Ring 1", "Ring 2"]
@@ -3628,7 +3631,7 @@ def _version_catalysts(given: CandidateBuild, build: CandidateBuild) -> list[Cat
             if slot not in out and source:
                 c, piece = left.pop(source), now.get(slot)
                 lines = [*piece.implicits, *piece.mods] if piece else []
-                out[slot] = c.model_copy(update={"infused": None, "shown": [x for x in c.shown or [] if x in lines] or None})
+                out[slot] = c.model_copy(update={"infused": None, "shown": [x for x in lines if x in raised][:SHOWN_LINES] or None})
     return [c.model_copy(update={"slot": slot}) for slot in CATALYST_SLOTS if (c := out.get(slot))]
 
 

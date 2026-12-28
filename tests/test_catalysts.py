@@ -335,6 +335,36 @@ def test_another_line_changed_doesnt_raise_a_shown_line_again():
     assert dps(engine.score(own.to_driver())) == dps(engine.score(other.to_driver()))
 
 
+@needs_pob
+def test_shown_lines_stay_shown_without_a_slot_and_on_swapped_rings():
+    amulet_ = {"base": "Gold Amulet", "slot": "Amulet", "mods": [SHOWN, "+60 to maximum Life"]}
+    hoop = {"base": "Golden Hoop", "slot": "Ring 1", "mods": [SHOWN, "+60 to maximum Life"]}
+    ring = {"base": "Gold Ring", "slot": "Ring 2", "mods": ["31% increased Lightning Damage", "+60 to maximum Life"]}
+    given = CandidateBuild.model_validate({**BASE, "items": [amulet_, hoop, ring], "catalysts": [
+        cat("Esh's", 20, x["slot"], shown=x["mods"]) for x in (amulet_, hoop, ring)]})
+
+    def of(*items):
+        build = _version(items=list(items))
+        return build.model_copy(update={"catalysts": server._version_catalysts(given, build)})
+
+    def more_life(item, **over):
+        return {**{k: v for k, v in item.items() if k != "slot"}, "mods": [item["mods"][0], "+61 to maximum Life"], **over}
+
+    for items in ([more_life(amulet_)], [more_life(hoop)], [more_life(hoop, slot="Ring 2"), more_life(ring, slot="Ring 1")]):
+        build = of(*items)
+        bare = build.model_copy(update={"catalysts": []})
+        assert dps(engine.score(build.to_driver())) == dps(engine.score(bare.to_driver()))
+
+
+@needs_pob
+def test_a_loose_unique_ring_takes_the_first_slot():
+    ring = {"base": "Gold Ring", "slot": "Ring 1", "mods": ["+30 to Strength"]}
+    given = CandidateBuild.model_validate({**BASE, "items": [ring], "catalysts": [cat("Flesh", 30, "Ring 1", infused=True)]})
+    loose = {k: v for k, v in ring.items() if k != "slot"}
+    got = server._version_catalysts(given, _version(items=[{"unique": "Kalandra's Touch"}, loose]))
+    assert [(c.slot, c.kind, c.infused) for c in got] == [("Ring 2", "Flesh", True)]
+
+
 def test_a_piece_filled_in_from_the_best_build_keeps_its_own_catalyst():
     run, ring = _shown_run()
     best = server._with_starter_data(run, _version(items=[ring]))

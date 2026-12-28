@@ -253,6 +253,13 @@ def _item_bases() -> dict[str, str]:
     return out
 
 
+def item_type(base: str | None, unique: str | None) -> str | None:
+    """The type of a base or a unique ("Ring"), or None when it isn't known."""
+    if unique:
+        base = (_uniques().get(_loose(unique)) or {}).get("base")
+    return _item_bases().get(base or "")
+
+
 # What a base adds to the most quality its catalyst can have, and the essence mod that does (lua/catalyst.lua checks again)
 _BASE_CATALYST_QUALITY = {"Breach Ring": 20, "Refined Breach Ring": 25}
 _ESSENCE_QUALITY = re.compile(r"^\+?(20)% to Maximum Quality$")

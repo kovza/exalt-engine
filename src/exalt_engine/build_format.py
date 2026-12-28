@@ -52,6 +52,7 @@ CatalystKind = Literal["Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "
 CATALYST_KINDS = get_args(CatalystKind)
 CATALYST_SLOTS = ("Amulet", "Ring 1", "Ring 2")
 CATALYST_QUALITY = 20
+SHOWN_LINES = 20
 MAX_CATALYST_QUALITY = 1000  # (what a code may say; no piece counts with more than 75)
 # The most quality a corrupted gem reaches (Gem.corrupted)
 CORRUPTED_GEM_QUALITY = 23
@@ -274,7 +275,7 @@ class PathJewel(BaseModel):
 class _CatalystBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: CatalystKind
-    shown: list[str] | None = Field(None, max_length=MAX_JEWEL_LINES + 4, description="The item's lines that show the raised value "
+    shown: list[str] | None = Field(None, max_length=SHOWN_LINES, description="The item's lines that show the raised value "
                                     "already, so it isn't raised again.")
 
     @field_validator("shown")
