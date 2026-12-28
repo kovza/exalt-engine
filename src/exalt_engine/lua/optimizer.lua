@@ -19,6 +19,7 @@ local weaponSet = require("weapon_set")
 local totem = require("totem")
 local runes = require("runes")
 local quality = require("quality")
+local catalyst = require("catalyst")
 local lineTemplates = require("mod_lines")
 
 -- Paying for the main skill's mana may cost this share of the damage at most (opts.sustain_max_loss). On 13 of
@@ -35,6 +36,8 @@ local SOCKET_SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves"
 -- The runes in the live build, by slot (runes.lua's rule; the optimizer picks them), and the character level
 -- that sets their tier. Set by M.optimize.
 local liveRunes, runeLevel = {}, 90
+-- The build's catalysts by slot (catalyst.lua): a ring or amulet in the slot has its kind, re-rolled or new too.
+local liveCatalysts = {}
 -- Slots the optimizer may put a new rare in (no weapons, flasks or charms).
 local FILL_SLOTS = { "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
 local SLOT_BASE_TYPE = {
@@ -277,13 +280,48 @@ local function rareRaw(r, extra)
 	return t_concat(lines, "\n")
 end
 
--- The rare as a PoB item, with the runes its slot has in the live build (or `names`, when given).
+-- Lines in `a` that `b` doesn't have, counting repeats, in a's order.
+local function linesMissing(a, b)
+	local count = {}
+	for _, line in ipairs(b) do
+		count[line] = (count[line] or 0) + 1
+	end
+	local out = {}
+	for _, line in ipairs(a) do
+		if (count[line] or 0) > 0 then
+			count[line] = count[line] - 1
+		else
+			out[#out + 1] = line
+		end
+	end
+	return out
+end
+
+-- Does the variant change this rare? New rares always do; an input rare does when its explicit
+-- lines differ from the build's (in any order).
+local function isChanged(r)
+	if r.dropped then
+		return false
+	end
+	if not r.index then
+		return true
+	end
+	local lines = modLines(r)
+	return #lines ~= #r.inputLines or #linesMissing(lines, r.inputLines) > 0
+		or #r.implicits ~= #r.inputImplicits or #linesMissing(r.implicits, r.inputImplicits) > 0
+end
+
+-- The rare as a PoB item, with the runes its slot has in the live build (or `names`, when given) and its slot's catalyst.
 local function makeItem(r, extra, names)
 	local item = new("Item"):Item(rareRaw(r, extra))
 	quality.apply(item):BuildModList()
 	names = names or (r.slot and liveRunes[r.slot])
 	if names and #names > 0 then
 		runes.set(item, names)
+	end
+	local c = r.slot and liveCatalysts[r.slot]
+	if c then
+		catalyst.apply(item, (extra or isChanged(r)) and catalyst.moved(c) or c)
 	end
 	return item
 end
@@ -827,37 +865,6 @@ local function isLockedLine(opts, slot, line)
 	return set ~= nil and set[trim(line):lower()] == true
 end
 
--- Lines in `a` that `b` doesn't have, counting repeats, in a's order.
-local function linesMissing(a, b)
-	local count = {}
-	for _, line in ipairs(b) do
-		count[line] = (count[line] or 0) + 1
-	end
-	local out = {}
-	for _, line in ipairs(a) do
-		if (count[line] or 0) > 0 then
-			count[line] = count[line] - 1
-		else
-			out[#out + 1] = line
-		end
-	end
-	return out
-end
-
--- Does the variant change this rare? New rares always do; an input rare does when its explicit
--- lines differ from the build's (in any order).
-local function isChanged(r)
-	if r.dropped then
-		return false
-	end
-	if not r.index then
-		return true
-	end
-	local lines = modLines(r)
-	return #lines ~= #r.inputLines or #linesMissing(lines, r.inputLines) > 0
-		or #r.implicits ~= #r.inputImplicits or #linesMissing(r.implicits, r.inputImplicits) > 0
-end
-
 ---------------------------------------------------------------------------
 -- Payloads: the driver build of a variant, mirroring optimize.apply_variant in Python
 ---------------------------------------------------------------------------
@@ -882,12 +889,27 @@ local function copyRunes(state)
 	return out
 end
 
+-- The build's catalysts with these rares: one whose piece is re-rolled has the quality the new piece can have.
+local function catalystsOf(b, rares)
+	local out = {}
+	for i, c in ipairs(b.catalysts or {}) do
+		out[i] = c
+		for _, r in ipairs(rares) do
+			if r.slot == c.slot and not r.dropped and isChanged(r) then
+				out[i] = catalyst.moved(c, makeItem(r))
+			end
+		end
+	end
+	return #out > 0 and out or nil
+end
+
 -- The payload of a build: its rares, the main skill's supports, and the runes (`runeState`, else the live
 -- build's).
 local function variantPayload(b, rares, mainIndex, supportState, runeState)
 	local p = shallowCopy(b)
 	local state = copyRunes(runeState or liveRunes)
 	p.runes = next(state) and state or nil
+	p.catalysts = catalystsOf(b, rares)
 	local items = {}
 	for i, spec in ipairs(b.items or {}) do
 		items[i] = spec
@@ -1114,7 +1136,7 @@ local function tryOtherBase(ctx, r, opts, tracker, deadline, label)
 		return makeKey(calcFunc({ repSlotName = weaponSet.slot(r.slot), repItem = item }, useFull), opts)
 	end
 	local function implicitOnly(base)
-		return makeItem({ baseName = base.name, implicits = baseImplicits(base, opts.roll), mods = {} })
+		return makeItem({ baseName = base.name, implicits = baseImplicits(base, opts.roll), mods = {}, slot = r.slot })
 	end
 	local current = data.getItemBase(r.baseName)
 	local best, bestKey = nil, current and eval(implicitOnly(current))
@@ -2425,6 +2447,10 @@ function M.optimize(b, options, ctx)
 	opts.item_level = m_max(1, m_min(opts.item_level, math.ceil(wearable) - 1))
 	local tracker = newTracker(ctx, opts.time_budget_s)
 	liveRunes, runeLevel = {}, m_floor(tonumber(b.level) or 90)
+	liveCatalysts = {}
+	for _, c in ipairs(b.catalysts or {}) do
+		liveCatalysts[c.slot] = c
+	end
 
 	tracker.progress(0, 1, "scoring the input build", true)
 	local input = summary(ctx.assemble(b), ctx, opts)
@@ -2542,7 +2568,7 @@ function M.optimize(b, options, ctx)
 					local bestKey
 					rebases = {}
 					for _, base in ipairs(bases) do
-						local r = { baseName = base.name, implicits = baseImplicits(base, opts.roll), mods = {} }
+						local r = { baseName = base.name, implicits = baseImplicits(base, opts.roll), mods = {}, slot = slotName }
 						local item = makeItem(r)
 						if item.base and #unparsedLines(item) == 0 and build.itemsTab:IsItemValidForSlot(item, slotName) then
 							rebases[#rebases + 1] = base
@@ -2728,6 +2754,7 @@ function M.optimize(b, options, ctx)
 			end)(),
 			-- by slot: the build's `runes` (build_format.CandidateBuild); none when no item takes runes
 			runes = st.runes and next(st.runes) and copyRunes(st.runes) or nil,
+			catalysts = payload.catalysts,
 			attribute_preference = payload.attribute_preference,
 			attribute_split = payload.attribute_split,
 			constraints_met = met,
@@ -2952,7 +2979,7 @@ function M.ownSupports(b, options, ctx)
 	local opts = readOptions(options)
 	opts.sustain = nil
 	local tracker = newTracker(ctx, opts.time_budget_s)
-	liveRunes = {}
+	liveRunes, liveCatalysts = {}, {}
 	local useFull = opts.objective == "FullDPS"
 	local out = { sets = {} }
 	local function done()

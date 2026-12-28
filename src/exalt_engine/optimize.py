@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .build_format import CandidateBuild, Gem, GemRef, ItemSpec
+from .build_format import CandidateBuild, Catalyst, Gem, GemRef, ItemSpec
 from .pob import PobEngine
 
 _SPEC_FIELDS = ("slot", "base", "name", "implicits", "mods")
@@ -53,6 +53,9 @@ def apply_variant(build: CandidateBuild, variant: dict) -> CandidateBuild:
     if "runes" in variant or build.runes:
         # the optimizer fills every socket by its rule (lua/runes.lua), whatever the build had
         update["runes"] = variant.get("runes") or None
+    if build.catalysts:
+        # a re-rolled ring or amulet keeps its slot's kind, with the quality the new piece can have (lua/catalyst.lua)
+        update["catalysts"] = [Catalyst.model_validate(c) for c in variant.get("catalysts") or []]
     if variant.get("attribute_preference") in ("strength", "dexterity", "intelligence"):
         # what the attribute nodes give: the split's counts, the rest the preference
         update["attribute_preference"] = variant["attribute_preference"]

@@ -11,10 +11,14 @@
 -- Many codes (all but those of Path of Building 0.28.0's own importer) write a Time-Lost jewel's lines without "Notable Passive Skills in Radius
 -- also grant". Such a line is kept as written, so it counts once, as Path of Building counts it in that code.
 --
+-- A jewel's own catalyst raises its lines as Path of Building does, by the tags of the mods they are (catalyst.lua), but
+-- not a line that shows the raised value already (`shown`).
+--
 -- A line that fits none of these is left out and said, not the whole jewel. Jewels that let passives be taken
 -- without a path are the build's path_jewels, not these.
 
 local lines = require("mod_lines")
+local catalyst = require("catalyst")
 
 local M = {}
 
@@ -135,6 +139,14 @@ local function corruptionPool(base, baseName)
 	return corruptionCache[baseName]
 end
 
+local function words(s)
+	local out = {}
+	for word in (s or ""):gmatch("[^,]+") do
+		out[#out + 1] = word
+	end
+	return out
+end
+
 local function numbers(s)
 	local out = {}
 	for n in (s or ""):gmatch("%d+") do
@@ -152,12 +164,14 @@ local function uniqueLines(unique)
 		return uniqueCache[key]
 	end
 	local out = { pool = {}, count = 0 }
+	local heartTags = {}
 	local heart = {} -- Heart of the Well has two prefixes and two suffixes: which kind each of its lines is
 	if unique.title == "Heart of the Well" then
 		for _, id in ipairs(sortedKeys(data.itemMods.Desecrated)) do
 			local kind = id:match("^UniqueHeart(%a%a%afix)")
 			if kind then
-				heart[lines.poolTemplate(data.itemMods.Desecrated[id][1])] = kind
+				local template = lines.poolTemplate(data.itemMods.Desecrated[id][1])
+				heart[template], heartTags[template] = kind, data.itemMods.Desecrated[id].modTags
 			end
 		end
 	end
@@ -173,7 +187,7 @@ local function uniqueLines(unique)
 		elseif text ~= "" and text ~= "Corrupted" and not text:match("^%u[%a ]*: ") then
 			local template, ranges = lines.poolTemplate(text)
 			addLine(out.pool, template, { id = text, line = 1, ranges = ranges, kind = heart[template],
-				enchant = raw:find("{enchant}", 1, true) ~= nil,
+				enchant = raw:find("{enchant}", 1, true) ~= nil, tags = heartTags[template] or words(raw:match("{tags:([^}]*)}")),
 				groups = numbers(raw:match("{group:([%d,]+)}")), variants = numbers(raw:match("{variant:([%d,]+)}")) })
 		end
 	end
@@ -244,7 +258,7 @@ local function checkUnique(j, unique, corruption)
 			if match.kind then
 				kinds[match.kind] = (kinds[match.kind] or 0) + 1
 			end
-			kept[#kept + 1] = { text = text, enchant = match.enchant, bare = match.bare }
+			kept[#kept + 1] = { text = text, enchant = match.enchant, bare = match.bare, own = match.tags }
 		else
 			local added = j.corrupted and corrupted < j.corruptions and corruption[template]
 			local ok = false
@@ -333,7 +347,7 @@ local function jewelBase(name)
 end
 
 -- The Path of Building item for a jewel of the payload, the lines left out and how many lack their "in Radius" words; nil and why when it can't be one.
--- j: {rarity, name?, base, lines, corrupted, twice_corrupted}.
+-- j: {rarity, name?, base, lines, corrupted, twice_corrupted, catalyst?}.
 function M.make(j)
 	local spec = { rarity = j.rarity, corrupted = j.corrupted == true, corruptions = j.twice_corrupted == true and 2 or 1,
 		lines = {} }
@@ -379,18 +393,28 @@ function M.make(j)
 	if #kept == 0 then
 		return nil, "none of its lines is one it can have"
 	end
+	local c, shown = j.catalyst, {}
+	c = type(c) == "table" and catalyst.known(c.kind) and (tonumber(c.quality) or 0) > 0 and c or nil
+	for _, text in ipairs(c and type(c.shown) == "table" and c.shown or {}) do
+		shown[text] = true
+	end
+	if c then
+		out[#out + 1] = "Catalyst: " .. c.kind
+		out[#out + 1] = "CatalystQuality: " .. math.min(catalyst.QUALITY, math.floor(c.quality))
+	end
 	local enchants, rest = {}, {}
 	for _, line in ipairs(kept) do
 		if line.enchant then
 			enchants[#enchants + 1] = "{enchant}" .. line.text
 		else
-			local text = line.text
+			local text, tags = line.text, line.tags or c and line.own
+			tags = not shown[text] and tags or nil
 			if text:lower():find("increased effect of %a+fixes") then
 				-- Path of Building applies this only to items with a line that has a range, and keeps the range only
 				-- of a line that shows one: this one's is its rolled value
 				text = "{range:1}" .. text:gsub("%d+%.?%d*", "(%0-%0)", 1)
 			end
-			rest[#rest + 1] = (line.tags and #line.tags > 0 and "{tags:" .. table.concat(line.tags, ",") .. "}" or "")
+			rest[#rest + 1] = (tags and #tags > 0 and "{tags:" .. table.concat(tags, ",") .. "}" or "")
 				.. (line.kind and "{" .. line.kind .. "}" or "") .. (line.desecrated and "{desecrated}" or "") .. text
 		end
 	end

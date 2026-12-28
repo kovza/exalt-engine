@@ -68,7 +68,8 @@ they stay on your computer.
 
 Each build gets two numbers: **as played** (its own gear) and **re-tuned** (run through the same
 optimizer, with the same gear rules as a tuning run: mid rolls, and 20% quality on rare
-weapons and armour; an item that grants the main skill stays as it is). Results compare against the
+weapons and armour; an item that grants the main skill stays as it is). Re-rolled rings and amulets
+keep the kind of their catalyst. Results compare against the
 re-tuned number, which is like-for-like for rares, uniques and gems. Jewels in the tree, flasks,
 charms, swap gear and corrupted gems keep their real values, so a meta build's re-tuned number can still be
 a little high: a tuning run's builds have such jewels and corrupted gems only when the run starts from an

@@ -40,8 +40,13 @@ calculations, so check a build in Path of Building before you spend currency on 
   doesn't have is left out with a warning. Many codes write a Time-Lost jewel's lines without "Passive
   Skills in Radius also grant": such a line counts once, as Path of Building counts it in that code, not for
   each passive in the radius; a new import of the character in the current Path of Building has the full
-  text. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels' own
-  catalysts aren't kept, nor are jewels in gloves.
+  text. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels in
+  gloves aren't kept.
+- Catalysts too come only from an imported code: the kind and quality on its amulet, rings and tree jewels,
+  no other item's (Grasping Mail's is left out). A re-rolled ring or amulet, or one a version of the build has in
+  the same slot (same class only), gets the same kind, with no more quality than it can have: 20%, or more
+  on a Breach Ring. The essence mod "+20% to Maximum Quality" and the 10% of a Vaal Catalysing Infuser stay
+  with the piece that has them. The engine never picks a catalyst, so a build that isn't imported has none.
 - An imported build's own runes are replaced by the engine's socket rule when it is tuned, so its number then
   differs from Path of Building's for the same code.
 - Choice passives: the optimizer doesn't try their options. One with no option asked for (often one

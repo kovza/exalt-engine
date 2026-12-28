@@ -8,7 +8,7 @@ with stat targets, optional PoB config, and a short "why this breaks the game".
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Union
+from typing import Any, Literal, Union, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,8 +43,16 @@ MAX_MOD_CHARS = 200  # one line of an item
 # Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
 # "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
-IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels", "tree_jewels")
+IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels", "tree_jewels", "catalysts")
 IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets", "totem")
+# The kinds of catalyst (lua/catalyst.lua), and the most quality each item that takes one can have: tree jewels, and rings and amulets
+# (20, 25 of a base's own, 20 of an essence and 10 of an infuser; lua/catalyst.lua works out what a piece can have).
+CatalystKind = Literal["Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "Tul's", "Esh's", "Chayula's", "Reaver", "Sibilant",
+                       "Skittering", "Adaptive", "Necrotic"]
+CATALYST_KINDS = get_args(CatalystKind)
+CATALYST_SLOTS = ("Amulet", "Ring 1", "Ring 2")
+CATALYST_QUALITY = 20
+MAX_CATALYST_QUALITY = 75
 # The most quality a corrupted gem reaches (Gem.corrupted)
 CORRUPTED_GEM_QUALITY = 23
 # The totem gems that use another skill, and how a skill is said to be used by each.
@@ -263,6 +271,36 @@ class PathJewel(BaseModel):
         return self  # (From Nothing's keystone is checked by the driver, against Path of Building's own list)
 
 
+class _CatalystBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: CatalystKind
+    shown: list[str] | None = Field(None, max_length=MAX_JEWEL_LINES + 4, description="The item's lines that show the raised value "
+                                    "already, so it isn't raised again.")
+
+    @field_validator("shown")
+    @classmethod
+    def _shown(cls, v: list[str] | None) -> list[str] | None:
+        lines = [_single_line(x, "item line") for x in v or []]
+        if any(len(x) > MAX_MOD_CHARS for x in lines):
+            raise ValueError(f"item lines are limited to {MAX_MOD_CHARS} characters")
+        return lines or None
+
+
+class JewelCatalyst(_CatalystBase):
+    """A tree jewel's own catalyst."""
+
+    quality: int = Field(ge=1, le=CATALYST_QUALITY)
+
+
+class Catalyst(_CatalystBase):
+    """The catalyst of an imported build's ring or amulet, by slot: a ring or amulet a version of it has there gets the same
+    kind (lua/catalyst.lua)."""
+
+    slot: Literal["Amulet", "Ring 1", "Ring 2"]
+    quality: int = Field(ge=1, le=MAX_CATALYST_QUALITY)
+    infused: bool | None = Field(None, description="Set when the piece's quality is over its usual limit (a Vaal Catalysing Infuser).")
+
+
 class TreeJewel(BaseModel):
     """A tree jewel of an imported build, as rolled, in its socket. Path of Building's data decides which of its lines
     count (lua/jewels.lua)."""
@@ -275,6 +313,7 @@ class TreeJewel(BaseModel):
     lines: list[str] = Field(min_length=1, max_length=MAX_JEWEL_LINES)
     corrupted: bool = False
     twice_corrupted: bool | None = Field(None, description="Set when it was corrupted twice (it can have two lines from it).")
+    catalyst: JewelCatalyst | None = None
 
     @field_validator("base", "name")
     @classmethod
@@ -357,6 +396,16 @@ class CandidateBuild(BaseModel):
         default_factory=list, max_length=MAX_TREE_JEWELS,
         description="Set by the importer only: the build's other tree jewels, as rolled. One counts only while its socket is "
         "taken in `passives`, or an item or another jewel grants the socket.")
+    catalysts: list[Catalyst] = Field(
+        default_factory=list, max_length=len(CATALYST_SLOTS),
+        description="Set by the importer only: the catalysts on the build's amulet and rings, by slot.")
+
+    @field_validator("catalysts")
+    @classmethod
+    def _one_catalyst_a_slot(cls, v: list[Catalyst]) -> list[Catalyst]:
+        if len({c.slot for c in v}) < len(v):
+            raise ValueError("each slot has one catalyst")
+        return v
 
     @model_validator(mode="after")
     def _one_jewel_each(self) -> "CandidateBuild":
@@ -453,6 +502,7 @@ class CandidateBuild(BaseModel):
             **({"set2_passives": list(self.set2_passives)} if self.set2_passives else {}),
             **({"path_jewels": [j.model_dump() for j in self.path_jewels]} if self.path_jewels else {}),
             **({"tree_jewels": [j.model_dump(exclude_none=True) for j in self.tree_jewels]} if self.tree_jewels else {}),
+            **({"catalysts": [c.model_dump(exclude_none=True) for c in self.catalysts]} if self.catalysts else {}),
         }
 
     def two_sets(self) -> bool:
@@ -463,10 +513,10 @@ class CandidateBuild(BaseModel):
     def without_import_only(self, only_sets: bool = False) -> "CandidateBuild":
         """The build without the fields only the importer sets (a build written by hand never has them). only_sets:
         only the weapon-set data goes (an imported build's tree still needs its jewels, its totem its skill, and its other
-        jewels and corrupted gems are its own)."""
+        jewels, catalysts and corrupted gems are its own)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            if not (only_sets and key in ("path_jewels", "tree_jewels", "weapon_set")):
+            if not (only_sets and key in ("path_jewels", "tree_jewels", "catalysts", "weapon_set")):
                 data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:
