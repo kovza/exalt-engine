@@ -38,9 +38,11 @@ calculations, so check a build in Path of Building before you spend currency on 
   corrupted gem's level and quality where it uses the same gem; nothing swaps or re-rolls them, and the
   result says which are used. A jewel's lines are checked against Path of Building's data, and one it
   doesn't have is left out with a warning. Many codes write a Time-Lost jewel's lines without "Passive
-  Skills in Radius also grant": such a line counts once, as Path of Building counts it in that code, not for
-  each passive in the radius; a new import of the character in the current Path of Building has the full
-  text. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels in
+  Skills in Radius also grant", so Path of Building counts each once. The jewel has those words in the game, so
+  Exalt Engine puts them back, on an imported build and on a code it scores as it is: such a line counts for each
+  passive in the radius, and the number differs from Path of Building's for the same code (the result says so, and
+  the code it gives you has the words). A line that could just as well be the jewel's corruption stays as
+  written and counts once. Of a Timeless Jewel (such as Heroic Tragedy) only the keystone it changes is counted. Jewels in
   gloves aren't kept.
 - Catalysts too come only from an imported code: the kind and quality on its amulet, rings and tree jewels,
   no other item's (Grasping Mail's is left out). A re-rolled ring or amulet, or one a version of the build has in

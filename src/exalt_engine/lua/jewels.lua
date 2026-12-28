@@ -9,7 +9,9 @@
 -- * a corrupted jewel can have one line from its corruption (two when corrupted twice).
 --
 -- Many codes (all but those of Path of Building 0.28.0's own importer) write a Time-Lost jewel's lines without "Notable Passive Skills in Radius
--- also grant". Such a line is kept as written, so it counts once, as Path of Building counts it in that code.
+-- also grant". The jewel has those words in the game, and Path of Building's data says which mods they belong to, so such
+-- a line gets them back, here and in a code that is scored as it is (M.mend). One that could just as well be the
+-- line a corruption added (some resistances) stays as written, and counts once.
 --
 -- A jewel's own catalyst raises its lines as Path of Building does, by the tags of the mods they are (catalyst.lua), but
 -- not a line that shows the raised value already (`shown`).
@@ -56,14 +58,16 @@ local function sortedKeys(t)
 	return keys
 end
 
--- Put a line in a pool by its template, and one for passives in a radius by its template without those words too.
+-- Put a line in a pool by its template, and one for passives in a radius by its template without those words too
+-- (`words`: the ones it lacks).
 local function addLine(pool, template, entry)
 	pool[template] = pool[template] or {}
 	table.insert(pool[template], entry)
-	local bare, found = template:gsub("^%a+ passive skills in radius also grant ", "")
-	if found > 0 then
+	local kind, bare = template:match("^(%a+) passive skills in radius also grant (.+)$")
+	if kind then
 		pool[bare] = pool[bare] or {}
-		table.insert(pool[bare], setmetatable({ bare = true }, { __index = entry }))
+		table.insert(pool[bare], setmetatable({ words = kind:gsub("^%a", string.upper) .. " Passive Skills in Radius also grant " },
+			{ __index = entry }))
 	end
 end
 
@@ -258,7 +262,7 @@ local function checkUnique(j, unique, corruption)
 			if match.kind then
 				kinds[match.kind] = (kinds[match.kind] or 0) + 1
 			end
-			kept[#kept + 1] = { text = text, enchant = match.enchant, bare = match.bare, own = match.tags }
+			kept[#kept + 1] = { text = text, enchant = match.enchant, own = match.tags }
 		else
 			local added = j.corrupted and corrupted < j.corruptions and corruption[template]
 			local ok = false
@@ -274,6 +278,45 @@ local function checkUnique(j, unique, corruption)
 		end
 	end
 	return kept, dropped, own
+end
+
+-- Which of a jewel's lines lack their "in Radius" words: { text -> the words }, and { text -> true } for those that can't be
+-- told from a line its corruption added. A line's numbers can be ranges, as codes write them.
+local function missingWords(texts, pool, corruption, corrupted, corruptions, loose)
+	local words, either, own = {}, {}, 0
+	local function any(entries, ranges, wide)
+		local found, plain, mixed
+		for _, mod in ipairs(entries or {}) do
+			local lo, hi = {}, {}
+			for i, range in ipairs(ranges) do
+				lo[i], hi[i] = range.lo, range.hi
+			end
+			if fits(mod.ranges, lo, wide) and fits(mod.ranges, hi, wide) then
+				plain = plain or not mod.words
+				mixed = mixed or found and found.words ~= mod.words
+				found = found or mod
+			end
+		end
+		return found, not plain and not mixed and found and found.words or nil
+	end
+	for _, text in ipairs(texts) do
+		local template, ranges = lines.poolTemplate(text)
+		local mod, lacks = any(pool[template], ranges, loose)
+		local added = corrupted and any(corruption[template], ranges, false)
+		if added and not mod then
+			own = own + 1
+		elseif lacks then
+			words[text], either[text] = lacks, added and true or nil
+		end
+	end
+	for text in pairs(either) do
+		if own >= corruptions then -- (its corruption's lines are others)
+			either[text] = nil
+		else
+			words[text] = nil
+		end
+	end
+	return words, either
 end
 
 local ALLOWED = { ["# prefix modifier allowed"] = "Prefix", ["# suffix modifier allowed"] = "Suffix" }
@@ -320,8 +363,7 @@ local function checkRare(j, pool, corruption)
 				counts[match.type] = counts[match.type] + 1
 				desecrated = desecrated + (match.desecrated and 1 or 0)
 			end
-			kept[#kept + 1] = { text = text, kind = match.type:lower(), desecrated = match.desecrated, tags = match.tags,
-				bare = match.bare }
+			kept[#kept + 1] = { text = text, kind = match.type:lower(), desecrated = match.desecrated, tags = match.tags }
 		else
 			local ok = false
 			for _, mod in ipairs(j.corrupted and corrupted < j.corruptions and corruption[template] or {}) do
@@ -346,7 +388,8 @@ local function jewelBase(name)
 	end
 end
 
--- The Path of Building item for a jewel of the payload, the lines left out and how many lack their "in Radius" words; nil and why when it can't be one.
+-- The Path of Building item for a jewel of the payload, the lines left out, and how many of the others lack their "in
+-- Radius" words: given back, and left as written. nil and why when it can't be one.
 -- j: {rarity, name?, base, lines, corrupted, twice_corrupted, catalyst?}.
 function M.make(j)
 	local spec = { rarity = j.rarity, corrupted = j.corrupted == true, corruptions = j.twice_corrupted == true and 2 or 1,
@@ -363,7 +406,7 @@ function M.make(j)
 		return nil, "its base isn't a jewel"
 	end
 	local corruption = corruptionPool(base, j.base)
-	local kept, dropped
+	local kept, dropped, pool
 	local out = { "Rarity: " .. tostring(spec.rarity) }
 	if spec.rarity == "UNIQUE" then
 		local unique = findUnique(j.name, j.base)
@@ -372,6 +415,7 @@ function M.make(j)
 		end
 		local own
 		kept, dropped, own = checkUnique(spec, unique, corruption)
+		pool = own.pool
 		out[#out + 1], out[#out + 2] = unique.title, j.base
 		out[#out + 1] = own.limit
 		out[#out + 1] = own.radius
@@ -379,7 +423,8 @@ function M.make(j)
 		if base.subType == "Timeless" then
 			return nil, "its base is only a unique's"
 		end
-		kept, dropped = checkRare(spec, rarePool(base, j.base), corruption)
+		pool = rarePool(base, j.base)
+		kept, dropped = checkRare(spec, pool, corruption)
 		if spec.rarity == "RARE" then
 			out[#out + 1] = "Kept Jewel" -- (its own name is only text)
 		end
@@ -402,6 +447,9 @@ function M.make(j)
 		out[#out + 1] = "Catalyst: " .. c.kind
 		out[#out + 1] = "CatalystQuality: " .. math.min(catalyst.QUALITY, math.floor(c.quality))
 	end
+	local words, either = missingWords(spec.lines, pool, corruption, spec.corrupted, spec.corruptions,
+		spec.corrupted and spec.rarity == "UNIQUE")
+	local given, left = 0, 0
 	local enchants, rest = {}, {}
 	for _, line in ipairs(kept) do
 		if line.enchant then
@@ -414,6 +462,8 @@ function M.make(j)
 				-- of a line that shows one: this one's is its rolled value
 				text = "{range:1}" .. text:gsub("%d+%.?%d*", "(%0-%0)", 1)
 			end
+			given, left = given + (words[line.text] and 1 or 0), left + (either[line.text] and 1 or 0)
+			text = (words[line.text] or "") .. text
 			rest[#rest + 1] = (tags and #tags > 0 and "{tags:" .. table.concat(tags, ",") .. "}" or "")
 				.. (line.kind and "{" .. line.kind .. "}" or "") .. (line.desecrated and "{desecrated}" or "") .. text
 		end
@@ -432,11 +482,89 @@ function M.make(j)
 		return nil, "its base isn't a jewel"
 	end
 	item:BuildModList()
-	local bare = 0
-	for _, line in ipairs(kept) do
-		bare = bare + (line.bare and 1 or 0)
+	return item, dropped, given, left
+end
+
+-- A code with the "in Radius" words back on its Time-Lost jewels, as M.make gives them to a kept one, and what was
+-- done: { item id -> { name, given, left } }. Nothing else of the code changes.
+function M.mend(xml)
+	local done = {}
+	local out = xml:gsub("(<Item[ >][^\n]-)(>.-</Item>)", function(open, body)
+		local id = tonumber((open:match('%sid="(%d+)"')))
+		local rarity, rest = body:match("Rarity: (%u+)%s*\n(.*)$")
+		local baseName = rest and rest:match("Time%-Lost %a+")
+		local base = baseName and jewelBase(baseName)
+		if not id or not base or base.subType ~= "Radius" then
+			return nil
+		end
+		local title = rest:match("^%s*([^\n]-)%s*\n")
+		local unique = (rarity == "UNIQUE" or rarity == "RELIC") and findUnique(title, baseName)
+		if not unique and rarity ~= "RARE" and rarity ~= "MAGIC" then
+			return nil
+		end
+		-- its mod lines, each with the tags before it; the first ones are its corruption's (and marked so)
+		local texts, implicits = {}, 0
+		local function split(line)
+			local tags, text = line:match("^(%s*{[%w:,._%-{}]*})(.-)%s*$")
+			if not tags then
+				tags, text = line:match("^(%s*)(.-)%s*$")
+			end
+			return tags, text
+		end
+		local corrupted, twice = false, false
+		for line in body:gmatch("[^\n]+") do
+			local _, text = split(line)
+			texts[#texts + 1] = text
+			corrupted, twice = corrupted or text == "Corrupted" or text == "Twice Corrupted", twice or text == "Twice Corrupted"
+		end
+		local words, either = missingWords(texts, unique and uniqueLines(unique).pool or rarePool(base, baseName),
+			corruptionPool(base, baseName), corrupted, twice and 2 or 1, corrupted and unique)
+		local given, left = 0, 0
+		body = body:gsub("[^\n]+", function(line)
+			local tags, text = split(line)
+			local n = text:match("^Implicits: (%d+)$")
+			if n then
+				implicits = tonumber(n)
+				return nil
+			elseif implicits > 0 then
+				implicits = implicits - 1
+				return nil
+			elseif tags:find("{enchant}", 1, true) or tags:find("{disabled}", 1, true) then
+				return nil
+			end
+			left = left + (either[text] and 1 or 0)
+			if words[text] then
+				given = given + 1
+				return tags .. words[text] .. text
+			end
+		end)
+		if given + left == 0 then
+			return nil
+		end
+		done[id] = { name = unique and unique.title or rarity:lower() .. " " .. baseName, given = given, left = left }
+		return open .. body
+	end)
+	return out, done
+end
+
+-- What a result says about it. `scored`: the code itself is scored, so Path of Building shows another number for it
+-- (playability.py: TREE_JEWELS_SAID knows that note by its start).
+function M.wordsNote(name, socket, given, left, scored)
+	local out = {}
+	local start = (scored and "Time-Lost jewel: " or "tree jewel ") .. string.format("'%s' (socket %s): ", name, socket)
+	local lack = "%d of its lines lack%s the words '... Passive Skills in Radius also grant' in %s code"
+	local code = scored and "the pasted" or "this"
+	if given > 0 then
+		local they = given == 1 and "it counts" or "they count"
+		out[1] = start .. string.format(lack, given, given == 1 and "s" or "", code) .. ". The jewel has them in the game, so here "
+			.. they .. " for each passive in its radius" .. (scored and string.format("; in that code Path of Building counts %s once, "
+			.. "so it shows another number for it", given == 1 and "it" or "them") or "")
 	end
-	return item, dropped, bare
+	if left > 0 then
+		out[#out + 1] = start .. string.format(lack, left, left == 1 and "s" or "", code) .. ", and could be from its corruption instead, so "
+			.. (left == 1 and "it counts" or "they count") .. " once"
+	end
+	return out
 end
 
 -- What a character can have only so many of: a jewel's name, or one word for every Timeless jewel.

@@ -456,7 +456,7 @@ local function readTreeJewels(list, warnings)
 	for _, j in ipairs(type(list) == "table" and list or {}) do
 		local name = tostring(j.name or (tostring(j.rarity):lower() .. " " .. tostring(j.base)))
 		local socket = tonumber(j.socket)
-		local item, dropped, bare = jewels.make(j)
+		local item, dropped, given, asWritten = jewels.make(j)
 		local why = not item and dropped or nil
 		if item then
 			local key = jewels.limitKey(item)
@@ -486,11 +486,8 @@ local function readTreeJewels(list, warnings)
 						table.concat(x[1], "; ")))
 				end
 			end
-			if bare > 0 then
-				table.insert(warnings, string.format("tree jewel '%s' (socket %s): %d of its lines lack%s the words '... Passive Skills "
-					.. "in Radius also grant' in this code, so %s once, not for each passive in its radius; for the full effect, "
-					.. "import the character again in the current Path of Building", name, socket, bare, bare == 1 and "s" or "",
-					bare == 1 and "it counts" or "they count"))
+			for _, note in ipairs(jewels.wordsNote(name, socket, given, asWritten)) do
+				table.insert(warnings, note)
 			end
 		end
 	end
@@ -2128,11 +2125,13 @@ end
 
 -- Load a PoB XML build. `config` (optional) is set over the build's own Configuration tab, after
 -- the keys in `reset` (optional list) are cleared back to PoB's defaults; e.g. a goal fixing the enemy.
+-- Returns the code with its Time-Lost jewels' missing words when that counts for the build, or nil (jewels.lua: mend).
 local function loadXml(xml, name, config, reset, warnings)
+	local mended, jewelWords = jewels.mend(xml)
 	weaponSet.used = 1 -- a code keeps its own slots
 	choiceNotes, deliberateChoices = {}, {} -- an imported build keeps its own choices
 	hookPerSecond()
-	loadBuildFromXML(xml, name or "imported")
+	loadBuildFromXML(mended, name or "imported")
 	checkPrompt()
 	frame()
 	if not build.spec then
@@ -2180,18 +2179,30 @@ local function loadXml(xml, name, config, reset, warnings)
 		build.buildFlag = true
 	end
 	frame()
+	local counts = false
+	for socket, control in pairsSortByKey(build.itemsTab.sockets) do
+		local did = jewelWords[control.selItemId]
+		if did and build.spec.allocNodes[socket] then
+			counts = counts or did.given > 0
+			for _, note in ipairs(jewels.wordsNote(did.name, socket, did.given, did.left, true)) do
+				table.insert(warnings, note)
+			end
+		end
+	end
+	return counts and mended or nil
 end
 
 function ops.score_xml(req)
 	local xml = req.xml or error("missing 'xml'", 0)
 	local warnings = {}
-	loadXml(xml, req.name, req.config, req.reset_config, warnings)
+	local mended = loadXml(xml, req.name, req.config, req.reset_config, warnings)
 	-- its own weapons and runes are the set's it is used in (what the lists of runes and sources read)
 	weaponSet.used = build.itemsTab.activeItemSet.weaponSet == 2 and 2 or 1
 	local result = collectStats()
 	pcall(addChannelNumbers, result.perUse)
 	result.warnings = warnings
 	result.xml = build:SaveDB("exalt-engine")
+	result.mendedXml = mended
 	if req.conditions then
 		-- what the build's own Configuration tab assumes (the goal's own settings aside)
 		local own = {}

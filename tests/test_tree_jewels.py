@@ -1,12 +1,14 @@
 """An imported build's own tree jewels and corrupted gems (build_format.py: tree_jewels, corrupted; lua/jewels.lua)."""
 
+import asyncio
 import copy
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
 
-from exalt_engine import playability, server
+from exalt_engine import playability, pobcode, server
 from exalt_engine.build_format import CandidateBuild
 from exalt_engine.optimize import apply_variant
 from exalt_engine.pob import PobEngine
@@ -140,13 +142,119 @@ def test_the_exported_code_of_a_jewel_that_raises_its_mods_scores_the_same(kind,
     assert again.tree_jewels[0].lines == jewel["lines"] and dps(engine.score(again.to_driver())) == dps(got)
 
 
+RADIUS = " Passive Skills in Radius also grant "
+LOST = {"socket": SOCKET, "rarity": "RARE", "base": "Time-Lost Sapphire", "lines": ["2% increased Spell Damage"]}
+
+
+def without_words(xml: str) -> str:
+    """The code as many tools write it: no "in Radius" words."""
+    bare = re.sub(r"(Small|Notable) Passive Skills in Radius also grant ", "", xml)
+    assert bare != xml
+    return bare
+
+
 @needs_pob
-def test_a_radius_line_without_its_radius_words_counts_once():
-    bare = {"socket": SOCKET, "rarity": "RARE", "base": "Time-Lost Sapphire", "lines": ["2% increased Spell Damage"]}
-    full = {**bare, "lines": ["Small Passive Skills in Radius also grant 2% increased Spell Damage"]}
-    none, one, all_ = (engine.score(payload(j)) for j in ([], [bare], [full]))
-    assert dps(none) < dps(one) and dps(none) < dps(all_)
-    assert any("1 of its lines lacks" in w for w in one["warnings"]) and not any("lack" in w for w in all_["warnings"])
+def test_a_radius_line_without_its_radius_words_gets_them_back():
+    full = {**LOST, "lines": ["Small" + RADIUS + "2% increased Spell Damage"]}
+    none, bare, all_ = (engine.score(payload(j)) for j in ([], [LOST], [full]))
+    assert dps(none) < dps(bare) == dps(all_) and "Small" + RADIUS + "2%" in bare["xml"]
+    assert any("1 of its lines lacks" in w for w in bare["warnings"]) and not any("lack" in w for w in all_["warnings"])
+
+
+@needs_pob
+def test_a_pasted_code_gets_the_same_words_and_says_why_its_number_differs():
+    # an emotion's radius line stays, and so do the jewel's own tags and everything else in the code
+    jewel = {**LOST, "lines": ["Small" + RADIUS + "2% increased Spell Damage", "Upgrades Radius to Medium"]}
+    made = engine.score(payload([jewel]))
+    got = engine.score_xml(without_words(made["xml"]))
+    assert dps(got) == pytest.approx(dps(made), rel=1e-6)
+    (note,) = [w for w in got["warnings"] if w.startswith("Time-Lost jewel: 'rare Time-Lost Sapphire'")]
+    assert "shows another number" in note and playability.says_tree_jewels(note) and note in server._assumptions([], None, None, [note])
+    assert got["mendedXml"] == made["xml"]
+    for xml in (got["xml"], got["mendedXml"], made["xml"]):  # once only
+        again = engine.score_xml(xml)
+        assert dps(again) == dps(got) and "mendedXml" not in again and not any("lack" in w for w in again["warnings"])
+    imported = import_pob_xml(without_words(made["xml"])).candidate()
+    assert dps(engine.score(imported.to_driver())) == dps(made)
+
+
+@needs_pob
+def test_a_scored_code_is_shared_with_the_words_it_was_scored_with(monkeypatch):
+    shared = {}
+    monkeypatch.setattr(server, "_engine", engine)
+    monkeypatch.setattr(server, "_share", lambda summary, code, **kw: shared.update(code=code, **kw))
+    bare = without_words(engine.score(payload([LOST]))["xml"])
+    out = asyncio.run(server.score_pob_code(pobcode.encode(bare)))
+    assert "Small" + RADIUS + "2% increased Spell Damage" in pobcode.decode(shared["code"])
+    assert any(w.startswith("Time-Lost jewel: ") for w in out["warnings"])
+    assert any(w.startswith("Time-Lost jewel: ") for w in shared["notes"]["assumptions"])
+    plain = engine.score(payload())["xml"]
+    asyncio.run(server.score_pob_code(pobcode.encode(plain)))
+    assert pobcode.decode(shared["code"]) == plain
+
+
+@needs_pob
+def test_a_jewel_out_of_use_is_not_spoken_of():
+    xml = without_words(engine.score(payload([LOST]))["xml"])
+    empty = re.sub(rf'(<Socket nodeId="{SOCKET}" itemId=")\d+|(<Socket itemId=")\d+(" nodeId="{SOCKET}")', r"\g<1>\g<2>0\g<3>", xml)
+    assert empty != xml
+    got = engine.score_xml(empty)
+    assert "mendedXml" not in got and not any("Time-Lost" in w for w in got["warnings"])
+
+
+@needs_pob
+def test_a_uniques_radius_lines_and_ranges_get_their_words():
+    dark = {"socket": SOCKET, "rarity": "UNIQUE", "name": "Against the Darkness", "base": "Time-Lost Diamond",
+            "lines": ["3% increased Intelligence", "+7 to Spirit"]}
+    made = engine.score(payload([dark]))
+    assert made["xml"].count("Notable" + RADIUS) == 2
+    ranged = without_words(made["xml"]).replace("3% increased Intelligence", "{range:1}(2-3)% increased Intelligence")
+    got = engine.score_xml(ranged)
+    assert "{range:1}Notable" + RADIUS + "(2-3)% increased Intelligence" in got["mendedXml"]
+    assert got["stats"]["Spirit"] == made["stats"]["Spirit"] and got["stats"]["Int"] == made["stats"]["Int"]
+
+
+@needs_pob
+def test_a_line_that_could_be_the_corruptions_stays_as_written():
+    fire, dex = "6% to Fire Resistance", "+5 to Dexterity"
+    jewel = {**LOST, "base": "Time-Lost Ruby", "corrupted": True, "lines": ["+" + fire]}
+    plain, corrupted = engine.score(payload([{**jewel, "corrupted": False}])), engine.score(payload([jewel]))
+    assert "Notable" + RADIUS + "+" + fire in plain["xml"] and RADIUS not in corrupted["xml"]
+    assert any("could be from its corruption" in w for w in corrupted["warnings"])
+    # its corruption is another line, so this one isn't
+    other = engine.score(payload([{**jewel, "lines": [dex, "+" + fire]}]))
+    assert "Notable" + RADIUS + "+" + fire in other["xml"] and "{enchant}" + dex in other["xml"]
+    for made in (corrupted, other):  # and a pasted code is read the same way
+        bare = made["xml"].replace("Notable" + RADIUS, "")
+        got = engine.score_xml(bare)
+        assert got["stats"]["FireResist"] == made["stats"]["FireResist"]
+        assert ("mendedXml" in got) is (made is other)
+
+
+@needs_pob
+def test_a_line_that_shows_its_catalysts_value_is_not_raised_again_with_its_words():
+    line = "2% increased Spell Damage"
+    raised = {**LOST, "catalyst": {"kind": "Sibilant", "quality": 20}}
+    shown = {**LOST, "catalyst": {"kind": "Sibilant", "quality": 20, "shown": [line]}}
+    a, b, plain = (engine.score(payload([j])) for j in (raised, shown, LOST))
+    assert dps(a) >= dps(b) == dps(plain) and "{prefix}Small" + RADIUS + line in b["xml"]
+    assert re.search(r"\{tags:[^}]*\}\{prefix\}Small" + RADIUS, a["xml"]) and not re.search(r"\{tags:[^}]*\}\{prefix\}Small" + RADIUS, b["xml"])
+    assert dps(engine.score_xml(without_words(b["xml"]))) == dps(b)
+
+
+@pytest.mark.parametrize("files, least", [(("ModJewel", "ModVeiled"), 100), (("ModItemExclusive",), 10)])
+def test_no_jewel_can_have_a_mod_for_both_small_and_notable_passives(files, least):
+    """(then which words a line lacks could not be told: lua/jewels.lua leaves such a line as written)"""
+    kinds: dict[str, set] = {}
+    for name in files:  # (a rare's mods, and Against the Darkness's)
+        path = engine.pob_dir / "src" / "Data" / f"{name}.lua"
+        if not path.is_file():
+            pytest.skip("run scripts/setup_pob.sh first")
+        for mod in path.read_text(encoding="utf-8").splitlines():
+            if node := re.search(r"nodeType = (\d)", mod):
+                text = re.search(r'affix = "[^"]*", "([^"]+)"', mod)
+                kinds.setdefault(re.sub(r"\(?[\d.]+(-[\d.]+\))?", "#", text[1]), set()).add(node[1])
+    assert len(kinds) > least and not [k for k, v in kinds.items() if len(v) > 1]
 
 
 @needs_pob
