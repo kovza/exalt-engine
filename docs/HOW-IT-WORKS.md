@@ -191,7 +191,7 @@ Electrocuted, and Mana Tempest's extra Lightning damage lasts only while you sta
 it: it drains mana faster the more you spend, which the mana check doesn't count. How often a build has them up
 against a boss isn't in the data, so they're left out for every build, a pasted code included (so its number is
 below what Path of Building shows). The result says so, with what Boss DPS would be with each one up. That
-figure never ranks. A build that freezes bosses often is undercounted by this.
+figure never ranks. A build that freezes or electrocutes bosses often is undercounted by this.
 
 A skill a totem uses (Ancestral Warrior Totem, Spell Totem, Mortar Cannon, or a totem gem's own
 attack) is scored as one totem's. An imported build keeps such a totem, and so do variations of it with

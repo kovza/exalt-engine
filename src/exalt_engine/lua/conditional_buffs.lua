@@ -15,6 +15,8 @@ M.BUFFS = {
 	FreezingMarkPlayer = { stat = "freezing_mark_damage_buff_damage_%_to_gain_as_cold" },
 	VoltaicMarkPlayer = { stat = "thaumaturgist_mark_damage_buff_damage_%_to_gain_as_lightning" },
 	ManaTempestPlayer = { stat = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff", baseMods = true },
+	-- (Mana Battery: a Mana Tempest from using a mana flask. No item in PoB's data grants it yet)
+	EternalManaTempestPlayer = { stat = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff" },
 }
 
 local kept = {} -- skill id -> what PoB's data had: { set, map, baseMods }

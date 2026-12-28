@@ -1,12 +1,13 @@
 """Buffs a build has only some of the time are left out of Boss DPS (src/exalt_engine/lua/conditional_buffs.lua)."""
 
 import copy
+import re
 import shutil
 import subprocess
 
 import pytest
 
-from exalt_engine import server, tuning
+from exalt_engine import pob, server, tuning
 from exalt_engine.build_format import CandidateBuild
 from exalt_engine.pob import LUA_DIR, PobEngine
 
@@ -88,8 +89,8 @@ def test_the_optimizer_ranks_the_same_number():
 
 def test_the_notes_are_never_a_score():
     raw = {"stats": {"CombinedDPS": 1000.0}, "mainSkill": "Ice Shot",
-           "conditionalBuffs": [{"name": "Freezing Mark", "with": 1199.0}, {"name": "Voltaic Mark", "with": 1000.1},
-                                {"name": "Mana Tempest"}, {"name": "Another"}, None]}
+           "conditionalBuffs": [{"id": "FreezingMarkPlayer", "with": 1199.0}, {"id": "VoltaicMarkPlayer", "with": 1000.1},
+                                {"id": "ManaTempestPlayer"}, {"id": "Another"}, None]}
     summary = server._summarise(copy.deepcopy(raw))
     assert summary["stats"]["combined_dps"] == 1000.0 and "unverified" not in summary
     notes = [w for w in summary["warnings"] if w.startswith(server._LEFT_OUT_NOTES)]
@@ -99,9 +100,34 @@ def test_the_notes_are_never_a_score():
     assert not any(w.startswith(server._LEFT_OUT_NOTES) for w in server._summarise(minion)["warnings"])
 
 
+def test_a_long_reply_keeps_the_note():
+    # (a reply shows 15 warnings: without the note, a mark that adds nothing has no reason)
+    for note in ("Freezing Mark: x", "Mana Battery: x", server._BARRAGE_NOTE + "x"):
+        assert note in server._shown_warnings([f"note {i}" for i in range(20)] + [note])
+
+
+@needs_pob
+def test_a_failure_while_working_out_the_figure_leaves_nothing_counted(monkeypatch, tmp_path):
+    lua = tmp_path / "lua"
+    shutil.copytree(LUA_DIR, lua)
+    text = (lua / "driver.lua").read_text(encoding="utf-8")
+    line = "buff.with = num("
+    assert text.count(line) == 1
+    (lua / "driver.lua").write_text(text.replace(line, 'error("broken") ' + line), encoding="utf-8")
+    monkeypatch.setattr(pob, "LUA_DIR", lua)
+    broken = PobEngine()
+    try:
+        data = CandidateBuild.model_validate(build("Voltaic Mark")).to_driver()
+        first = broken.score(data)
+        assert "with" not in first["conditionalBuffs"][0] and len(notes_of(first)) == 1
+        assert broken.score(data)["stats"] == first["stats"] == score(build("Voltaic Mark"))["stats"]
+    finally:
+        broken.close()
+
+
 def test_a_buff_that_wasnt_found_makes_the_number_unverified():
     summary = server._summarise({"stats": {"CombinedDPS": 100.0}, "mainSkill": "Ice Shot",
-                                 "conditionalBuffs": [{"name": "Freezing Mark", "counted": True}]})
+                                 "conditionalBuffs": [{"id": "FreezingMarkPlayer", "counted": True}]})
     assert "may count the extra damage of Freezing Mark all the time" in summary["unverified"]
     assert tuning.other_reason(summary["unverified"])  # not a mana reason
 
@@ -110,6 +136,36 @@ def test_a_buff_that_wasnt_found_makes_the_number_unverified():
 def test_path_of_building_still_names_these_buffs_the_same():
     # a rename would leave the buff counted (and every such build unverified)
     assert all(not b.get("counted") for b in score(build(*GEMS))["conditionalBuffs"])
+
+
+@needs_pob
+def test_no_other_skill_gives_one_of_these_buffs():
+    # one a Path of Building update adds would be counted with no note
+    ours = dict(re.findall(r'(\w+) = \{ stat = "([^"]+)"', (LUA_DIR / "conditional_buffs.lua").read_text(encoding="utf-8")))
+    assert ours.keys() == server._LEFT_OUT_BUFFS.keys() and len(ours) == 4
+    found = {}
+    for path in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"):
+        skill = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if m := re.match(r'skills\["(\w+)"\]', line):
+                skill = m[1]
+            for stat in set(ours.values()):
+                if f'"{stat}"' in line:
+                    found[skill] = stat
+    assert found == ours
+
+
+@needs_pob
+def test_an_item_that_grants_the_skill_leaves_it_out_too():
+    # (a build has Mana Battery only from an item; the name is the skill's own)
+    ring = {"base": "Iron Ring", "slot": "Ring 1", "mods": ["Grants Skill: Level 20 Mana Battery"]}
+    plain, given = build(), build()
+    given["items"] = [*given["items"], ring]
+    plain["items"] = [*plain["items"], {**ring, "mods": []}]
+    without, granted = score(plain), score(given)
+    assert granted["stats"]["CombinedDPS"] == without["stats"]["CombinedDPS"]
+    note, = notes_of(granted)
+    assert note.startswith("Mana Battery: ") and "up to about" in note
 
 
 @needs_lua

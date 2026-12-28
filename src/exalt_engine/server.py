@@ -633,16 +633,19 @@ def _barrage_verdict(raw: Any) -> str | None:
     return "Path of Building may count Barrage's repeats on every attack, though it empowers only the next one or few"
 
 
-# Why each buff that's left out of Boss DPS is (lua/conditional_buffs.lua); its gem's name starts the note (see _assumptions)
+# Why each buff that's left out of Boss DPS is (lua/conditional_buffs.lua); each has its skill id,
+# and the name that starts its note (see _assumptions)
 _LEFT_OUT_BUFFS = {
-    "Freezing Mark": "the extra Cold damage it gives isn't in Boss DPS. You get it only for a while after the marked enemy is "
-                     "Frozen, and Path of Building counts it all the time",
-    "Voltaic Mark": "the extra Lightning damage it gives isn't in Boss DPS. You get it only for a while after the marked enemy "
-                    "is Electrocuted, and Path of Building counts it all the time",
-    "Mana Tempest": "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
-                    "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time",
+    "FreezingMarkPlayer": ("Freezing Mark", "the extra Cold damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the "
+                           "marked enemy is Frozen, which uses up the mark, and Path of Building counts it all the time"),
+    "VoltaicMarkPlayer": ("Voltaic Mark", "the extra Lightning damage it gives isn't in Boss DPS. You get it for about 10 seconds each time "
+                          "the marked enemy is Electrocuted, which uses up the mark, and Path of Building counts it all the time"),
+    "ManaTempestPlayer": ("Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
+                          "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
+    "EternalManaTempestPlayer": ("Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while its storm is up, "
+                          "from using a Mana Flask until your mana runs out, and Path of Building counts it all the time"),
 }
-_LEFT_OUT_NOTES = tuple(f"{name}: " for name in _LEFT_OUT_BUFFS)
+_LEFT_OUT_NOTES = tuple(f"{name}: " for name, _ in _LEFT_OUT_BUFFS.values())
 
 
 def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]:
@@ -650,16 +653,16 @@ def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]
     when Path of Building may still count one). The figures are never ranked by. A buff that adds nothing gets no note."""
     notes, counted = [], []
     for b in raw if isinstance(raw, list) else []:
-        if not isinstance(b, dict) or b.get("name") not in _LEFT_OUT_BUFFS:
+        if not isinstance(b, dict) or b.get("id") not in _LEFT_OUT_BUFFS:
             continue
-        name, up = b["name"], _finite(b.get("with"))
+        (name, why), up = _LEFT_OUT_BUFFS[b["id"]], _finite(b.get("with"))
         if b.get("counted"):
             counted.append(name)
         elif up is None or not dps or dps <= 0:
-            notes.append(f"{name}: {_LEFT_OUT_BUFFS[name]}")
+            notes.append(f"{name}: {why}")
         elif up / dps - 1 >= 0.0005:
             gain = up / dps - 1
-            notes.append(f"{name}: {_LEFT_OUT_BUFFS[name]}. While it's up, Boss DPS would be up to about {up:,.0f} "
+            notes.append(f"{name}: {why}. While it's up, Boss DPS would be up to about {up:,.0f} "
                          f"(+{gain:.{0 if gain >= 0.1 else 1}%})")
     return notes, (f"Path of Building may count the extra damage of {' and '.join(counted)} all the time, though you have it "
                    "only some of the time" if counted else None)
@@ -3740,7 +3743,7 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
             return 0
         if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED)) or playability.says_tree_jewels(w):
             return 1
-        return 2 if w.startswith(_MASTERY_NOTE) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
+        return 2 if w.startswith((_MASTERY_NOTE, _BARRAGE_NOTE, *_LEFT_OUT_NOTES)) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
 
     return sorted(warnings, key=order)[:15]
 
