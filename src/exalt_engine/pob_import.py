@@ -21,9 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from . import pobcode
-from .build_format import (CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_JEWEL_LINES,
-                           MAX_PASSIVES, MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SPLIT_PERSONALITY_CLASSES,
-                           TOTEM_GEMS, CandidateBuild, _gem_name)
+from .build_format import (CATALYST_KINDS, CATALYST_QUALITY, CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY,
+                           GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_CATALYST_QUALITY, MAX_JEWEL_LINES, MAX_PASSIVES,
+                           MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SHOWN_LINES,
+                           SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -250,6 +251,18 @@ def _item_bases() -> dict[str, str]:
         if unique.get("base"):
             out.setdefault(unique["base"], unique.get("itemType") or "")
     return out
+
+
+def item_type(base: str | None, unique: str | None) -> str | None:
+    """The type of a base or a unique ("Ring"), or None when it isn't known."""
+    if unique:
+        base = (_uniques().get(_loose(unique)) or {}).get("base")
+    return _item_bases().get(base or "")
+
+
+# What a base adds to the most quality its catalyst can have, and the essence mod that does (lua/catalyst.lua checks again)
+_BASE_CATALYST_QUALITY = {"Breach Ring": 20, "Refined Breach Ring": 25}
+_ESSENCE_QUALITY = re.compile(r"^\+?(20)% to Maximum Quality$")
 
 
 # ---------------------------------------------------------------------------
@@ -522,6 +535,8 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
             scale = _number(value, scale)
         elif key in _LINE_FLAGS:
             flags.add(key)
+        elif key == "tags" and value:
+            flags.add("tags")
         return ""
 
     text = _TAG.sub(tag, line)
@@ -598,6 +613,7 @@ class _Importer:
         self.warnings: list[str] = []
         self.dropped_items: list[str] = []
         self.runes: dict[str, list[str]] = {}  # the build's own runes and soul cores, by slot
+        self.catalysts: list[dict[str, Any]] = []  # its amulet's and rings' catalysts (CandidateBuild.catalysts)
         self._main_elsewhere = False  # the main skill is used only in the build's other weapon set
 
     @cached_property
@@ -671,6 +687,7 @@ class _Importer:
             "set2_passives": tree_info["set2"],
             "path_jewels": tree_info["path_jewels"],
             "tree_jewels": tree_info["tree_jewels"],
+            "catalysts": self.catalysts,
         }
         try:
             candidate = CandidateBuild.model_validate(data)
@@ -944,9 +961,45 @@ class _Importer:
         out["corrupted"] = bool(item.markers & {"Corrupted", "Twice Corrupted"})
         if "Twice Corrupted" in item.markers:
             out["twice_corrupted"] = True
-        if "Catalyst" in item.props:
-            self.warn("tree jewels' own catalysts are not kept, so the mods they raise are lower")
+        if found := self._catalyst(item, "a tree jewel", out["lines"]):
+            kind, quality, shown = found
+            if quality > CATALYST_QUALITY:
+                self.warn(f"a tree jewel's catalyst quality of {quality}% counts as {CATALYST_QUALITY}%, the most a jewel can have")
+            out["catalyst"] = {"kind": kind, "quality": min(quality, CATALYST_QUALITY), **({"shown": shown} if shown else {})}
         return out, ""
+
+    def _catalyst(self, item: _Item, label: str, kept: Collection[str]) -> tuple[str, int, list[str]] | None:
+        """An item's catalyst: its kind, its quality, and which of its `kept` lines show the raised value already (the code
+        has no tags on them, so Path of Building doesn't raise them)."""
+        if "Catalyst" not in item.props:
+            return None
+        kind = _first(item.props, "Catalyst")
+        quality = _int(_first(item.props, "CatalystQuality"), CATALYST_QUALITY)
+        if kind not in CATALYST_KINDS:
+            self.warn(f"{label}: its catalyst isn't one Exalt Engine knows, so it is not kept")
+            return None
+        if quality <= 0:
+            return None
+        # (one entry a line, so an implicit and an explicit with the same text have one each)
+        plain = [next((x for x in (_corrupted_values(m), m.text) if x in kept), None) for m in item.lines
+                 if not m.flags & {"tags", "disabled", "rune"}]
+        shown = [x for x in plain if x and not _ALLOCATES.match(x) and not _ESSENCE_QUALITY.match(x)]
+        return kind, quality, shown[:SHOWN_LINES]
+
+    def _slot_catalyst(self, item: _Item, spec: dict, slot: str) -> None:
+        """Keep the catalyst of a ring or amulet (CandidateBuild.catalysts)."""
+        if slot not in CATALYST_SLOTS:
+            return
+        self.catalysts = [c for c in self.catalysts if c["slot"] != slot]  # (a code with a slot twice: the last piece is worn)
+        found = self._catalyst(item, f"item '{item.name}'", [*spec.get("implicits", []), *spec.get("mods", [])])
+        if found is None:
+            return
+        kind, quality, shown = found
+        usual = CATALYST_QUALITY + _BASE_CATALYST_QUALITY.get(item.base or "", 0)
+        if "base" in spec and any(_ESSENCE_QUALITY.match(x) for x in spec["mods"]):
+            usual += 20
+        self.catalysts.append({"slot": slot, "kind": kind, "quality": min(quality, MAX_CATALYST_QUALITY),
+                               **({"infused": True} if quality > usual else {}), **({"shown": shown} if shown and "base" in spec else {})})
 
     def _path_jewel(self, item_id: str, node: int, found: list[dict]) -> bool:
         """Keep a tree jewel that lets passives be taken without a path (added to `found`). One that can't be
@@ -1058,6 +1111,7 @@ class _Importer:
                 self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
                 continue
             out.append(spec)
+            self._slot_catalyst(parsed, spec, slot)
         if active_flasks:
             self.warn(f"flasks/charms switched on in PoB are not applied: {', '.join(active_flasks)}")
         return out
@@ -1166,7 +1220,7 @@ class _Importer:
                 self.warn(f"item '{label}': quality {quality}% becomes 20%, as every rare weapon and armour piece has here")
         elif quality and kind and kind not in _QUALITY_DOES_NOTHING:
             self.warn(f"item '{label}': quality {quality}% is not kept")
-        if "Catalyst" in item.props:
+        if "Catalyst" in item.props and kind not in ("Ring", "Amulet"):
             self.warn(f"item '{label}': its catalyst is not kept, so the mods it raises are lower")
         if item.has_versions:
             self.warn(f"item '{label}': versioned or grouped variants are read as written, without choosing a version")

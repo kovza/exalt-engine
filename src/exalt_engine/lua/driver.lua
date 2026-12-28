@@ -23,6 +23,7 @@ local weaponSet = require("weapon_set")
 local runes = require("runes")
 local quality = require("quality")
 local jewels = require("jewels")
+local catalyst = require("catalyst")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
 
@@ -795,6 +796,33 @@ local function applyRunes(bySlot, warnings, refill)
 	end
 end
 
+-- Put the payload's catalysts ({ { slot, kind, quality, infused?, shown? } }) on the equipped rings and amulets, in place.
+-- Returns what each piece counts with. `quietly`: without saying what is left out (the optimizer's builds: the
+-- build it returns has only what its pieces can have).
+local function applyCatalysts(list, warnings, quietly)
+	local out = {}
+	for _, c in ipairs(type(list) == "table" and list or {}) do
+		local allowed = isValueInArray(catalyst.SLOTS, c.slot)
+		local item = allowed and equippedItem(c.slot)
+		if item then
+			local counted, unsure = catalyst.apply(item, c)
+			if counted then
+				build.buildFlag = true
+				out[#out + 1] = { slot = c.slot, kind = c.kind, quality = counted }
+				if not quietly and counted < c.quality then
+					table.insert(warnings, string.format("%s: its catalyst's quality of %d%% counts as %d%%, the most this piece can have",
+						c.slot, c.quality, counted))
+				end
+				if not quietly and #unsure > 0 then
+					table.insert(warnings, string.format("%s: its catalyst doesn't raise these lines here, as Path of Building's data can't "
+						.. "tell which mod they are: %s", c.slot, table.concat(unsure, "; ")))
+				end
+			end
+		end
+	end
+	return #out > 0 and out or nil
+end
+
 -- Each socketing item's sockets: how many the rule gives it, the runes in them, and whether they follow the
 -- rule (every socket filled with the rule's runes), for the fair-test check.
 local function collectSockets()
@@ -866,7 +894,9 @@ local function addItems(items, warnings)
 				build.itemsTab:AddItem(item)
 			end
 			for _, line in ipairs(unparsedMods(item)) do
-				table.insert(warnings, "item '" .. item.name .. "': PoB does not model mod '" .. line .. "'")
+				if not (catalyst.takes(item) and line:match("^%+?2[05]%% to Maximum Quality$")) then -- (counted: catalyst.lua)
+					table.insert(warnings, "item '" .. item.name .. "': PoB does not model mod '" .. line .. "'")
+				end
 			end
 			added[#added + 1] = item
 			addedIndex[#added] = index
@@ -1965,6 +1995,7 @@ local function assemble(b)
 	equipTreeJewels(spec)
 	local items = placeItems(warnings)
 	applyRunes(b.runes, warnings, false)
+	local catalysts = applyCatalysts(b.catalysts, warnings)
 	noteDefaultChoices(spec, warnings)
 	applyAttributePreference(spec, b.attribute_preference, b.attribute_split)
 	spec:AddUndoState()
@@ -1993,6 +2024,7 @@ local function assemble(b)
 		table.insert(result.pathJewels, { jewel = j.jewel, of = j.of, socket = j.socket, equipped = j.equipped })
 	end
 	result.treeJewels = countTreeJewels(spec)
+	result.catalysts = catalysts
 	return result
 end
 
@@ -2243,13 +2275,17 @@ local function xmlPayload()
 	-- an item that grants the main skill stays as it is: a new item in its slot would take the skill away
 	local main = build.skillsTab.socketGroupList[build.mainSocketGroup]
 	local keepSlot = main and type(main.source) == "string" and main.source:match("^Item:") and main.slot
-	local items = {}
+	local items, catalysts = {}, {}
 	for _, name in ipairs(sortedSlotNames()) do
 		local slot = build.itemsTab.slots[name]
 		local item = slot.selItemId and slot.selItemId ~= 0 and build.itemsTab.items[slot.selItemId]
 		if item and XML_EDITABLE_SLOTS[name] and name ~= keepSlot and item.rarity == "RARE" and item.baseName then
 			local raw = table.concat({ "Rarity: RARE", cleanName(item.title), item.baseName, "Implicits: 0" }, "\n")
 			items[#items + 1] = { raw = raw, slot = name, label = item.name }
+			local c = catalyst.of(item)
+			if c then -- (the re-rolled piece keeps its kind; uniques keep theirs from the code)
+				catalysts[#catalysts + 1] = { slot = name, kind = c.kind, quality = c.quality }
+			end
 		end
 	end
 	local skills = {}
@@ -2267,6 +2303,7 @@ local function xmlPayload()
 		level = build.characterLevel,
 		items = items,
 		skills = skills,
+		catalysts = #catalysts > 0 and catalysts or nil,
 	}
 end
 
@@ -2324,6 +2361,7 @@ local function makeXmlAssemble(req, state)
 		build.itemsTab:AddUndoState()
 		-- the build's own runes and soul cores out, the payload's in (one rule for every build)
 		applyRunes(p.runes, warnings, true)
+		applyCatalysts(p.catalysts, warnings, true)
 		build.buildFlag = true
 		frame()
 		state.lastItems = {}

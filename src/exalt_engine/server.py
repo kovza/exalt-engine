@@ -33,8 +33,8 @@ from mcp.types import Completion, CompletionArgument, CompletionContext, PromptR
 from pydantic import Field, ValidationError
 
 from . import __version__, build_links, icons, loading, metagame, patch_notes, playability, pobcode, portraits, tuning, updates
-from .build_format import (CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, TOTEM_GEMS,
-                           CandidateBuild, Gem, MainSkill)
+from .build_format import (CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, SHOWN_LINES, TOTEM_GEMS,
+                           CandidateBuild, Catalyst, Gem, ItemSpec, MainSkill)
 from .goal import SCORE_VERSION, get_goal
 from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
 from .saved_builds import SavedBuildError, SavedBuilds
@@ -77,7 +77,8 @@ why other concepts lost in their outcome_text terms (too weak is not a setup err
 Lead with the honest number: the answer's Boss DPS as scored, and one line on why it won (picked_because); an Estimate
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
 mid rolls and 20% quality, uniques at average rolls), not the same items; a run started from an imported build
-also keeps that build's own tree jewels and corrupted gems, as rolled, where a version can use them.
+also keeps that build's own tree jewels and corrupted gems, as rolled, where a version can use them, and the kinds of
+catalyst on its amulet and rings.
 Tell the user what they can do in plain words ("I can make a sturdier version", "I can save it"), never the names
 of tools or fields. When a check came back incomplete (complete: false), say its tell_user line and move on.
 The goal is maximum damage against a Pinnacle boss; defenses are always shown, not optimized. If the user wants
@@ -726,7 +727,7 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     if unused:
         summary["path_jewels_unused"] = unused
     summary["warnings"] += [playability.path_jewel_note(j) for j in jewels if j.get("equipped")] + unused
-    summary["warnings"] += playability.tree_jewel_notes(result.get("treeJewels"))
+    summary["warnings"] += playability.tree_jewel_notes(result.get("treeJewels")) + playability.catalyst_note(result.get("catalysts"))
     found = playability.problems(summary, result.get("playability"))
     summary["playability"] = {"playable": not found, "problems": found}
     if playability.uses_league_point(summary):
@@ -1327,8 +1328,8 @@ async def import_pob_code(
     result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
     out["note"] = ("Uniques come back with average rolls, rares keep their mods, and rare weapons and armour count at 20% "
-                   "quality (wands, staves and sceptres have none here). Its tree jewels and corrupted gems are kept as they are, "
-                   "but not catalysts, so the imported build often scores below the original; the warnings list what changed.")
+                   "quality (wands, staves and sceptres have none here). Its tree jewels, corrupted gems and catalysts are kept as they are, "
+                   "but not everything can be, so the imported build often scores below the original; the warnings list what changed.")
     if minion := await _uncounted_minion(result.build):
         out["damage_not_supported"] = _minion_note(minion)
     return out
@@ -2692,7 +2693,7 @@ def _kept_own_text(a: Any) -> str:
     return (f"This is your own build, its gear, gems and tree unchanged, scored against this run's boss: {a.score:,.0f} Boss DPS. Re-tuned as a "
             f"whole under the engine's gear rules it {result}, so yours was kept. That doesn't mean "
             "it can't be improved: of single changes to it only other supports on its main skill are tried, and versions made here "
-            "leave out uniques' own rolls and enchantments, catalysts, quality above 20% and other things the engine's build format can't hold, and can't "
+            "leave out uniques' own rolls and enchantments, quality above 20% and other things the engine's build format can't hold, and can't "
             "roll desecrated, fractured or crafted mods. The build listed beside its code leaves those out too.")
 
 
@@ -3184,7 +3185,7 @@ async def start_tuning_run(
     if imported is not None:
         # a popular build is scored on one weapon set, as every build the engine writes: weapon-set data is the
         # user's own imported build's only (improve). Its tree still needs its path jewels, and its totem, its other
-        # tree jewels and its corrupted gems stay.
+        # tree jewels, its catalysts and its corrupted gems stay.
         run.starter_build = _compact(CandidateBuild.model_validate(imported.build).without_import_only(
             only_sets=True).model_dump(by_alias=True, mode="json"))
     elif own is not None:
@@ -3289,7 +3290,7 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
             raise ToolError(f"original_build: {exc}; fix it before starting the run") from exc
         dropped = [_totem_dropped(build)] if build.main_skill.totem else []
         sent = build
-        build = build.without_import_only()  # weapon-set data, tree jewels, corrupted gems and a totem come only from a code
+        build = build.without_import_only()  # weapon-set data, tree jewels, catalysts, corrupted gems and a totem come only from a code
         return _OwnBuild(build.model_dump(by_alias=True, mode="json"), dropped + _import_only_dropped(sent, build), "description")
     from . import pob_import
 
@@ -3515,15 +3516,16 @@ def _starter_fits(build: dict[str, Any], cls: str, asc: str | None, skill: str |
 
 def _check_original(run: Run, build: CandidateBuild) -> CandidateBuild:
     """The original (refine-meta's popular build, improve's user build) must be the starter build itself,
-    unchanged (all but its name and why). Its jewels' lines are easy to copy wrong, so those are the starter's own."""
+    unchanged (all but its name and why). Its jewels' lines and its catalysts are easy to copy wrong, so those are the starter's own."""
     if run.request.get("mode") not in ("refine-meta", "improve") or not run.starter_build:
         raise ToolError("original=true is only for the starter build of a refine-meta or improve run")
     def core(b: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in _compact(b).items() if k not in ("name", "why", "tree_jewels")}
+        return {k: v for k, v in _compact(b).items() if k not in ("name", "why", "tree_jewels", "catalysts")}
     if core(build.model_dump(by_alias=True, mode="json")) != core(run.starter_build):
         raise ToolError("the original must be the starter build unchanged (starter.build from start_tuning_run); "
                         "add your changes as variations")
-    return build.model_copy(update={"tree_jewels": CandidateBuild.model_validate(run.starter_build).tree_jewels})
+    starter = CandidateBuild.model_validate(run.starter_build)
+    return build.model_copy(update={"tree_jewels": starter.tree_jewels, "catalysts": starter.catalysts})
 
 
 def _same_totem_skill(a: CandidateBuild, b: CandidateBuild) -> bool:
@@ -3578,7 +3580,7 @@ _SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
 
 def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
     """A variation with what only the run's imported starter can give it: its weapon-set data (improve), and its path
-    jewels, other tree jewels, corrupted gems and the totem that uses its main skill, when the variation has the same one
+    jewels, other tree jewels, catalysts, corrupted gems and the totem that uses its main skill, when the variation has the same one
     (improve and refine-meta), as the variation is that same character. Any other build has none of them, whatever was
     written in it."""
     build = _with_starter_sets(run, build)
@@ -3594,8 +3596,43 @@ def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
     if given.weapon_set:
         build = build.model_copy(update={"weapon_set": given.weapon_set})
     if _skill_key(given.class_name) == _skill_key(build.class_name):
-        build = _with_corrupted_gems(given, build).model_copy(update={"tree_jewels": given.tree_jewels})
+        build = _with_corrupted_gems(given, build).model_copy(update={
+            "tree_jewels": given.tree_jewels, "catalysts": _version_catalysts(given, build)})
     return build.model_copy(update={"path_jewels": given.path_jewels}) if given.path_jewels else build
+
+
+def _version_catalysts(given: CandidateBuild, build: CandidateBuild) -> list[Catalyst]:
+    """The catalysts of `given` for a version of it, each used once. A ring or amulet the version still has keeps its own, in
+    whichever ring slot it is now. Another piece gets the kind its slot had, or else the other ring's when that is free, with no
+    more quality than it can have by itself (lua/catalyst.lua); lines still on it that show the raised value aren't raised again."""
+    from . import pob_import
+
+    def same(a: ItemSpec, b: ItemSpec) -> bool:
+        return (a.unique, a.base, a.implicits, a.mods) == (b.unique, b.base, b.implicits, b.mods)
+
+    worn = {x.slot: x for x in given.items if x.slot in CATALYST_SLOTS}
+    now = {x.slot: x for x in build.items if x.slot in CATALYST_SLOTS}
+    for x in (x for x in build.items if x.slot is None):  # (the driver puts it in the first free slot)
+        kind = pob_import.item_type(x.base, x.unique) or next((s.split()[0] for s, piece in worn.items() if same(x, piece)), None)
+        if kind in ("Amulet", "Ring"):
+            now.setdefault("Amulet" if kind == "Amulet" else "Ring 1" if "Ring 1" not in now else "Ring 2", x)
+    left, out = {c.slot: c for c in given.catalysts}, {}
+    raised = {x for c in given.catalysts for x in c.shown or []}
+    kept = set()  # the slots of `given` whose piece the version has
+    for slot, piece in now.items():
+        near = [slot] if slot == "Amulet" else [slot, "Ring 1", "Ring 2"]
+        own = next((s for s in near if s not in kept and s in worn and same(worn[s], piece)), None)
+        if own:
+            kept.add(own)
+            out[slot] = left.pop(own, None)
+    for near in (lambda s: [s], lambda s: [] if s == "Amulet" else ["Ring 1", "Ring 2"]):
+        for slot in CATALYST_SLOTS:
+            source = next((s for s in near(slot) if s in left), None)
+            if slot not in out and source:
+                c, piece = left.pop(source), now.get(slot)
+                lines = [*piece.implicits, *piece.mods] if piece else []
+                out[slot] = c.model_copy(update={"infused": None, "shown": [x for x in lines if x in raised][:SHOWN_LINES] or None})
+    return [c.model_copy(update={"slot": slot}) for slot in CATALYST_SLOTS if (c := out.get(slot))]
 
 
 def _with_corrupted_gems(given: CandidateBuild, build: CandidateBuild) -> CandidateBuild:
@@ -3636,6 +3673,7 @@ def _corrupted_gems(build: CandidateBuild) -> list[tuple[str, int]]:
 _GEM_GONE = "It leaves out the original's corrupted "  # starts the note about corrupted gems a version drops
 _JEWELS_NOT_PICKED = ("Assumes: the original's tree jewels as they rolled for that build; jewels picked for this idea could add "
                       "more")
+_CATALYSTS_NOT_PICKED = "Assumes: the original's kinds of catalyst; one picked for this idea could add more"
 
 
 def _starter_notes(run: Run, build: CandidateBuild, warnings: list[str]) -> list[str]:
@@ -3652,9 +3690,11 @@ def _starter_notes(run: Run, build: CandidateBuild, warnings: list[str]) -> list
         elif gem[1] > 0:  # (what only quality or a level less was corrupted for is worth little)
             gone.append(f"{gem[0]} (+{gem[1]} level)")
     notes = [_GEM_GONE + ", ".join(gone)] if gone else []
-    if any(map(playability.TREE_JEWELS_USED.match, warnings)) and (_skill_key(given.main_skill.name), _skill_key(given.ascendancy)) != (
-            _skill_key(build.main_skill.name), _skill_key(build.ascendancy)):
+    other = (_skill_key(given.main_skill.name), _skill_key(given.ascendancy)) != (_skill_key(build.main_skill.name), _skill_key(build.ascendancy))
+    if other and any(map(playability.TREE_JEWELS_USED.match, warnings)):
         notes.append(_JEWELS_NOT_PICKED)
+    if other and any(w.startswith(playability.CATALYSTS_USED) for w in warnings):
+        notes.append(_CATALYSTS_NOT_PICKED)
     return notes
 
 
@@ -3663,7 +3703,7 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
     def order(w: str) -> int:
         if w.startswith(PATH_JEWEL_LOST):
             return 0
-        if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED)) or playability.says_tree_jewels(w):
+        if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED)) or playability.says_tree_jewels(w):
             return 1
         return 2 if w.startswith(_MASTERY_NOTE) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
 
@@ -3673,6 +3713,7 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
 def _import_only_dropped(sent: CandidateBuild, build: CandidateBuild) -> list[str]:
     """What a build was sent with that this run can't give it: only a run started from an imported build has them."""
     lost = ([what for what, was, now in (("tree jewels", sent.tree_jewels, build.tree_jewels),
+                                         ("catalysts", sent.catalysts, build.catalysts),
                                          ("gem corruption", _corrupted_gems(sent), _corrupted_gems(build))) if was and not now])
     return [f"its {' and '.join(lost)} left out: a run keeps them only when it starts from the Path of Building code of "
             "the build that has them"] if lost else []
@@ -3954,6 +3995,8 @@ async def tune_concept(
         so_far = run.best_of(concept)
         previous = so_far.build if so_far else None
         build, filled = _with_best_gear(previous, build)
+        if filled and build.catalysts:  # (a piece filled in may be the player's own)
+            build = _with_starter_data(run, build)
         lost = None if no_weapon else _lost_weapon(previous, build)
         if lost:  # a weapon left out by mistake scores as a weak build, not as the idea: refused before scoring
             refused = run.refuse_round(concept_id, lost)
@@ -4400,7 +4443,7 @@ def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, res
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
     out += [w for w in warnings or [] if playability.needed_jewels([w]) or playability.says_tree_jewels(w)
-            or w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE))]
+            or w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -4761,11 +4804,11 @@ async def make_survivable(
         own_note = None
         theirs = "the user's own build " + ("with other supports" if (a.kept_own or {}).get("swaps") else "as they gave it")
         if a.kept_own and a.kept_own.get("unplayable"):  # no re-tuned copy to compare with
-            own_note = (f"{theirs}, with its items' own rolls, quality and catalysts and other things the "
+            own_note = (f"{theirs}, with its items' own rolls and quality and other things the "
                         "sturdier version leaves out")
         elif a.kept_own:
             own_note = ("the re-tuned version of the user's own build, which is what was made sturdier; "
-                        f"{theirs} scores {a.score:,.0f}, with its items' own rolls, quality and catalysts and other things this "
+                        f"{theirs} scores {a.score:,.0f}, with its items' own rolls and quality and other things this "
                         "version leaves out")
             # the user's own build, kept as they gave it: a sturdier version starts from the engine's copy of it,
             # so it's compared with that copy re-tuned, not with what the copy can't hold

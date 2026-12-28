@@ -3052,6 +3052,49 @@ def test_a_run_keeps_the_starters_tree_jewels_and_corrupted_gem_all_the_way(meta
     assert "Megalomaniac" in [p["unique"] for p in prices]
 
 
+@pytest.mark.parametrize("mode", ["improve", "refine-meta"])
+def test_a_run_keeps_the_starters_catalysts_all_the_way(meta, monkeypatch, mode):
+    from exalt_engine import pob_import
+
+    ring = {"base": "Gold Ring", "slot": "Ring 1", "mods": ["30% increased Lightning Damage", "+60 to maximum Life"]}
+    own_catalyst = {"slot": "Ring 1", "kind": "Esh's", "quality": 30, "infused": True, "shown": [ring["mods"][0]]}
+    starter = SimpleNamespace(warnings=[], build={**BASE, "name": "Mine", "why": "1000", "items": [ring], "catalysts": [own_catalyst]})
+
+    async def popular(code):
+        return starter
+
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: starter)
+    monkeypatch.setattr(server, "_import_starter", popular)
+    seen = []
+    used = "Assumes: an imported build's catalysts, Esh's 20% (Ring 1)"
+
+    async def optimized(b, ctx, label, **kw):
+        seen.append(b)
+        o = await fake_optimized(b, ctx, label, **kw)
+        o["summary"]["warnings"] = [used] if b.catalysts else []
+        return o
+
+    monkeypatch.setattr(server, "_optimized", optimized)
+    args = {"pob_code": "code"} if mode == "improve" else {"class_name": "Sorceress"}
+    out = call("start_tuning_run", {"mode": mode, **args})
+    own, run_id = out["starter"]["build"], out["run_id"]
+    bare = {k: v for k, v in own.items() if k != "catalysts"}
+    call("add_concept", {"run_id": run_id, "name": "Original", "idea": "i", "build": bare, "original": True})
+    call("add_concept", {"run_id": run_id, "name": "Better", "idea": "i", "build": {**bare, "why": "1200"}})
+    other = {**ring, "mods": [ring["mods"][0], "+61 to maximum Life"]}
+    call("add_concept", {"run_id": run_id, "name": "Other", "idea": "i", "build": {**bare, "why": "1100", "items": [other]}})
+    close_pass({"run_id": run_id})
+    # a round that leaves the ring out gets the best build's: the player's own, with its own catalyst
+    out = call("tune_concept", {"run_id": run_id, "concept_id": "c2", "what_changed": "supports",
+                                "build": {**bare, "why": "1300", "items": []}})
+    assert out["filled_from_best"] == ["Ring 1"]
+    got = [[c.model_dump(exclude_none=True) for c in b.catalysts] for b in seen]
+    kind_only = {k: v for k, v in own_catalyst.items() if k != "infused"}  # (the engine takes the quality down to what the piece allows)
+    assert got == [[own_catalyst], [own_catalyst], [kind_only], [own_catalyst]]
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    assert result["concept"] == "Better" and used in result["assumptions"]
+
+
 def test_a_refusal_says_when_a_jewel_that_cannot_be_kept_is_why(monkeypatch):
     from exalt_engine import pob_import
 
