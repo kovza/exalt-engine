@@ -526,6 +526,22 @@ def test_runs_saved_before_free_tries_still_load():
         Run.from_json(data)
 
 
+def test_a_run_keeps_the_version_that_scored_it_last():
+    run = run_with(1000, 900, 800)
+    assert run.engine_version == tuning.__version__
+    run.engine_version = "0.1.0"  # started before an update
+    data = run.to_json()
+    assert Run.from_json(json.loads(json.dumps(data))).engine_version == "0.1.0"  # reading it changes nothing
+    run.close_first_pass()
+    run.record_round("c1", att(1100))
+    assert run.engine_version == tuning.__version__
+    data.pop("engine_version")
+    assert Run.from_json(data).engine_version == ""  # saved before it was kept
+    data["engine_version"] = 2
+    with pytest.raises(RunError):
+        Run.from_json(data)
+
+
 def test_a_leader_that_loses_its_round_gets_one_more_try():
     # An Eviscerate build: its only round (a crit version) came out 3.7% lower, and it stopped with rounds unused
     run = run_with(1000, 900)

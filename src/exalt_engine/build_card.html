@@ -241,7 +241,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
   </div>
   <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
   <textarea id="code-box" class="code hidden" readonly aria-label="PoB code"></textarea>
-  <p class="foot">Numbers from Path of Building. Exalt Engine is unofficial and not affiliated with Grinding Gear Games.</p>
+  <p class="foot"><span id="version"></span>Numbers from Path of Building. Exalt Engine is unofficial and not affiliated with Grinding Gear Games.</p>
 </main>
 <script>
 (() => {
@@ -728,9 +728,16 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     $('update').classList.toggle('hidden', !line);
   }
 
+  /** The Exalt Engine that made the result, for a report about it. None for a result from before it was kept. */
+  function showVersion(data) {
+    const v = data ? text(data.exalt_engine_version, 40) : '';
+    $('version').textContent = /^\d+\.\d+[\w.+-]*$/.test(v) ? `Made with Exalt Engine ${v}. ` : '';
+  }
+
   function showResult(result) {
     if (result && result.isError) return showStatus(`No card: ${errorText(result)}`);
     showUpdate(payload(result));
+    showVersion(payload(result));
     const views = readViews(payload(result));
     if (!views) return showStatus('This result has no build to show.');
     if (views.empty) return showStatus(views.empty);

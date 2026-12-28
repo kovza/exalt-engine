@@ -4143,6 +4143,7 @@ async def tuning_report(
     out: dict[str, Any] = {
         "run_id": run.id, "phase": run.phase, "goal": get_goal(run.goal).info(), "request": run.request,
         **({"score_note": _OLD_RUN} if run.score_version < SCORE_VERSION else {}),
+        **({"exalt_engine_version": run.engine_version} if run.engine_version else {}),
         "calls_used": run.calls, "rounds_left": run.budget_left,
     }
     if run.phase != tuning.FINISHED:
@@ -4862,6 +4863,7 @@ async def make_survivable(
         await _runs_call(store.save, run)
     out = {k: v for k, v in survivable.items() if k != "pob_code"}
     out["changes"] = _short(o["changes"])
+    out["exalt_engine_version"] = __version__
     out["glass_cannon"] = {"score": a.score, "stats": _headline(stats)}
     unmet = [f"{k.replace('_', ' ')} {v.get('value'):,} of {v.get('target'):,}"
              for k, v in (o["constraint_report"] or {}).items()

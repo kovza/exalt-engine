@@ -37,6 +37,9 @@ it, what its Boss DPS is made of (where it has both hits and damage over time), 
 number assumes. The notes are kept next to the
 code; a code pasted into the viewer, or opened from a hosted copy, shows none.
 
+The build card's last line says which Exalt Engine made the result ("Made with Exalt Engine 0.1.4"), so you
+can quote it when you report a problem. Runs saved before this was kept show none.
+
 **Loading lines.** While a build is being tuned (`optimize_build`, `add_concept`, `tune_concept`,
 `make_survivable`: about 10 to 15 seconds each), apps that show progress messages show what the engine
 is doing, in plain words, at most one line every 3 seconds: "Ice Strike Monk, round 2: choosing
