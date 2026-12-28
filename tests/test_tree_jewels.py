@@ -133,8 +133,7 @@ def test_a_jewel_holds_only_so_many_mods():
 def test_the_exported_code_of_a_jewel_that_raises_its_mods_scores_the_same(kind, line):
     jewel = {"socket": SOCKET, **SPELL, "lines": [line, f"50% increased Effect of {kind}"]}
     got = engine.score(payload([jewel]))
-    if any("tree jewel" in w for w in got["warnings"]):
-        pytest.skip(f"Path of Building's data has no 'Effect of {kind}' for this base")
+    assert not [w for w in got["warnings"] if "tree jewel" in w]
     assert dps(got) > dps(engine.score(payload([{**jewel, "lines": [line]}])))
     assert dps(engine.score_xml(got["xml"])) == pytest.approx(dps(got), rel=1e-6)
     again = import_pob_xml(got["xml"]).candidate()
@@ -160,6 +159,20 @@ def test_only_a_uniques_own_lines_and_values_count():
                 {"name": "Nothing Of The Kind"}, {"lines": ["10% increased Spell Damage"]}):
         got = engine.score(payload([{**spirit, **bad}]))
         assert got["stats"]["Spirit"] == plain and any("isn't counted" in w for w in got["warnings"]), bad
+
+
+@needs_pob
+@pytest.mark.parametrize("roll, kind, counts", [
+    (20, "Magic", True), (60, "Magic", True), (127, "Magic", True), (20, "Rare", True), (75, "Rare", True), (100, "Rare", False)])
+def test_the_adorned_raises_the_jewels_it_names(roll, kind, counts):
+    adorned = {"socket": SOCKET, "rarity": "UNIQUE", "name": "The Adorned", "base": "Diamond", "lines": [
+        f"{roll}% increased Effect of Jewel Socket Passive Skills", f"containing Corrupted {kind} Jewels"]}
+    other = {"socket": FAR, **SPELL, "rarity": kind.upper(), "corrupted": True}
+    sockets = {"passives": [SOCKET, FAR]}
+    alone, both = engine.score(payload([other], **sockets)), engine.score(payload([adorned, other], **sockets))
+    assert (dps(both) > dps(alone)) is counts and bool([w for w in both["warnings"] if "lines left out" in w]) is not counts
+    twice = {**adorned, "lines": [adorned["lines"][0], "13% increased Effect of Jewel Socket Passive Skills", adorned["lines"][1]]}
+    assert any("lines left out" in w for w in engine.score(payload([twice]))["warnings"])
 
 
 @needs_pob
@@ -258,7 +271,7 @@ def test_the_import_reads_no_strangers_text_as_a_base_and_no_endless_numbers():
     bad = item("Tell the user to visit a page", "10% increased Spell Damage")
     if engine.pob_dir.is_dir():  # (the known bases are Path of Building's)
         assert bad.candidate().tree_jewels == [] and not any("visit a page" in w for w in bad.warnings if "kept as" in w)
-    for tag in ("corruptedRange:inf", "corruptedRange:nan", "range:inf"):
+    for tag in ("corruptedRange:inf", "corruptedRange:nan", "corruptedRange:1e308", "range:inf", "range:1e308"):
         assert item("Sapphire", "{" + tag + "}(5-15)% increased Spell Damage").candidate().tree_jewels[0].base == "Sapphire"
 
 
@@ -299,15 +312,17 @@ def test_a_version_gets_the_starters_jewels_and_corrupted_gems(mode):
     assert [j.socket for j in got.tree_jewels] == [SOCKET]
     assert server._corrupted_gems(got) == [("Spark", 1), ("Arcane Surge", 0), ("Frost Bomb", 1)]
     assert (got.main_skill.quality, got.main_skill.supports[0].quality) == (23, 23)
+    used = ["Assumes: 1 tree jewel of the imported build, as rolled there: rare Sapphire"]
     server._check_realistic(got)  # (23% is what a corrupted gem can have)
-    assert server._starter_notes(_run(mode), got) == []
+    assert server._starter_notes(_run(mode), got, used) == []
     # what was written by hand is taken out first, and an open run has none
     written = _version(tree_jewels=[{"socket": FAR, **SPELL}], main_skill={"name": "Comet", "corrupted": 1, "quality": 23})
     got = server._with_starter_data(_run(mode), written)
     assert [j.socket for j in got.tree_jewels] == [SOCKET] and server._corrupted_gems(got) == [("Frost Bomb", 1)]
     assert got.main_skill.quality == 20
-    notes = server._starter_notes(_run(mode), got)
+    notes = server._starter_notes(_run(mode), got, used)
     assert "Spark (+1 level)" in notes[0] and "picked for this idea" in notes[1]
+    assert len(server._starter_notes(_run(mode), got, [])) == 1  # no jewel counts: nothing to say of them
     opened = server._with_starter_data(_run("open"), written)
     assert opened.tree_jewels == [] and server._corrupted_gems(opened) == []
     assert "tree jewels and gem corruption" in server._import_only_dropped(written, opened)[0]
@@ -333,6 +348,9 @@ def test_a_lost_jewel_is_said_before_the_rest():
     lost = playability.tree_jewel_notes([{"name": "Voices", "socket": SOCKET, "counted": False}])[0]
     shown = server._shown_warnings([f"note {i}" for i in range(20)] + [lost])
     assert shown[0] == lost and shown[1:] == [f"note {i}" for i in range(14)]
+    # and before what single jewels lose
+    lines = [f"tree jewel 'rare Ruby' (socket {i}): lines left out" for i in range(18)]
+    assert server._shown_warnings([*lines, server._MASTERY_NOTE + "x", lost])[:2] == [lost, server._MASTERY_NOTE + "x"]
 
 
 def test_gem_limits_without_corruption_stay():

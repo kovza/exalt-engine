@@ -495,12 +495,12 @@ def _corrupted_values(line: _ModLine) -> str:
 
 
 def _number(value: str, default: float | None) -> float | None:
-    """A tag's number, or the default when it isn't one (or is infinite)."""
+    """A tag's number, or the default when it isn't one (or no tag's: they are all near 0 to 1)."""
     try:
         number = float(value)
     except ValueError:
         return default
-    return number if math.isfinite(number) else default
+    return number if abs(number) <= 100 else default  # (false for nan too)
 
 
 def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:

@@ -202,38 +202,45 @@ end
 local function checkUnique(j, unique, corruption)
 	local own = uniqueLines(unique)
 	local kept, dropped, used, groups, kinds, count, corrupted = {}, {}, {}, {}, {}, 0, 0
-	local function shares(a, b)
-		for _, x in ipairs(a) do
-			for _, y in ipairs(b) do
-				if x == y then
-					return true
+	-- A line of a group can be one of several variants' (The Adorned's effect is written the same for Magic and Rare
+	-- jewels): a group keeps every variant its lines so far allow, and each line narrows them.
+	local function ofGroup(entries, values)
+		for _, first in ipairs(entries) do
+			for _, g in ipairs(first.groups) do
+				local variants, match, any = {}, nil, false
+				for _, mod in ipairs(entries) do
+					if isValueInArray(mod.groups, g) and not used[mod.id] and fits(mod.ranges, values, j.corrupted) then
+						for _, v in ipairs(mod.variants) do
+							if not groups[g] or groups[g][v] then
+								variants[v], match, any = true, match or mod, true
+							end
+						end
+					end
+				end
+				if any then
+					groups[g] = variants
+					for _, mod in ipairs(entries) do -- (a line is there once, whatever version's range it is from)
+						if isValueInArray(mod.groups, g) then
+							used[mod.id] = true
+						end
+					end
+					return match
 				end
 			end
 		end
-		return false
 	end
 	for _, text in ipairs(j.lines) do
 		local template, values = lines.lineTemplate(text)
-		local match, group
+		local match
 		for _, mod in ipairs(own.pool[template] or {}) do
-			if not match and not used[mod.id] and fits(mod.ranges, values, j.corrupted)
-				and not (mod.kind and (kinds[mod.kind] or 0) >= 2) then
-				local free = #mod.groups == 0 and count < own.count
-				for _, g in ipairs(mod.groups) do
-					if not free and (not groups[g] or shares(groups[g], mod.variants)) then
-						free, group = true, g
-					end
-				end
-				match = free and mod or nil
+			if not match and #mod.groups == 0 and count < own.count and not used[mod.id]
+				and fits(mod.ranges, values, j.corrupted) and not (mod.kind and (kinds[mod.kind] or 0) >= 2) then
+				match, count = mod, count + 1
+				used[mod.id] = true
 			end
 		end
+		match = match or ofGroup(own.pool[template] or {}, values)
 		if match then
-			used[match.id] = true
-			if group then
-				groups[group] = match.variants
-			else
-				count = count + 1
-			end
 			if match.kind then
 				kinds[match.kind] = (kinds[match.kind] or 0) + 1
 			end

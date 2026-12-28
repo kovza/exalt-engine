@@ -3288,8 +3288,9 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
         except ToolError as exc:
             raise ToolError(f"original_build: {exc}; fix it before starting the run") from exc
         dropped = [_totem_dropped(build)] if build.main_skill.totem else []
+        sent = build
         build = build.without_import_only()  # weapon-set data, tree jewels, corrupted gems and a totem come only from a code
-        return _OwnBuild(build.model_dump(by_alias=True, mode="json"), dropped, "description")
+        return _OwnBuild(build.model_dump(by_alias=True, mode="json"), dropped + _import_only_dropped(sent, build), "description")
     from . import pob_import
 
     try:
@@ -3426,7 +3427,7 @@ async def add_concept(
                 raise ToolError(f"{attempt.broken}. Nothing was recorded and no concept slot was used: fix it and send "
                                 f"it again ({tries_left} {'try' if tries_left == 1 else 'tries'} left; then it is "
                                 "recorded as dropped).")
-        attempt.warnings[:0] = _starter_notes(run, build)
+        attempt.warnings[:0] = _starter_notes(run, build, attempt.warnings)
         verdict = run.add_concept(_arg(name, 100), idea.strip(), {"boss": build.main_skill.name, "clear": clear}, attempt,
                                   alternative=alternative, baseline=original)
         await _runs_call(store.save, run)
@@ -3637,8 +3638,9 @@ _JEWELS_NOT_PICKED = ("Assumes: the original's tree jewels as they rolled for th
                       "more")
 
 
-def _starter_notes(run: Run, build: CandidateBuild) -> list[str]:
-    """What a version of the build a run started from says of that build's corrupted gems and jewels."""
+def _starter_notes(run: Run, build: CandidateBuild, warnings: list[str]) -> list[str]:
+    """What a version of the build a run started from says of that build's corrupted gems and jewels (`warnings`: its own,
+    which say whether any jewel counts)."""
     if run.request.get("mode") not in ("improve", "refine-meta") or not run.starter_build:
         return []
     given = CandidateBuild.model_validate(run.starter_build)
@@ -3650,7 +3652,7 @@ def _starter_notes(run: Run, build: CandidateBuild) -> list[str]:
         elif gem[1] > 0:  # (what only quality or a level less was corrupted for is worth little)
             gone.append(f"{gem[0]} (+{gem[1]} level)")
     notes = [_GEM_GONE + ", ".join(gone)] if gone else []
-    if build.tree_jewels and (_skill_key(given.main_skill.name), _skill_key(given.ascendancy)) != (
+    if any(map(playability.TREE_JEWELS_USED.match, warnings)) and (_skill_key(given.main_skill.name), _skill_key(given.ascendancy)) != (
             _skill_key(build.main_skill.name), _skill_key(build.ascendancy)):
         notes.append(_JEWELS_NOT_PICKED)
     return notes
@@ -3661,7 +3663,9 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
     def order(w: str) -> int:
         if w.startswith(PATH_JEWEL_LOST):
             return 0
-        return 1 if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, "tree jewel")) or playability.says_tree_jewels(w) else 2
+        if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED)) or playability.says_tree_jewels(w):
+            return 1
+        return 2 if w.startswith(_MASTERY_NOTE) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
 
     return sorted(warnings, key=order)[:15]
 
@@ -3670,8 +3674,8 @@ def _import_only_dropped(sent: CandidateBuild, build: CandidateBuild) -> list[st
     """What a build was sent with that this run can't give it: only a run started from an imported build has them."""
     lost = ([what for what, was, now in (("tree jewels", sent.tree_jewels, build.tree_jewels),
                                          ("gem corruption", _corrupted_gems(sent), _corrupted_gems(build))) if was and not now])
-    return [f"its {' and '.join(lost)} left out: a run keeps them only when it starts from the build that has them (improving "
-            "that build)"] if lost else []
+    return [f"its {' and '.join(lost)} left out: a run keeps them only when it starts from the Path of Building code of "
+            "the build that has them"] if lost else []
 
 
 def _with_lost_jewel(run: Run, attempt: Attempt, sent: CandidateBuild) -> Attempt:
@@ -3972,7 +3976,7 @@ async def tune_concept(
                 raise ToolError(f"{attempt.broken}. Nothing was recorded and no round was used: fix it and send it "
                                 f"again ({n} {'try' if n == 1 else 'tries'} left for this round).")
             return refused
-        attempt.warnings[:0] = _starter_notes(run, build)
+        attempt.warnings[:0] = _starter_notes(run, build, attempt.warnings)
         out = run.record_round(concept_id, attempt)
         await _runs_call(store.save, run)
     if filled:
