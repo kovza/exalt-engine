@@ -121,7 +121,7 @@ def test_only_lines_a_rare_jewel_can_have_count():
 
 @needs_pob
 def test_a_jewel_holds_only_so_many_mods():
-    three = ["15% increased Flammability Magnitude", "10% increased Ignite Magnitude", "12% increased Armour"]  # all prefixes
+    three = ["5% increased Area of Effect", "10% increased Attack Damage", "12% increased Armour"]  # all prefixes
     got = engine.score(payload([{"socket": SOCKET, **SPELL, "base": "Ruby", "lines": three}]))
     assert any("beside its other mods" in w and "Armour" in w for w in got["warnings"]), got["warnings"]
     more = engine.score(payload([{"socket": SOCKET, **SPELL, "base": "Ruby", "lines": three, "corrupted": True}]))
