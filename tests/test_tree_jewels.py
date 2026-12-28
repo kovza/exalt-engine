@@ -269,8 +269,9 @@ def test_a_strangers_code_is_read_as_it_is_written_and_fast():
     # only the base's own line says what it is
     named = re.sub(r"Kept Jewel(\s+)Time-Lost Sapphire", r"Time-Lost Sapphire\1Sapphire", item[0])
     assert named != item[0] and "mendedXml" not in engine.score_xml(bare.replace(item[0], named))
-    gap = " " * 20000
-    for odd in ('<Item id="1"/>' * 20000, f'<Item id="99">Rarity: RARE\n{gap}x\nTime-Lost Ruby\n{gap}x{gap}y\n{{{gap}</Item>'):
+    gap = " " * 4000  # (many more, and Path of Building's own reading of the item is slow)
+    for odd in ('<Item id="1"/>' * 20000, f'<Item id="99">Rarity: RARE\n{gap}x</Item>',
+                f'<Item id="99">Rarity: RARE\nx\nTime-Lost Ruby\n{gap}x{gap}y\n{{{gap}</Item>'):
         started = time.monotonic()
         try:
             engine.score_xml(made["xml"].replace("</Items>", odd + "</Items>"))
