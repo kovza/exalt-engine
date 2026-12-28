@@ -84,7 +84,7 @@ computer's. Runs are kept for 7 days in the data folder.
 
 ## The Start wizard
 
-Not sure what to ask for? Say so, or ask for "a build" with nothing else, or choose **Start here
+Not sure what to ask for? Say so, or ask for "a strong build" and nothing more, or choose **Start here
 (guided)** among the prompts, and the AI opens the Start wizard: four short steps.
 
 1. **What would you like?** A new build, improve my build, or Surprise me (the AI picks the class,

@@ -370,11 +370,13 @@ def test_the_ai_is_told_when_to_open_it_and_players_have_a_prompt():
     assert ("if the user says the card isn't showing, ask its questions in the chat and pass no_card=true; to show "
             "the card again, call it again" in " ".join(server.INSTRUCTIONS.split()))
     # AI apps may cut the end off long instructions, so what to do with a request that names nothing comes first
-    start = " ".join(server.INSTRUCTIONS[:700].split())
+    start = " ".join(server.INSTRUCTIONS[:800].split())
     assert '"make me a strong build"' in start and "call start_wizard with no answers before anything else" in start
-    assert "If they named any of these, or asked for a surprise, skip it and start the run." in start
+    assert "Skip it and start the run if they named any of these or a kind of build" in start
+    assert "asked for a surprise, left the choice to you, or have been through the wizard." in start
     tools = {t.name: " ".join(t.description.split()) for t in _client(lambda c: c.list_tools()).tools}
-    assert '("make me a strong build"), call start_wizard first instead' in tools["start_tuning_run"]
+    said = tools["start_tuning_run"]
+    assert "call start_wizard first; not when they asked for a surprise, left the choice to you or have been" in said
     assert '("make me a strong build")' in tools["start_wizard"]
     prompts = {p.name: p for p in _client(lambda c: c.list_prompts()).prompts}
     assert prompts["start_here"].title == "Start here (guided)" and not prompts["start_here"].arguments

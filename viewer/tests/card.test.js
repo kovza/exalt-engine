@@ -526,7 +526,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
         outcome_text: "unverified: a cost of its skill isn't counted",
         tags: [{ label: 'Unverified', kind: 'warn', text: "Unverified: PoB doesn't count its Frenzy Charge cost." }] },
       { concept_id: 'c2', name: 'Worldcutter', status: 'stopped', best_so_far: 221249, outcome: 'answer',
-        outcome_text: 'the answer', picked_because: 'best fully counted build',
+        outcome_text: 'the answer', picked_because: 'no build whose mana lasts is over 1% stronger than your own version that lasts, and the text goes on',
         tags: [{ label: 'Likely understated', kind: 'info', text: "Path of Building doesn't count part of Worldcutter." }] },
     ];
     h.sendResult(data);
@@ -541,7 +541,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
     tag.click();
     ok(tag.getAttribute('aria-expanded') === 'true' && !detail.classList.contains('hidden')
       && detail.textContent.includes('Frenzy Charge cost'), 'opens with its reason');
-    eq(nameOf(bars[1].querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'best fully counted build', 'why it was picked');
+    eq(nameOf(bars[1].querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'no build whose mana lasts is over 1% stronger than your own version that lasts, and the text goes on', 'why it was picked');
     eq(bars[1].querySelector('button.pill').textContent, 'Likely understated', 'the answer\'s own tag');
     eq(h.$('split').textContent, 'Boss DPS = Hit 233,564 + Bleeding 82,085, \u00d71.1 culling', 'the split');
     ok(bars[1].querySelector('.bar-tags').tagName === 'DIV', 'tags sit in a block, not a span');

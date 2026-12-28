@@ -266,9 +266,9 @@ Use exalt-engine to build around Atziri's Disdain.
 Use exalt-engine to surprise me with an unusual but strong build.
 ```
 
-A request that names no class, skill or idea, like the first one, opens the Start wizard too. Not sure what
-to ask? Send this, and the AI opens it: four short steps (buttons on a
-card in apps that show one, questions in the chat elsewhere):
+Not sure what to ask? Send this, and the AI opens the Start wizard: four short steps (buttons on a
+card in apps that show one, questions in the chat elsewhere). A request that names no class, skill or
+idea, like the first one above, opens it too.
 
 ```text
 Use exalt-engine to help me start a build.

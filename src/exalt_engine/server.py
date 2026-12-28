@@ -44,9 +44,10 @@ log = logging.getLogger("exalt_engine")
 
 INSTRUCTIONS = """\
 Exalt Engine lets you theorycraft Path of Exile 2 builds and test them with Path of Building's real game math.
-First, what did the user name? If they ask for a build and name no class, ascendancy, skill, item, idea or build of
-their own ("make me a strong build", "the best build", "I'm new"), call start_wizard with no answers before anything
-else: don't pick for them. If they named any of these, or asked for a surprise, skip it and start the run.
+First: if the user asks for a build and names nothing to go on (no class, ascendancy, skill, item, idea or build of
+their own: "make me a strong build", "I'm new"), call start_wizard with no answers before anything else: don't pick for
+them. Skip it and start the run if they named any of these or a kind of build (off-meta, popular, built on a patch), asked
+for a surprise, left the choice to you, or have been through the wizard.
 To design a build for the user, use a tuning run (the server keeps score and enforces the rules):
 start_tuning_run -> add_concept for 4-5 genuinely different concepts -> close_first_pass ->
 tune_concept rounds on the kept concepts until each verdict says stop -> tuning_report -> present the result.
@@ -105,8 +106,7 @@ Switch" in ascendancy_nodes or passives): it takes the choice passive and sets i
 A passive that needs an option (Lightning Strikes needs Lessons in War set to Brinerot) sets it too. A choice
 passive with no option asked for has Path of Building's first one (choice_passives says so): pick one when it
 matters. The optimizer doesn't try options itself.
-If the user wants help getting started, or asks for a build with nothing to go on (no class, skill, idea or build of
-their own: "make me a strong build", "I'm new"), call start_wizard with no answers: it asks what they want in four short
+If the user wants help getting started, call start_wizard with no answers: it asks what they want in four short
 steps (on a card in apps that show one, where only their choices count, else you ask its questions; if the user says
 the card isn't showing, ask its questions in the chat and pass no_card=true; to show the card again, call it again).
 When they've said what they want, don't use it: start the run. Never fill in an answer the user didn't give.
@@ -606,7 +606,7 @@ def _mastery_note(raw: Any) -> str | None:
         return (f"{_MASTERY_NOTE}none is chosen for the weapon set this build is scored in. Manifold Master gives one for free (no "
                 f"passive or ascendancy point), and some add damage. Ask for one by name: 'Weapon Mastery: Conviction', or "
                 f"{_MASTERIES} in its place")
-    lines = [x[:100] for x in raw.get("uncounted") or [] if isinstance(x, str) and not _NOT_AGAINST_A_BOSS.search(x)][:3]
+    lines = [x for x in raw.get("uncounted") or [] if isinstance(x, str) and not _NOT_AGAINST_A_BOSS.search(x)][:3]
     if not lines or not isinstance(raw.get("name"), str):
         return None
     name = raw["name"].removeprefix(_MASTERY_NOTE)[:40]
@@ -3095,8 +3095,9 @@ async def start_tuning_run(
     build_id: Annotated[str | None, Field(max_length=20, description="mode='improve' only: a build a run made, by its build_id (a concept row's in tuning_report, or the build card's 'Tune this one'), to tune further from exactly that build.")] = None,
 ) -> dict:
     """Start a tuning run: the server keeps score and enforces the rules while you explore concepts.
-    When the user named no class, skill, item, idea or build of their own ("make me a strong build"), call
-    start_wizard first instead.
+    When the user gave nothing to go on ("make me a strong build": no class, skill, item, idea, kind of build or
+    build of their own), call start_wizard first; not when they asked for a surprise, left the choice to you or have
+    been through the wizard.
 
     Flow: add_concept for 4-5 different concepts (each is optimized and scored) -> close_first_pass
     (concepts under half of the best are dropped, the best 2 are kept) -> tune_concept rounds on the
@@ -3115,9 +3116,10 @@ async def start_tuning_run(
     elif pob_code is not None or original_build is not None or build_id is not None:
         raise ToolError("pob_code, original_build and build_id are only for mode='improve' (improving a build)")
     if not _arg(class_name, 40):
-        raise ToolError("class_name is required (a base class, e.g. Sorceress). If the user named no class, skill, item "
-                        "or idea and didn't ask for a surprise, don't pick for them: call start_wizard with no answers. "
-                        "Otherwise pass the class that fits what they said")
+        raise ToolError("class_name is required (a base class, e.g. Sorceress). If the user gave you nothing to go on "
+                        "(\"make me a strong build\"), don't pick for them: call start_wizard with no answers. If they named "
+                        "a skill, item, idea or kind of build, asked for a surprise, left the choice to you or have been "
+                        "through the wizard, pass the class that fits")
     cls = _canonical(_arg(class_name, 40), list(classes))
     if classes and cls not in classes:
         raise ToolError(f"unknown class '{class_name}'; classes: {', '.join(sorted(classes))}")
@@ -4748,7 +4750,7 @@ def _with_outcomes(rows: list[dict[str, Any]], answer_id: str | None, answer_tun
             outcome, text = "rounds_broke", "stopped: its tuning rounds broke the build"
         elif status == tuning.DROPPED:
             why = reason.removeprefix("dropped:").strip()
-            outcome, text = "dropped", f"dropped: {why[:80]}" if why else "dropped"
+            outcome, text = "dropped", f"dropped: {why}" if why else "dropped"
         elif status == tuning.STOPPED:
             outcome, text = ("tuned", "tuned") if tuned else ("untuned", "not tuned")
         elif status == tuning.RESERVE:

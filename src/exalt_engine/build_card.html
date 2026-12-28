@@ -1007,10 +1007,10 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
           });
         }
         // ("(shown)": the row says Selected)
-        const said = text(c.outcome_text, 60).replace(/\s*\(shown\)$/, '');
+        const said = text(c.outcome_text).replace(/\s*\(shown\)$/, '');
         // the winner's badge says "the answer" (or "leading so far"): its line keeps the rest, and why it won
         // unless that's only "highest Boss DPS", which the panel's title already says
-        const picked = text(c.picked_because, 80);
+        const picked = text(c.picked_because);
         const status = winner
           ? [said.replace(/^(the answer|leading so far)[,:]?\s*/i, ''), /^highest boss dps$/i.test(picked) ? '' : picked]
             .filter(Boolean).join(': ')

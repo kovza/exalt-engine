@@ -1256,7 +1256,7 @@ def test_desktop_with_more_than_one_windows_folder(tmp_path):
     before = tree(tmp_path)
     code, out = run_main(ctx)  # no extension: the entries stay, and it says which files have one
     assert code == 0 and tree(tmp_path) == before
-    assert "set up in its settings file" in desktop_line(out) and "Claude has 2 settings folders here" in out
+    assert "set up in its settings file" in desktop_line(out) and "Claude has 2 folders on this computer" in out
     assert all(str(p) in out for p in configs)
 
     put_extension(data, on=False, switch_in=usual)  # its switch may be in the other folder
@@ -1264,10 +1264,11 @@ def test_desktop_with_more_than_one_windows_folder(tmp_path):
     (usual / "Claude Extensions Settings" / "local.mcpb.exalt-engine.exalt-engine.json").write_text(
         '{"isEnabled": true}', encoding="utf-8")
     configs[0].write_text('{ // mine\n "mcpServers": {"exalt-engine": {}} }', encoding="utf-8")
-    code, out = run_main(ctx)  # on: taken out where it can be, by hand where it can't
+    code, out = run_main(ctx)  # on: taken out beside it; the other folder's may be all that Claude reads, so it stays
     assert code == 0 and read(configs[1]) == {"mcpServers": {"a": {"command": "x"}}}
     assert configs[0].read_text(encoding="utf-8").startswith("{ // mine")
-    assert "! Claude Desktop" in out and "remove it there by hand" in out and f"entry from {configs[1]}" in out
+    assert "+ Claude Desktop   extension installed" in out and f"entry from {configs[1]}" in out
+    assert f"the extension is in {data}." in out and f"entry in {configs[0]} is left alone" in out
 
     configs[0].write_text(json.dumps({"mcpServers": {"exalt-engine": entry()}}), encoding="utf-8")
     code, out = run_main(ctx, "--remove")
@@ -1286,3 +1287,54 @@ def test_setup_says_where_chatgpts_steps_are(tmp_path):
     removing = run_main(make_ctx(tmp_path), "--remove")[1]
     assert sc.CHATGPT_REMOVE_NOTE in removing and sc.CHATGPT_STEPS_URL not in removing
     assert "ChatGPT" not in run_main(make_ctx(tmp_path), "--client", "cursor")[1]  # one app asked for
+
+
+def test_a_left_over_extension_never_costs_the_working_entry(tmp_path):
+    # an older install's folder still has the extension; the one Claude may now read has only the entry
+    env = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    ctx = make_ctx(tmp_path, "win32", env)
+    put_extension(tmp_path / "Roaming" / "Claude")
+    path = tmp_path / "Local" / PACKAGE_DIRS[1] / "claude_desktop_config.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"mcpServers": {"exalt-engine": entry()}}), encoding="utf-8")
+    before = tree(tmp_path)
+    code, out = run_main(ctx)
+    assert code == 0 and tree(tmp_path) == before and "Removed" not in out
+    assert f"entry in {path} is left alone" in out and sc.DESKTOP_EXTENSION_URL in out
+    assert "second copy" not in run_main(ctx, "--list")[1]
+    path.unlink()  # no entry either: it still says where the extension is, and how to get it
+    out = run_main(ctx)[1]
+    assert "Claude has 2 folders on this computer" in out and sc.DESKTOP_EXTENSION_URL in out
+
+
+def test_a_windows_folder_we_cant_look_at_doesnt_spoil_the_others(tmp_path, monkeypatch):
+    env = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    put_extension(tmp_path / "Roaming" / "Claude")
+    for rel in ("Claude-Data/claude_a", "Packages/Claude_b/LocalCache/Roaming/Claude", PACKAGE_DIRS[0]):
+        (tmp_path / "Local" / rel).mkdir(parents=True)
+    is_dir = Path.is_dir
+
+    def locked(self, *args, **kwargs):
+        if {"claude_a", "Claude_b"} & set(self.parts):
+            raise PermissionError(13, "Permission denied")
+        return is_dir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_dir", locked)
+    ctx = make_ctx(tmp_path, "win32", env)
+    assert sc._claude_desktop_dirs(ctx) == (tmp_path / "Roaming" / "Claude", tmp_path / "Local" / PACKAGE_DIRS[0])
+    for args in ((), ("--list",), ("--remove",)):
+        code, out = run_main(ctx, *args)
+        assert code == 0 and "extension" in desktop_line(out)
+
+
+def test_two_names_of_one_windows_folder_count_once(tmp_path):
+    usual = tmp_path / "Roaming" / "Claude"
+    usual.mkdir(parents=True)
+    link = tmp_path / "Local" / PACKAGE_DIRS[0]
+    link.parent.mkdir(parents=True)
+    try:
+        link.symlink_to(usual, target_is_directory=True)
+    except OSError:
+        pytest.skip("can't make links here")
+    ctx = make_ctx(tmp_path, "win32", {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")})
+    assert sc._claude_desktop_dirs(ctx) == (usual,)
