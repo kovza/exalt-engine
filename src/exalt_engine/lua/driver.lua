@@ -486,7 +486,7 @@ local function readTreeJewels(list, warnings)
 						table.concat(x[1], "; ")))
 				end
 			end
-			for _, note in ipairs(jewels.wordsNote(name, socket, given, asWritten)) do
+			for _, note in ipairs(jewels.wordsNotes({ { name = name, socket = socket, given = given, left = asWritten } })) do
 				table.insert(warnings, note)
 			end
 		end
@@ -2179,15 +2179,16 @@ local function loadXml(xml, name, config, reset, warnings)
 		build.buildFlag = true
 	end
 	frame()
-	local counts = false
+	local counts, did = false, {}
 	for socket, control in pairsSortByKey(build.itemsTab.sockets) do
-		local did = jewelWords[control.selItemId]
-		if did and build.spec.allocNodes[socket] then
-			counts = counts or did.given > 0
-			for _, note in ipairs(jewels.wordsNote(did.name, socket, did.given, did.left, true)) do
-				table.insert(warnings, note)
-			end
+		local j = jewelWords[control.selItemId]
+		if j and build.spec.allocNodes[socket] then
+			counts = counts or j.given > 0
+			did[#did + 1] = { name = j.name, socket = socket, given = j.given, left = j.left }
 		end
+	end
+	for _, note in ipairs(jewels.wordsNotes(did, true)) do
+		table.insert(warnings, note)
 	end
 	return counts and mended or nil
 end

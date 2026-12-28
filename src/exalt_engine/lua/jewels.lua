@@ -280,10 +280,11 @@ local function checkUnique(j, unique, corruption)
 	return kept, dropped, own
 end
 
--- Which of a jewel's lines lack their "in Radius" words: { text -> the words }, and { text -> true } for those that can't be
--- told from a line its corruption added. A line's numbers can be ranges, as codes write them.
+-- Which of a jewel's lines lack their "in Radius" words: { text -> the words }, and { text -> true } for those left as
+-- written: its corruption could have added the line, or the value isn't one the mod can have. A line's numbers can be
+-- ranges, as codes write them.
 local function missingWords(texts, pool, corruption, corrupted, corruptions, loose)
-	local words, either, own = {}, {}, 0
+	local words, either, odd, own = {}, {}, {}, 0
 	local function any(entries, ranges, wide)
 		local found, plain, mixed
 		for _, mod in ipairs(entries or {}) do
@@ -307,16 +308,21 @@ local function missingWords(texts, pool, corruption, corrupted, corruptions, loo
 			own = own + 1
 		elseif lacks then
 			words[text], either[text] = lacks, added and true or nil
+		elseif not mod and pool[template] then
+			odd[text] = true
+			for _, entry in ipairs(pool[template]) do
+				odd[text] = odd[text] and entry.words and true or nil
+			end
 		end
 	end
 	for text in pairs(either) do
 		if own >= corruptions then -- (its corruption's lines are others)
 			either[text] = nil
 		else
-			words[text] = nil
+			words[text], odd[text] = nil, true
 		end
 	end
-	return words, either
+	return words, odd
 end
 
 local ALLOWED = { ["# prefix modifier allowed"] = "Prefix", ["# suffix modifier allowed"] = "Suffix" }
@@ -447,7 +453,7 @@ function M.make(j)
 		out[#out + 1] = "Catalyst: " .. c.kind
 		out[#out + 1] = "CatalystQuality: " .. math.min(catalyst.QUALITY, math.floor(c.quality))
 	end
-	local words, either = missingWords(spec.lines, pool, corruption, spec.corrupted, spec.corruptions,
+	local words, asWritten = missingWords(spec.lines, pool, corruption, spec.corrupted, spec.corruptions,
 		spec.corrupted and spec.rarity == "UNIQUE")
 	local given, left = 0, 0
 	local enchants, rest = {}, {}
@@ -462,7 +468,7 @@ function M.make(j)
 				-- of a line that shows one: this one's is its rolled value
 				text = "{range:1}" .. text:gsub("%d+%.?%d*", "(%0-%0)", 1)
 			end
-			given, left = given + (words[line.text] and 1 or 0), left + (either[line.text] and 1 or 0)
+			given, left = given + (words[line.text] and 1 or 0), left + (asWritten[line.text] and 1 or 0)
 			text = (words[line.text] or "") .. text
 			rest[#rest + 1] = (tags and #tags > 0 and "{tags:" .. table.concat(tags, ",") .. "}" or "")
 				.. (line.kind and "{" .. line.kind .. "}" or "") .. (line.desecrated and "{desecrated}" or "") .. text
@@ -488,16 +494,16 @@ end
 -- A code with the "in Radius" words back on its Time-Lost jewels, as M.make gives them to a kept one, and what was
 -- done: { item id -> { name, given, left } }. Nothing else of the code changes.
 function M.mend(xml)
-	local done = {}
-	local out = xml:gsub("(<Item[ >][^\n]-)(>.-</Item>)", function(open, body)
-		local id = tonumber((open:match('%sid="(%d+)"')))
-		local rarity, rest = body:match("Rarity: (%u+)%s*\n(.*)$")
-		local baseName = rest and rest:match("Time%-Lost %a+")
+	local done, parts, at = {}, {}, 1
+	local function mendItem(open, body)
+		local id = tonumber(open:match('%sid="(%d+)"') or open:match("%sid='(%d+)'"))
+		local rarity, title, second = body:match("Rarity: (%u+)%s*\n%s*([^\n]-)%s*\n%s*([^\n]*)")
+		-- (a magic jewel's base is in its name)
+		local baseName = (rarity == "MAGIC" and title or second or ""):match(rarity == "MAGIC" and "Time%-Lost %a+" or "^Time%-Lost %a+")
 		local base = baseName and jewelBase(baseName)
 		if not id or not base or base.subType ~= "Radius" then
 			return nil
 		end
-		local title = rest:match("^%s*([^\n]-)%s*\n")
 		local unique = (rarity == "UNIQUE" or rarity == "RELIC") and findUnique(title, baseName)
 		if not unique and rarity ~= "RARE" and rarity ~= "MAGIC" then
 			return nil
@@ -517,7 +523,7 @@ function M.mend(xml)
 			texts[#texts + 1] = text
 			corrupted, twice = corrupted or text == "Corrupted" or text == "Twice Corrupted", twice or text == "Twice Corrupted"
 		end
-		local words, either = missingWords(texts, unique and uniqueLines(unique).pool or rarePool(base, baseName),
+		local words, asWritten = missingWords(texts, unique and uniqueLines(unique).pool or rarePool(base, baseName),
 			corruptionPool(base, baseName), corrupted, twice and 2 or 1, corrupted and unique)
 		local given, left = 0, 0
 		body = body:gsub("[^\n]+", function(line)
@@ -532,7 +538,7 @@ function M.mend(xml)
 			elseif tags:find("{enchant}", 1, true) or tags:find("{disabled}", 1, true) then
 				return nil
 			end
-			left = left + (either[text] and 1 or 0)
+			left = left + (asWritten[text] and 1 or 0)
 			if words[text] then
 				given = given + 1
 				return tags .. words[text] .. text
@@ -542,27 +548,56 @@ function M.mend(xml)
 			return nil
 		end
 		done[id] = { name = unique and unique.title or rarity:lower() .. " " .. baseName, given = given, left = left }
-		return open .. body
-	end)
-	return out, done
+		return body
+	end
+	-- (plain searches, one after the other: a stranger's code may be anything, and must not take long)
+	while true do
+		local first, name = xml:find("<Item[%s>]", at)
+		local open = first and xml:find(">", name, true)
+		if not open then
+			break
+		end
+		local close = xml:sub(open - 1, open - 1) ~= "/" and xml:find("</Item>", open, true)
+		if close == nil then
+			break
+		end
+		local stop = close and close - 1 or open
+		local body = close and mendItem(xml:sub(first, open), xml:sub(open + 1, stop))
+		parts[#parts + 1] = xml:sub(at, body and open or stop)
+		parts[#parts + 1] = body or nil
+		at = stop + 1
+	end
+	parts[#parts + 1] = xml:sub(at)
+	return table.concat(parts), done
 end
 
--- What a result says about it. `scored`: the code itself is scored, so Path of Building shows another number for it
--- (playability.py: TREE_JEWELS_SAID knows that note by its start).
-function M.wordsNote(name, socket, given, left, scored)
+-- What a result says about it, for some jewels at once ({ name, socket, given, left }). `scored`: the code itself is scored,
+-- so Path of Building shows another number for it (playability.py: TREE_JEWELS_SAID knows that note by its start).
+function M.wordsNotes(list, scored)
 	local out = {}
-	local start = (scored and "Time-Lost jewel: " or "tree jewel ") .. string.format("'%s' (socket %s): ", name, socket)
-	local lack = "%d of its lines lack%s the words '... Passive Skills in Radius also grant' in %s code"
-	local code = scored and "the pasted" or "this"
-	if given > 0 then
-		local they = given == 1 and "it counts" or "they count"
-		out[1] = start .. string.format(lack, given, given == 1 and "s" or "", code) .. ". The jewel has them in the game, so here "
-			.. they .. " for each passive in its radius" .. (scored and string.format("; in that code Path of Building counts %s once, "
-			.. "so it shows another number for it", given == 1 and "it" or "them") or "")
+	local function about(key)
+		local names, count = {}, 0
+		for _, j in ipairs(list) do
+			if j[key] > 0 then
+				names[#names + 1], count = string.format("'%s' (socket %s)", j.name, j.socket), count + j[key]
+			end
+		end
+		return (scored and "Time-Lost jewel: " or "tree jewel ") .. table.concat(names, ", "), count
 	end
+	local who, given = about("given")
+	if given > 0 then
+		local one = given == 1
+		out[1] = who .. string.format(": %d of its lines lack%s the words 'Small (or Notable) Passive Skills in Radius also grant' in "
+			.. "%s code. The jewel has them in the game, so here %s for each such passive taken in its radius%s", given, one and "s" or "",
+			scored and "the pasted" or "this", one and "it counts" or "they count", scored and string.format("; in that code Path of "
+			.. "Building counts %s once, so it shows another number for it", one and "it" or "them") or "")
+	end
+	local whose, left = about("left")
 	if left > 0 then
-		out[#out + 1] = start .. string.format(lack, left, left == 1 and "s" or "", code) .. ", and could be from its corruption instead, so "
-			.. (left == 1 and "it counts" or "they count") .. " once"
+		local one = left == 1
+		out[#out + 1] = whose .. string.format(": %d of its lines may lack the words '... Passive Skills in Radius also grant', but %s "
+			.. "corruption could have added %s, or the value isn't one the jewel can roll. Left as written, so %s once", left,
+			"its", one and "it" or "them", one and "it counts" or "they count")
 	end
 	return out
 end
