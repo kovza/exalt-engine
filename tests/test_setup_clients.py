@@ -123,7 +123,7 @@ def test_windows_uses_appdata_for_claude_and_vscode(tmp_path):
 
 def test_windows_without_appdata_falls_back_to_roaming(tmp_path):
     ctx = make_ctx(tmp_path, "win32", {})
-    assert sc.CLAUDE_DESKTOP.config.config_path(ctx) == (
+    assert sc.CLAUDE_DESKTOP.configs(ctx)[0].config_path(ctx) == (
         tmp_path / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json"
     )
 
@@ -154,7 +154,7 @@ def test_devin_and_antigravity_paths(tmp_path, platform):
 
 def test_linux_honours_xdg_config_home(tmp_path):
     ctx = make_ctx(tmp_path, "linux", {"XDG_CONFIG_HOME": str(tmp_path / "xdg")})
-    assert sc.CLAUDE_DESKTOP.config.config_path(ctx) == tmp_path / "xdg" / "Claude" / "claude_desktop_config.json"
+    assert sc.CLAUDE_DESKTOP.configs(ctx)[0].config_path(ctx) == tmp_path / "xdg" / "Claude" / "claude_desktop_config.json"
 
 
 def test_only_detected_clients_are_touched(tmp_path):
@@ -445,7 +445,8 @@ def test_list_changes_nothing(tmp_path):
 
     code, out = run_main(make_ctx(tmp_path, tools={"uvx": UVX, "claude": "/bin/claude"}, run=run), "--list")
     assert code == 0
-    lines = {line.split("  ")[1].strip()[2:]: line for line in out.splitlines()[1:]}
+    lines = {line.split("  ")[1].strip()[2:]: line for line in out.splitlines()[1:-1]}
+    assert out.splitlines()[-1] == sc.CHATGPT_NOTE
     assert "extension not installed" in lines["Claude Desktop"] and "entry" not in lines["Claude Desktop"]
     assert "not set up yet" in lines["Claude Code"]
     assert "set up" in lines["Cursor"] and "not" not in lines["Cursor"]
@@ -1201,3 +1202,87 @@ def test_claude_code_list_with_the_plugin(tmp_path):
     code, out = run_main(make_ctx(tmp_path, tools=CC_TOOLS, run=run), "--list")
     assert "! Claude Code      has the Exalt Engine plugin and setup's entry too (two copies:" in out
     assert [c[2] for c in run.calls] == ["get"]
+
+
+# Where Claude Desktop keeps its files on Windows depends on how it was installed
+PACKAGE_DIRS = ["Claude-Data/claude_pzs8sxrjxfjjc", "Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude"]
+
+
+def put_extension(root: Path, on=None, switch_in: Path | None = None) -> None:
+    folder = "local.mcpb.exalt-engine.exalt-engine"
+    (root / "Claude Extensions" / folder).mkdir(parents=True)
+    (root / "Claude Extensions" / folder / "manifest.json").write_text('{"name": "exalt-engine"}', encoding="utf-8")
+    if on is not None:
+        settings = (switch_in or root) / "Claude Extensions Settings"
+        settings.mkdir(parents=True)
+        (settings / f"{folder}.json").write_text(json.dumps({"isEnabled": on}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("with_env", [True, False])
+@pytest.mark.parametrize("rel", PACKAGE_DIRS)
+def test_desktop_is_found_in_its_windows_package_folders(tmp_path, rel, with_env):
+    local = tmp_path / ("Local" if with_env else "AppData/Local")
+    env = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(local)} if with_env else {}
+    ctx = make_ctx(tmp_path, "win32", env)
+    assert not sc.CLAUDE_DESKTOP.detected(ctx)
+    (local / rel).mkdir(parents=True)
+    for args in ((), ("--list",)):
+        line = desktop_line(run_main(ctx, *args)[1])
+        assert "extension" in line and sc.DESKTOP_EXTENSION_URL in line  # installed, so it gives the link
+    put_extension(local / rel)
+    before = tree(tmp_path)
+    for args in ((), ("--list",)):
+        assert "+ Claude Desktop   extension installed\n" in run_main(ctx, *args)[1]
+    assert tree(tmp_path) == before
+    assert not sc.CLAUDE_DESKTOP.detected(make_ctx(tmp_path, "darwin", env))  # Windows only
+
+
+def test_other_windows_packages_are_not_taken_for_claude_desktop(tmp_path):
+    local = tmp_path / "Local"
+    for rel in ("Packages/Other_x/LocalCache/Roaming/Claude", "Packages/Claude_x/LocalCache", "Claude-Data/other"):
+        (local / rel).mkdir(parents=True)
+    (local / "Claude-Data" / "claude_file").write_text("", encoding="utf-8")
+    assert not sc.CLAUDE_DESKTOP.detected(make_ctx(tmp_path, "win32", {"LOCALAPPDATA": str(local)}))
+
+
+def test_desktop_with_more_than_one_windows_folder(tmp_path):
+    env = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    ctx = make_ctx(tmp_path, "win32", env, tools={"uvx": WIN_UVX})
+    usual, data = tmp_path / "Roaming" / "Claude", tmp_path / "Local" / PACKAGE_DIRS[0]
+    configs = [d / "claude_desktop_config.json" for d in (usual, data)]
+    for path in configs:
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"mcpServers": {"exalt-engine": entry(), "a": {"command": "x"}}}), encoding="utf-8")
+    before = tree(tmp_path)
+    code, out = run_main(ctx)  # no extension: the entries stay, and it says which files have one
+    assert code == 0 and tree(tmp_path) == before
+    assert "set up in its settings file" in desktop_line(out) and "Claude has 2 settings folders here" in out
+    assert all(str(p) in out for p in configs)
+
+    put_extension(data, on=False, switch_in=usual)  # its switch may be in the other folder
+    assert sc.CLAUDE_DESKTOP.extension(ctx) == ("local.mcpb.exalt-engine.exalt-engine", False)
+    (usual / "Claude Extensions Settings" / "local.mcpb.exalt-engine.exalt-engine.json").write_text(
+        '{"isEnabled": true}', encoding="utf-8")
+    configs[0].write_text('{ // mine\n "mcpServers": {"exalt-engine": {}} }', encoding="utf-8")
+    code, out = run_main(ctx)  # on: taken out where it can be, by hand where it can't
+    assert code == 0 and read(configs[1]) == {"mcpServers": {"a": {"command": "x"}}}
+    assert configs[0].read_text(encoding="utf-8").startswith("{ // mine")
+    assert "! Claude Desktop" in out and "remove it there by hand" in out and f"entry from {configs[1]}" in out
+
+    configs[0].write_text(json.dumps({"mcpServers": {"exalt-engine": entry()}}), encoding="utf-8")
+    code, out = run_main(ctx, "--remove")
+    assert code == 0 and read(configs[0]) == {"mcpServers": {}}
+
+
+# --------------------------------------------------------------------------- ChatGPT and Codex
+
+
+def test_setup_says_where_chatgpts_steps_are(tmp_path):
+    assert sc.CHATGPT_STEPS_URL == "https://exaltengine.com/setup.html#chatgpt-title"
+    page = (Path(__file__).parents[1] / "website" / "setup.html").read_text(encoding="utf-8")
+    assert 'id="chatgpt-title"' in page
+    for args in ((), ("--list",), ("--dry-run",)):
+        assert sc.CHATGPT_NOTE in run_main(make_ctx(tmp_path), *args)[1].splitlines()
+    removing = run_main(make_ctx(tmp_path), "--remove")[1]
+    assert sc.CHATGPT_REMOVE_NOTE in removing and sc.CHATGPT_STEPS_URL not in removing
+    assert "ChatGPT" not in run_main(make_ctx(tmp_path), "--client", "cursor")[1]  # one app asked for

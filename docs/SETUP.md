@@ -15,6 +15,9 @@ option, setting it up by hand, the ready-made prompts, and the settings you can 
 | `uvx exalt-engine setup --print-config` | Print the settings to paste into another app by hand |
 | `uvx exalt-engine check` | Check that the game engine starts on this computer |
 
+**ChatGPT Desktop and Codex** aren't done by `setup`: it says so and links to
+[their steps](https://exaltengine.com/setup.html#chatgpt-title).
+
 **Claude Desktop** is easiest with Exalt Engine's desktop extension, so `setup` doesn't write its
 settings file: it says whether the extension is installed and turned on, and gives you the download
 link if it isn't (the steps are in [AI-APPS.md](AI-APPS.md#claude-desktop)). Claude Desktop also runs

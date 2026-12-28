@@ -3,7 +3,7 @@
 // links say which build's notes to show (?notes=<id>). A pasted code, or the hosted viewer, has none.
 
 const NOTES_ID = /^b[0-9a-f]{12}$/;
-const MAX_TEXT = 600;
+const MAX_TEXT = 2000;
 
 function text(value, max = MAX_TEXT) {
   if (typeof value !== 'string') return '';
@@ -97,13 +97,13 @@ export function splitText(split) {
     if (split.per_use === true) return 'Boss DPS is damage per use (damage over time not counted)';
     // the per-second math only (a stage's "up to" is its Estimate tag; a cap needs damage over time)
     const math = /^made per second from [^;]*/.exec(typeof split.note === 'string' ? split.note.trim() : '');
-    return math ? `Boss DPS: ${text(math[0], 160)}` : '';
+    return math ? `Boss DPS: ${text(math[0])}` : '';
   }
   const mult = [['culling_multiplier', 'culling'], ['reservation_multiplier', 'reservation']]
     .filter(([k]) => num(split[k]) !== null).map(([k, w]) => `×${Math.round(split[k] * 100) / 100} ${w}`);
   // a skill PoB shows per use: the number is damage per use, and its damage over time isn't in it
   const head = split.per_use === true ? 'Boss DPS (damage per use; damage over time not counted)' : 'Boss DPS';
-  const note = split.per_use === true ? '' : text(split.note, 120);
+  const note = split.per_use === true ? '' : text(split.note);
   return `${head} = ${parts.join(' + ')}${mult.length ? `, ${mult.join(', ')}` : ''}`
     + (note ? ` (${note})` : '');
 }
@@ -210,9 +210,9 @@ export function notesElement(notes) {
   for (const v of list(notes.verify).map((x) => text(x)).filter(Boolean)) {
     box.append(el('p', 'engine-warn', `Verify: ${v}`));
   }
-  const chosen = list(notes.choices).map((x) => text(x, 200)).filter(Boolean).slice(0, 6);
+  const chosen = list(notes.choices).map((x) => text(x)).filter(Boolean).slice(0, 6);
   if (chosen.length) box.append(el('p', '', `Options chosen: ${chosen.join('; ')}`));
-  for (const c of list(notes.choice_passives).map((x) => text(x, 300)).filter(Boolean).slice(0, 6)) {
+  for (const c of list(notes.choice_passives).map((x) => text(x)).filter(Boolean).slice(0, 6)) {
     box.append(el('p', 'engine-warn', `Choice passive: ${c}`));
   }
   const allTags = (Array.isArray(notes.tags) ? notes.tags : []).slice(0, 8);
@@ -225,7 +225,7 @@ export function notesElement(notes) {
     else assumptions.push(a);
   }
   for (const u of list(notes.not_modelled)) {
-    const lines2 = u && text(u.gem, 60) ? list(u.lines).map((l) => text(l, 120)).filter(Boolean) : [];
+    const lines2 = u && text(u.gem, 60) ? list(u.lines).map((l) => text(l)).filter(Boolean) : [];
     if (lines2.length) box.append(pobLine(text(u.gem, 60), lines2.join('; '), false));
   }
   const tags = allTags

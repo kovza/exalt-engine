@@ -44,6 +44,9 @@ log = logging.getLogger("exalt_engine")
 
 INSTRUCTIONS = """\
 Exalt Engine lets you theorycraft Path of Exile 2 builds and test them with Path of Building's real game math.
+First, what did the user name? If they ask for a build and name no class, ascendancy, skill, item, idea or build of
+their own ("make me a strong build", "the best build", "I'm new"), call start_wizard with no answers before anything
+else: don't pick for them. If they named any of these, or asked for a surprise, skip it and start the run.
 To design a build for the user, use a tuning run (the server keeps score and enforces the rules):
 start_tuning_run -> add_concept for 4-5 genuinely different concepts -> close_first_pass ->
 tune_concept rounds on the kept concepts until each verdict says stop -> tuning_report -> present the result.
@@ -103,7 +106,7 @@ A passive that needs an option (Lightning Strikes needs Lessons in War set to Br
 passive with no option asked for has Path of Building's first one (choice_passives says so): pick one when it
 matters. The optimizer doesn't try options itself.
 If the user wants help getting started, or asks for a build with nothing to go on (no class, skill, idea or build of
-their own: "make me a build", "I'm new"), call start_wizard with no answers: it asks what they want in four short
+their own: "make me a strong build", "I'm new"), call start_wizard with no answers: it asks what they want in four short
 steps (on a card in apps that show one, where only their choices count, else you ask its questions; if the user says
 the card isn't showing, ask its questions in the chat and pass no_card=true; to show the card again, call it again).
 When they've said what they want, don't use it: start the run. Never fill in an answer the user didn't give.
@@ -3091,6 +3094,8 @@ async def start_tuning_run(
     build_id: Annotated[str | None, Field(max_length=20, description="mode='improve' only: a build a run made, by its build_id (a concept row's in tuning_report, or the build card's 'Tune this one'), to tune further from exactly that build.")] = None,
 ) -> dict:
     """Start a tuning run: the server keeps score and enforces the rules while you explore concepts.
+    When the user named no class, skill, item, idea or build of their own ("make me a strong build"), call
+    start_wizard first instead.
 
     Flow: add_concept for 4-5 different concepts (each is optimized and scored) -> close_first_pass
     (concepts under half of the best are dropped, the best 2 are kept) -> tune_concept rounds on the
@@ -3109,7 +3114,9 @@ async def start_tuning_run(
     elif pob_code is not None or original_build is not None or build_id is not None:
         raise ToolError("pob_code, original_build and build_id are only for mode='improve' (improving a build)")
     if not _arg(class_name, 40):
-        raise ToolError("class_name is required (a base class, e.g. Sorceress)")
+        raise ToolError("class_name is required (a base class, e.g. Sorceress). If the user named no class, skill, item "
+                        "or idea and didn't ask for a surprise, don't pick for them: call start_wizard with no answers. "
+                        "Otherwise pass the class that fits what they said")
     cls = _canonical(_arg(class_name, 40), list(classes))
     if classes and cls not in classes:
         raise ToolError(f"unknown class '{class_name}'; classes: {', '.join(sorted(classes))}")
@@ -5358,7 +5365,8 @@ async def start_wizard(
     notes: Annotated[str | None, Field(max_length=_WIZARD_NOTES, description="improve with build_id: what the user said about their build besides its code.")] = None,
     no_card: Annotated[bool, Field(description="true only when the user says the card isn't showing, or answers the steps in the chat themselves; with the answers they gave in the chat.")] = False,
 ) -> dict:
-    """A guided start for a player who isn't sure what to ask for: four short steps (what they want; class and
+    """A guided start for a player who isn't sure what to ask for, or who asks for a build without naming a class,
+    skill, item, idea or build of their own ("make me a strong build"): four short steps (what they want; class and
     ascendancy, or their own build; main skill, or keep it; kind of build). Call it without answers to get the
     steps: apps that show cards show them as buttons, and the user's message then names a plan_id to call it with.
     Without a card, or when the user says it isn't showing (then with no_card=true), ask the steps' questions and

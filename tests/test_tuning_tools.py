@@ -2766,7 +2766,8 @@ def test_improve_needs_exactly_one_build_and_only_takes_one_in_improve_mode():
     assert "only for mode='improve'" in call("start_tuning_run", {"class_name": "Sorceress",
                                                                   "pob_code": SAMPLE_CODE}, error=True)
     assert "couldn't be read" in call("start_tuning_run", {"mode": "improve", "pob_code": "not a code"}, error=True)
-    assert "class_name is required" in call("start_tuning_run", {}, error=True)
+    text = call("start_tuning_run", {}, error=True)  # nothing named: the wizard asks, the AI doesn't pick
+    assert "class_name is required" in text and "call start_wizard with no answers" in text
     # the original can't change once the run starts: an unrealistic one is refused at the start
     gem21 = build("Mine", 1000, main_skill={"name": "Spark", "level": 21})
     text = call("start_tuning_run", {"mode": "improve", "original_build": gem21}, error=True)

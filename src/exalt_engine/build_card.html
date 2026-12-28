@@ -338,7 +338,9 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       return String(Math.round(n));
     }
   }
-  function text(v, max = 300) {
+  // A sentence of the engine's is shown whole (the default only keeps a broken result from filling the card);
+  // names and labels give their own, shorter limit.
+  function text(v, max = 2000) {
     return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
   }
   function initials(name) {
@@ -418,7 +420,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
   function errorText(result) {
     const blocks = Array.isArray(result && result.content) ? result.content : [];
     const t = blocks.find((b) => b && b.type === 'text');
-    return t ? text(t.text, 300) : 'the tool failed';
+    return t ? text(t.text) : 'the tool failed';
   }
 
   /**
@@ -463,7 +465,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     const assumptions = [];
     const gaps = [];
     for (const a of Array.isArray(list) ? list : []) {
-      const t = text(a, 400);
+      const t = text(a);
       const m = t && POB_GAP.exec(t);
       if (m) gaps.push(pobNote(text(m[1], 60), m[2], understated));
       else if (t) assumptions.push(t);
@@ -473,7 +475,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
 
   /** Choice passives: the options set ("Defensive Styles: Bait and Switch"), and those left on PoB's first. */
   function choiceNotes(chosen, defaults) {
-    const list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 200)).filter(Boolean).slice(0, 6);
+    const list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x)).filter(Boolean).slice(0, 6);
     const notes = [];
     if (list(chosen).length) notes.push(note('plain', 'Options', list(chosen).join('; ')));
     for (const c of list(defaults)) notes.push(note('warn', 'Choice passive', c));
@@ -503,7 +505,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       if (r.untested_in_play) notes.push(note('info', 'Untested', text(r.untested_in_play)));
       if (r.vs_original && r.vs_original.gain) {
         notes.push(note('plain', 'Gain', `${text(r.vs_original.gain, 20)} vs ${text(r.vs_original.original, 120)}`
-          + (r.vs_original.note ? ` (${text(r.vs_original.note, 80)})` : '')));
+          + (r.vs_original.note ? ` (${text(r.vs_original.note)})` : '')));
       }
       else if (r.vs_original_note) notes.push(note('plain', 'Vs original', text(r.vs_original_note)));
       // the original and the improved build side by side (unless no variation beat the original)
@@ -521,11 +523,11 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       if (r.vs_meta) notes.push(note('plain', 'Meta', text(r.vs_meta)));
       if (r.chosen_for_cost) notes.push(note('plain', 'Cost', text(r.chosen_for_cost)));
       if (r.sustain_fix) notes.push(note('plain', 'Mana fix', text(r.sustain_fix)));
-      if (r.totem_versions_note) notes.push(note('plain', 'Totems', text(r.totem_versions_note, 600)));
+      if (r.totem_versions_note) notes.push(note('plain', 'Totems', text(r.totem_versions_note)));
       if (r.as_imported) notes.push(note('plain', 'As imported', text(r.as_imported)));
       if (r.vs_original && r.vs_original.original_note) notes.push(note('plain', 'Original', text(r.vs_original.original_note)));
-      if (r.own_supports && r.own_supports.summary) notes.push(note('plain', 'Your build', text(r.own_supports.summary, 1000)));
-      if (r.own_lasting && r.own_lasting.summary) notes.push(note('plain', 'Your build, mana paid for', text(r.own_lasting.summary, 1000)));
+      if (r.own_supports && r.own_supports.summary) notes.push(note('plain', 'Your build', text(r.own_supports.summary)));
+      if (r.own_lasting && r.own_lasting.summary) notes.push(note('plain', 'Your build, mana paid for', text(r.own_lasting.summary)));
       if (r.runes_note) notes.push(note('info', 'Runes', text(r.runes_note)));
       const fellBack = r.mode_fallback && typeof r.mode_fallback === 'object';
       if (r.mode_note) {
@@ -540,17 +542,17 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       for (const u of Array.isArray(data.unverified_rivals) ? data.unverified_rivals : []) {
         if (u && u.concept) {
           notes.push(note('info', 'Higher', `${text(u.concept, 80)} (${fmt(u.score)}), but unverified: `
-            + text(u.unverified, 300)));
+            + text(u.unverified)));
         }
       }
       for (const u of Array.isArray(data.totem_rivals) ? data.totem_rivals : []) {
-        if (u && u.concept) notes.push(note('info', 'One totem', `${text(u.concept, 300)} (${fmt(u.score)}). ${text(u.note, 300)}`));
+        if (u && u.concept) notes.push(note('info', 'One totem', `${text(u.concept, 300)} (${fmt(u.score)}). ${text(u.note)}`));
       }
       if (data.thin && data.thin.note) notes.push(note('warn', 'Data', text(data.thin.note)));
       notes.push(...choiceNotes(r.choices, r.choice_passives));
       notes.push(...split.gaps);
       for (const u of Array.isArray(r.not_modelled) ? r.not_modelled : []) {
-        const lines = (u && Array.isArray(u.lines) ? u.lines : []).map((l) => text(l, 120)).filter(Boolean);
+        const lines = (u && Array.isArray(u.lines) ? u.lines : []).map((l) => text(l)).filter(Boolean);
         if (u && u.gem && lines.length) notes.push(pobNote(text(u.gem, 60), lines.join('; '), false));
       }
       if (data.note) notes.push(note('info', 'Note', text(data.note)));
@@ -638,7 +640,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     const full = fullDpsNote(data.full_dps);
     if (full) notes.push(full);
     if (data.sustain_fix) notes.push(note('plain', 'Mana fix', text(data.sustain_fix)));
-    if (data.totem_versions_note) notes.push(note('plain', 'Totems', text(data.totem_versions_note, 600)));
+    if (data.totem_versions_note) notes.push(note('plain', 'Totems', text(data.totem_versions_note)));
     if (data.runes_note) notes.push(note('info', 'Runes', text(data.runes_note)));
     if (data.not_reached) notes.push(note('warn', 'Targets', text(data.not_reached)));
     else if (data.constraints_met === false) {
@@ -732,7 +734,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
 
   /** A newer Exalt Engine is out: the server's line about it (plain text), above the build. */
   function showUpdate(data) {
-    const line = data && data.update && typeof data.update === 'object' ? text(data.update.text, 400) : '';
+    const line = data && data.update && typeof data.update === 'object' ? text(data.update.text) : '';
     $('update').textContent = line;
     $('update').classList.toggle('hidden', !line);
   }
@@ -804,13 +806,13 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       if (split.per_use === true) return 'Boss DPS is damage per use (damage over time not counted)';
       // the per-second math only (a stage's "up to" is its Estimate tag; a cap needs damage over time)
       const math = /^made per second from [^;]*/.exec(typeof split.note === 'string' ? split.note.trim() : '');
-      return math ? `Boss DPS: ${text(math[0], 160)}` : '';
+      return math ? `Boss DPS: ${text(math[0])}` : '';
     }
     const mult = [['culling_multiplier', 'culling'], ['reservation_multiplier', 'reservation']]
       .filter(([k]) => num(split[k]) !== null).map(([k, w]) => `\u00d7${Math.round(split[k] * 100) / 100} ${w}`);
     // a skill PoB shows per use: the number is damage per use, and its damage over time isn't in it
     const head = split.per_use === true ? 'Boss DPS (damage per use; damage over time not counted)' : 'Boss DPS';
-    const note = split.per_use === true ? '' : text(split.note, 120);
+    const note = split.per_use === true ? '' : text(split.note);
     return `${head} = ${parts.join(' + ')}${mult.length ? `, ${mult.join(', ')}` : ''}`
       + (note ? ` (${note})` : '');
   }
@@ -819,7 +821,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
   function problemsOf(view) {
     const p = view && view.playability;
     if (!p || typeof p !== 'object' || p.playable !== false) return null;
-    const list = (Array.isArray(p.problems) ? p.problems : []).map((x) => text(x && x.text, 300)).filter(Boolean);
+    const list = (Array.isArray(p.problems) ? p.problems : []).map((x) => text(x && x.text)).filter(Boolean);
     return list.length ? list.join('; ') : 'Path of Building says it can\'t be used as it is.';
   }
 
@@ -885,7 +887,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     if ($('unplayable-text').textContent !== (unplayable || '')) $('unplayable-text').textContent = unplayable || '';
     $('fix-btn').disabled = Boolean(view.fixAsked);
 
-    const assumed = (view.assumptions || []).map((a) => text(a, 400)).filter(Boolean);
+    const assumed = (view.assumptions || []).map((a) => text(a)).filter(Boolean);
     $('assumptions').replaceChildren(...assumed.map((a) => {
       const gap = a.startsWith('Path of Building doesn'); // a cost it doesn't count, said as it is
       return el('li', gap ? 'pob-gap' : '', gap ? a : a.replace(/^Assumes:\s*/, ''));
@@ -958,8 +960,8 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     sharedBox.replaceChildren(...(shared.length ? [pillStrip(shared.map((label) => {
       const source = concepts.find((c) => c.concept_id === views.answerId) || concepts[0];
       const t = tagOf(source, label);
-      const same = concepts.every((c) => text(tagOf(c, label).text, 400) === text(t.text, 400));
-      return { label: `${label} (every concept)`, text: `${same ? '' : 'For the answer: '}${text(t.text, 400)}` };
+      const same = concepts.every((c) => text(tagOf(c, label).text) === text(t.text));
+      return { label: `${label} (every concept)`, text: `${same ? '' : 'For the answer: '}${text(t.text)}` };
     }))] : []));
     sharedBox.classList.toggle('hidden', !shared.length);
     const altCount = all.length - concepts.length;
@@ -993,7 +995,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
         if (shown) row.setAttribute('aria-current', 'true');
         const label = `${text(c.name, 80)}${c.baseline ? ' (original)' : ''}`;
         const name = el(openable ? 'button' : 'span', openable ? 'bar-name bar-open' : 'bar-name', label);
-        name.title = `${label}: ${text(c.reason || c.status, 200)}`;
+        name.title = `${label}: ${text(c.reason || c.status)}`;
         if (openable) {
           name.type = 'button';
           const go = answer ? () => backToAnswer() : () => openConcept(c);
@@ -1038,7 +1040,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
         const tags = rowTags(c).filter((t) => !shared.includes(text(t.label, 30))).slice(0, 4);
         if (tags.length) {
           const box = el('div', 'bar-tags');
-          box.append(pillStrip(tags.map((t) => ({ label: text(t.label, 30), text: text(t.text, 400), kind: t.kind }))));
+          box.append(pillStrip(tags.map((t) => ({ label: text(t.label, 30), text: text(t.text), kind: t.kind }))));
           row.append(box);
         }
         return row;
@@ -1268,7 +1270,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     const tags = (Array.isArray(row.tags) ? row.tags : []).filter((t) => t && text(t.label, 30)).slice(0, 6);
     if (tags.length) {
       view.notes.unshift(note('info', 'Labels', '', {
-        pills: tags.map((t) => ({ label: text(t.label, 30), text: text(t.text, 400), kind: t.kind })) }));
+        pills: tags.map((t) => ({ label: text(t.label, 30), text: text(t.text), kind: t.kind })) }));
     }
     return view;
   }

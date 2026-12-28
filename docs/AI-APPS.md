@@ -89,7 +89,8 @@ leaves Claude Code alone when it finds the plugin, and warns when its own entry 
 
 The Codex app is now part of the ChatGPT desktop app (`codex app` opens it). The ChatGPT desktop app,
 the Codex CLI and the Codex IDE extension share one settings file, so one install covers them: the
-plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do Codex yet.
+plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do
+Codex yet: it says so and links to the steps.
 Every way below runs `uvx`, so [install uv](../README.md#installing-uv) first. In the ChatGPT desktop
 app, Exalt Engine works only in threads that run on your computer.
 
@@ -380,7 +381,9 @@ the link if not.
 **By hand, if you can't use the extension:** Claude Desktop also runs the servers in its settings
 file, `claude_desktop_config.json`, in Chat too. This route needs [uv](https://docs.astral.sh/uv/).
 The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on a Mac, and
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Add the `"exalt-engine"` entry inside its
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows (some installs use a folder named after Claude's
+package instead, `claude_...` in `%LOCALAPPDATA%\Claude-Data` or `%LOCALAPPDATA%\Packages`; `setup` looks in
+all of them). Add the `"exalt-engine"` entry inside its
 `"mcpServers"`, keeping everything else in the file:
 
 ```json
