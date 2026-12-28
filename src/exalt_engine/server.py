@@ -3602,29 +3602,34 @@ def _with_starter_data(run: Run, build: CandidateBuild) -> CandidateBuild:
 
 
 def _version_catalysts(given: CandidateBuild, build: CandidateBuild) -> list[Catalyst]:
-    """The catalysts of `given` for a version of it. A ring or amulet the version still has keeps its own, in whichever ring
-    slot it is now; another piece gets the kind the slot had, with no more quality than it can have by itself (lua/catalyst.lua)."""
+    """The catalysts of `given` for a version of it, each used once. A ring or amulet the version still has keeps its own, in
+    whichever ring slot it is now. Another piece gets the kind its slot had, or else the other ring's when that is free, with no
+    more quality than it can have by itself (lua/catalyst.lua); lines still on it that show the raised value aren't raised again."""
     def same(a: ItemSpec, b: ItemSpec) -> bool:
         return (a.unique, a.base, a.implicits, a.mods) == (b.unique, b.base, b.implicits, b.mods)
 
     worn = {x.slot: x for x in given.items if x.slot in CATALYST_SLOTS}
     now = {x.slot: x for x in build.items if x.slot in CATALYST_SLOTS}
     for x in (x for x in build.items if x.slot is None):  # (the driver puts it in the first free slot)
-        for slot, piece in worn.items():
-            if same(x, piece):
-                now.setdefault("Amulet" if slot == "Amulet" else "Ring 1" if "Ring 1" not in now else "Ring 2", x)
-                break
-    had, out = {c.slot: c for c in given.catalysts}, []
-    for slot in CATALYST_SLOTS:
-        own = [s for s in (slot, "Ring 1", "Ring 2") if s in worn and slot in now and same(worn[s], now[slot])]
+        slot = next((s for s, piece in worn.items() if same(x, piece)), None) or ("Ring" if (x.base or "").endswith(" Ring") else None)
+        if slot:
+            now.setdefault("Amulet" if slot == "Amulet" else "Ring 1" if "Ring 1" not in now else "Ring 2", x)
+    left, out = {c.slot: c for c in given.catalysts}, {}
+    kept = set()  # the slots of `given` whose piece the version has
+    for slot, piece in now.items():
+        near = [slot] if slot == "Amulet" else [slot, "Ring 1", "Ring 2"]
+        own = next((s for s in near if s not in kept and s in worn and same(worn[s], piece)), None)
         if own:
-            c = had.get(own[0])
-        else:
-            c = had.get(slot)
-            c = c and c.model_copy(update={"infused": None, "shown": None})
-        if c:
-            out.append(c.model_copy(update={"slot": slot}))
-    return out
+            kept.add(own)
+            out[slot] = left.pop(own, None)
+    for near in (lambda s: [s], lambda s: [] if s == "Amulet" else ["Ring 1", "Ring 2"]):
+        for slot in CATALYST_SLOTS:
+            source = next((s for s in near(slot) if s in left), None)
+            if slot not in out and source:
+                c, piece = left.pop(source), now.get(slot)
+                lines = [*piece.implicits, *piece.mods] if piece else []
+                out[slot] = c.model_copy(update={"infused": None, "shown": [x for x in c.shown or [] if x in lines] or None})
+    return [c.model_copy(update={"slot": slot}) for slot in CATALYST_SLOTS if (c := out.get(slot))]
 
 
 def _with_corrupted_gems(given: CandidateBuild, build: CandidateBuild) -> CandidateBuild:
@@ -3987,6 +3992,8 @@ async def tune_concept(
         so_far = run.best_of(concept)
         previous = so_far.build if so_far else None
         build, filled = _with_best_gear(previous, build)
+        if filled and build.catalysts:  # (a piece filled in may be the player's own)
+            build = _with_starter_data(run, build)
         lost = None if no_weapon else _lost_weapon(previous, build)
         if lost:  # a weapon left out by mistake scores as a weak build, not as the idea: refused before scoring
             refused = run.refuse_round(concept_id, lost)

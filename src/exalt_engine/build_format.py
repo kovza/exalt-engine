@@ -52,7 +52,7 @@ CatalystKind = Literal["Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "
 CATALYST_KINDS = get_args(CatalystKind)
 CATALYST_SLOTS = ("Amulet", "Ring 1", "Ring 2")
 CATALYST_QUALITY = 20
-MAX_CATALYST_QUALITY = 75
+MAX_CATALYST_QUALITY = 1000  # (what a code may say; no piece counts with more than 75)
 # The most quality a corrupted gem reaches (Gem.corrupted)
 CORRUPTED_GEM_QUALITY = 23
 # The totem gems that use another skill, and how a skill is said to be used by each.

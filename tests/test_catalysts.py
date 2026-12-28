@@ -56,7 +56,7 @@ def counts(result) -> dict:
 def test_what_a_catalyst_can_be():
     for kind in CATALYST_KINDS:
         CandidateBuild.model_validate({**BASE, "catalysts": [cat(kind)]})
-    for bad in (cat("Sibilant\n+5000 to maximum Life"), cat("Magic"), cat(quality=-50), cat(quality=0), cat(quality=500),
+    for bad in (cat("Sibilant\n+5000 to maximum Life"), cat("Magic"), cat(quality=-50), cat(quality=0), cat(quality=5000),
                 cat(slot="Belt"), cat(slot="Weapon 1"), cat(shown=["a\nb"]), cat(shown=["x" * 300])):
         with pytest.raises(ValueError):
             CandidateBuild.model_validate({**BASE, "catalysts": [bad]})
@@ -89,7 +89,20 @@ def test_a_catalyst_raises_the_lines_of_its_kind():
 
 
 @needs_pob
-def test_every_kind_raises_what_path_of_building_says():
+def test_kinds_and_tags_are_path_of_buildings():
+    import re
+
+    source = (engine.pob_dir / "src" / "Classes" / "Item.lua").read_text(encoding="utf-8")
+    ours = (server.Path(server.__file__).parent / "lua" / "catalyst.lua").read_text(encoding="utf-8")
+    names = re.findall(r'"([^"]+)"', re.search(r"catalystList = \{(.*?)\}", source, re.S)[1])
+    tags = [re.findall(r'"([^"]+)"', x) for x in re.findall(r"\{([^{}]*)\}", re.search(r"catalystTags = \{(.*?)\n\}", source, re.S)[1])]
+    entries = [re.findall(r'"([^"]+)"', x) for x in re.findall(r"\{( \"[^{}]*)\}", re.search(r"local LIST = \{(.*?)\n\}", ours, re.S)[1])]
+    assert [x.split(" Catalyst")[0] for x in names] == [e[0] for e in entries] == list(CATALYST_KINDS)
+    assert [sorted(x) for x in tags] == [sorted(e[1:]) for e in entries]
+
+
+@needs_pob
+def test_a_kind_raises_the_lines_with_its_tags():
     line = {"Flesh": "+100 to maximum Life", "Neural": "+100 to maximum Mana", "Carapace": "+50 to maximum Energy Shield",
             "Adaptive": "+30 to Intelligence"}
     stat = {"Flesh": "Life", "Neural": "Mana", "Carapace": "EnergyShield", "Adaptive": "Int"}
@@ -291,12 +304,49 @@ def test_a_catalyst_follows_its_ring_to_the_other_slot():
     assert of({**one, "slot": "Ring 2"}, {**two, "slot": "Ring 1"}) == [("Ring 2", "Flesh", 30, True)]
     loose = [{k: v for k, v in x.items() if k != "slot"} for x in (one, two)]
     assert of(*loose) == [("Ring 1", "Flesh", 30, True)] and of(*loose[::-1]) == [("Ring 2", "Flesh", 30, True)]
-    assert of({**one, "mods": ["+30 to Intelligence"]}, two) == of() == [("Ring 1", "Flesh", 30, None)]
+    new = {**one, "mods": ["+30 to Intelligence"]}
+    assert of(new, two) == of() == [("Ring 1", "Flesh", 30, None)]
+    # one catalyst stays one: its ring took it along, and the new ring in the old slot gets none
+    assert of(new, {**one, "slot": "Ring 2"}) == [("Ring 2", "Flesh", 30, True)]
+    assert of({k: v for k, v in new.items() if k != "slot"}, loose[0]) == [("Ring 2", "Flesh", 30, True)]
+    both = given.model_copy(update={"catalysts": [*given.catalysts, *CandidateBuild.model_validate(
+        {**BASE, "catalysts": [cat("Neural", 20, "Ring 2")]}).catalysts]})
+    got = server._version_catalysts(both, _version(items=[new, {**one, "slot": "Ring 2"}]))
+    assert [(c.slot, c.kind) for c in got] == [("Ring 1", "Neural"), ("Ring 2", "Flesh")]
+
+
+SHOWN = "30% increased Lightning Damage"
+
+
+def _shown_run():
+    """A run from a code with plain lines: they show the raised value."""
+    ring = {"base": "Gold Ring", "slot": "Ring 1", "mods": [SHOWN, "+60 to maximum Life"]}
+    mine = {**BASE, "name": "Mine", "items": [ring], "catalysts": [cat("Esh's", 30, "Ring 1", infused=True, shown=ring["mods"])]}
+    return SimpleNamespace(request={"mode": "improve"}, starter_build=server._compact(mine), run_id="r"), ring
+
+
+@needs_pob
+def test_another_line_changed_doesnt_raise_a_shown_line_again():
+    run, ring = _shown_run()
+    own, other = (server._with_starter_data(run, _version(items=[{**ring, "mods": [SHOWN, life]}]))
+                  for life in ("+60 to maximum Life", "+61 to maximum Life"))
+    assert own.catalysts[0].shown == ring["mods"] and other.catalysts[0].shown == [SHOWN]
+    assert (own.catalysts[0].infused, other.catalysts[0].infused) == (True, None)
+    assert dps(engine.score(own.to_driver())) == dps(engine.score(other.to_driver()))
+
+
+def test_a_piece_filled_in_from_the_best_build_keeps_its_own_catalyst():
+    run, ring = _shown_run()
+    best = server._with_starter_data(run, _version(items=[ring]))
+    sent = server._with_starter_data(run, _version())  # the round left the slot empty
+    assert sent.catalysts[0].infused is None
+    build, filled = server._with_best_gear(best.model_dump(by_alias=True, mode="json"), sent)
+    assert filled and server._with_starter_data(run, build).catalysts == best.catalysts
 
 
 def test_what_a_version_says_of_them():
     used = playability.catalyst_note([{"slot": "Amulet", "kind": "Sibilant", "quality": 20}])
-    assert used == ["Assumes: the imported build's catalysts, Sibilant 20% (Amulet)"] and playability.catalyst_note(None) == []
+    assert used == ["Assumes: an imported build's catalysts, Sibilant 20% (Amulet)"] and playability.catalyst_note(None) == []
     assert server._starter_notes(_run(), _version(), used) == []
     assert "one picked for this idea" in server._starter_notes(_run(), _version(main_skill={"name": "Comet"}), used)[0]
     assert used[0] in server._assumptions([], None, warnings=used)
@@ -355,4 +405,6 @@ def test_the_benchmarks_re_rolled_amulet_keeps_the_codes_kind():
     codes = [score(items, c)["xml"] for c in ([cat(quality=40)], [])]
     options = {**benchmark.retune_options(goal), "max_evaluations": 600, "top_n": 1}
     with_kind, without = (engine.optimize_xml(xml, options, None, goal.config, benchmark.reset_keys(goal))["variants"][0] for xml in codes)
+    for v in (with_kind, without):
+        assert engine.score_xml(v["xml"], goal.config)["stats"]["CombinedDPS"] == pytest.approx(v["objective"], rel=1e-6)
     assert "Catalyst: Sibilant\nCatalystQuality: 20" in with_kind["xml"] and "Catalyst:" not in without["xml"]

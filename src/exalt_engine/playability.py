@@ -29,8 +29,8 @@ LEAGUE_POINT_NOTE = (
 # the notes about an imported build's other tree jewels (tree_jewel_notes)
 TREE_JEWELS_USED = re.compile(r"Assumes: \d+ tree jewels? of the imported build, as rolled there: (.+)$")
 TREE_JEWELS_SAID = re.compile(r"(Assumes: )?\d+ tree jewels? of the imported build|of [^,].*, only the keystone it changes is counted")
-# starts the note about an imported build's catalysts (catalyst_note)
-CATALYSTS_USED = "Assumes: the imported build's catalysts, "
+# starts the note about catalysts (catalyst_note); only an imported build has them, but a build sent for a score is taken at its word
+CATALYSTS_USED = "Assumes: an imported build's catalysts, "
 PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
