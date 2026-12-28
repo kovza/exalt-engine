@@ -406,7 +406,7 @@ all of them). Add the `"exalt-engine"` entry inside its
   from Claude are open: quit those first.
 - **Use one route, not both:** with the extension on as well, every tool shows up twice. When the
   extension is installed and on, `uvx exalt-engine setup` takes the `"exalt-engine"` entry out of the
-  settings file, keeping the rest of the file. Without the extension, it leaves the entry alone.
+  settings file beside it, keeping the rest of the file. Without the extension, it leaves the entry alone.
 - **If it doesn't start:** its log is `mcp-server-exalt-engine.log`, in `~/Library/Logs/Claude` on a
   Mac (on Windows, in Claude Desktop's logs folder).
 

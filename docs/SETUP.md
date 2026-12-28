@@ -24,7 +24,8 @@ link if it isn't (the steps are in [AI-APPS.md](AI-APPS.md#claude-desktop)). Cla
 servers from its settings file, `claude_desktop_config.json`, so an `"exalt-engine"` entry there (from
 an earlier `setup`, or added by hand) works too. `setup` leaves it alone, unless the extension is
 installed and on: then the entry would run a second copy, so `setup` takes it out and keeps everything
-else in the file (`--dry-run` only says it would).
+else in the file (`--dry-run` only says it would). On Windows Claude can have more than one folder: an entry
+in another folder than the extension's stays, and `setup` says where both are.
 
 ## Setting it up by hand
 

@@ -526,7 +526,7 @@ def _claude_desktop_dirs(ctx: Context) -> tuple[Path, ...]:
     out = [usual]
     for p in (*_claude_named(local / "Claude-Data"), *packaged):
         try:
-            if _is_dir(p) and not any(q.exists() and p.samefile(q) for q in out):  # (one may be a link to another)
+            if _is_dir(p) and not any(_is_dir(q) and p.samefile(q) for q in out):  # (one may be a link to another)
                 out.append(p)
         except (OSError, RuntimeError):
             continue
@@ -817,8 +817,10 @@ class ClaudeDesktopClient:
         return [c for c in self.configs(ctx) if c.config_path(ctx).parent in on]
 
     def _folders_note(self, ctx: Context) -> str:
-        """Which folder has the extension, when Claude has more than one and not all of them do."""
-        have, folders = {root for root, _, _ in self._extensions(ctx)}, self._folders(ctx)
+        """Which folder has the extension (turned on, if one is), when Claude has more than one folder and not all
+        of them do."""
+        copies, folders = self._extensions(ctx), self._folders(ctx)
+        have = {root for root, _, on in copies if on} or {root for root, _, _ in copies}
         if not have or all(f in have for f in folders):
             return ""
         beside = [c.config_path(ctx) for c in self._beside_extension(ctx)]
@@ -852,7 +854,8 @@ class ClaudeDesktopClient:
         return ("unreadable", problem) if f'"{SERVER_NAME}"'.encode() in raw else ("none", "")
 
     def _take_out_old_entry(self, ctx: Context, dry_run: bool, remove: bool) -> tuple[str, tuple[str, ...], bool]:
-        """Remove our entry from its settings files (unless `remove`, only beside the extension): (state, notes, changed), state being the worst of theirs:
+        """Remove our entry from its settings files (only beside the extension, unless `remove`): (state, notes,
+        changed), state being the worst of theirs:
         "none" (there was none), "done", "manual" (the user has to do it by hand) or "fail"."""
         done = [self._take_out_of(ctx, c, dry_run, remove)
                 for c in (self.configs(ctx) if remove else self._beside_extension(ctx))]

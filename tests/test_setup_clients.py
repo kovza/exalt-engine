@@ -1338,3 +1338,16 @@ def test_two_names_of_one_windows_folder_count_once(tmp_path):
         pytest.skip("can't make links here")
     ctx = make_ctx(tmp_path, "win32", {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")})
     assert sc._claude_desktop_dirs(ctx) == (usual,)
+
+
+def test_an_entry_beside_a_copy_that_is_off_is_named(tmp_path):
+    env = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    usual, data = tmp_path / "Roaming" / "Claude", tmp_path / "Local" / PACKAGE_DIRS[0]
+    put_extension(usual, on=False)
+    put_extension(data, on=True)
+    path = usual / "claude_desktop_config.json"
+    path.write_text(json.dumps({"mcpServers": {"exalt-engine": entry()}}), encoding="utf-8")
+    before = tree(tmp_path)
+    out = run_main(make_ctx(tmp_path, "win32", env))[1]
+    assert tree(tmp_path) == before and "+ Claude Desktop   extension installed" in out
+    assert f"the extension is in {data}." in out and f"entry in {path} is left alone" in out
