@@ -70,9 +70,9 @@ Each build gets two numbers: **as played** (its own gear) and **re-tuned** (run 
 optimizer, with the same gear rules as a tuning run: mid rolls, and 20% quality on rare
 weapons and armour; an item that grants the main skill stays as it is). Results compare against the
 re-tuned number, which is like-for-like for rares, uniques and gems. Jewels in the tree, flasks,
-charms, swap gear and corrupted gem levels (21+) keep their real values (runes and soul cores count as
-played; re-tuned fills the sockets by the rule every build follows, described in [HOW-IT-WORKS.md](HOW-IT-WORKS.md#the-build-card)), which a tuning run's
-builds can't have, so a meta build's re-tuned number can still be a little high. `benchmark.json` keeps only numbers, names and sources,
+charms, swap gear and corrupted gems keep their real values (runes and soul cores count as
+played; re-tuned fills the sockets by the rule every build follows, described in [HOW-IT-WORKS.md](HOW-IT-WORKS.md#the-build-card)), which only a tuning
+run started from that build has (its jewels and corrupted gems), so a meta build's re-tuned number can still be a little high. `benchmark.json` keeps only numbers, names and sources,
 never the codes. When Path of Building, the tree, the goal or the test set changes, results say
 the benchmark is stale until you run the command again. A result at least 2.5 times the best
 re-tuned meta build of its ascendancy (or class) is marked "verify".

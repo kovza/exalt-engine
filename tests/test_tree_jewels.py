@@ -1,0 +1,309 @@
+"""An imported build's own tree jewels and corrupted gems (build_format.py: tree_jewels, corrupted; lua/jewels.lua)."""
+
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from exalt_engine import playability, server
+from exalt_engine.build_format import CandidateBuild
+from exalt_engine.optimize import apply_variant
+from exalt_engine.pob import PobEngine
+from exalt_engine.pob_import import import_pob_xml
+
+engine = PobEngine()
+needs_pob = pytest.mark.skipif(
+    not (engine.pob_dir / "src" / "HeadlessWrapper.lua").is_file(), reason="run scripts/setup_pob.sh first"
+)
+
+SOCKET, FAR = 34483, 11753
+VOICES_SOCKETS = (62152, 26178, 23960, 39087)  # the Sinister sockets four of them open
+BASE = {"name": "x", "class": "Sorceress", "ascendancy": "Stormweaver", "level": 93, "why": "1",
+        "main_skill": {"name": "Spark"}, "passives": [SOCKET]}
+SPELL = {"rarity": "RARE", "base": "Sapphire", "lines": ["10% increased Spell Damage"]}
+VOICES = {"socket": SOCKET, "rarity": "UNIQUE", "name": "Voices", "base": "Sapphire", "corrupted": True,
+          "lines": ["Allocates 4 Sinister Jewel sockets"]}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _close():
+    yield
+    engine.close()
+
+
+def payload(jewels=(), **over) -> dict:
+    return CandidateBuild.model_validate({**BASE, "tree_jewels": list(jewels), **over}).to_driver()
+
+
+def dps(result) -> float:
+    return result["stats"]["TotalDPS"]
+
+
+def counted(result) -> dict:
+    return {j["socket"]: j["counted"] for j in result.get("treeJewels") or []}
+
+
+# --- the build format ------------------------------------------------------------------------------------
+
+
+def test_what_a_tree_jewel_and_a_corrupted_gem_can_be():
+    good = {"socket": SOCKET, **SPELL}
+    CandidateBuild.model_validate({**BASE, "tree_jewels": [good]})
+    split = {"jewel": "Split Personality", "of": "Shadow", "socket": SOCKET}
+    for bad in ([good, good], [{**good, "name": "Mine"}], [{**good, "rarity": "UNIQUE"}], [{**good, "rarity": "NORMAL"}],
+                [{**good, "lines": []}], [{**good, "lines": ["CatalystQuality: 20"]}], [{**good, "lines": ["a\nb"]}],
+                [{**good, "lines": ["{range:1}10% increased Spell Damage"]}], [{**good, "lines": ["x" * 300]}],
+                [{**good, "rarity": "UNIQUE", "name": "From Nothing", "base": "Diamond"}]):
+        with pytest.raises(ValueError):
+            CandidateBuild.model_validate({**BASE, "tree_jewels": bad})
+    with pytest.raises(ValueError, match="socket of its own"):
+        CandidateBuild.model_validate({**BASE, "tree_jewels": [good], "path_jewels": [split]})
+    for level, quality, corrupted in ((21, 20, 0), (20, 24, 1), (20, 20, 3)):
+        with pytest.raises(ValueError):
+            CandidateBuild.model_validate({**BASE, "main_skill": {
+                "name": "Spark", "level": level, "quality": quality, "corrupted": corrupted}})
+
+
+def test_only_a_corrupted_gem_says_so_to_the_driver():
+    gems = payload(main_skill={"name": "Spark", "corrupted": 0, "supports": ["Arcane Surge"]})["skills"][0]["gems"]
+    assert gems[0]["corrupted"] == 0 and "corrupted" not in gems[1]  # 0 is corrupted, with its level as it was
+    assert "tree_jewels" not in payload()
+
+
+def test_a_build_written_by_hand_has_neither():
+    build = CandidateBuild.model_validate({
+        **BASE, "tree_jewels": [{"socket": SOCKET, **SPELL}],
+        "main_skill": {"name": "Spark", "quality": 23, "corrupted": 1, "supports": [
+            {"name": "Arcane Surge", "level": 1, "quality": 22, "corrupted": 0}]},
+        "other_skills": [{"gems": [{"name": "Frost Bomb", "quality": 10, "corrupted": -1}]}]})
+    plain = build.without_import_only()
+    assert plain.tree_jewels == [] and server._corrupted_gems(plain) == []
+    assert (plain.main_skill.quality, plain.main_skill.supports[0].quality, plain.other_skills[0].gems[0].quality) == (20, 20, 10)
+    kept = build.without_import_only(only_sets=True)
+    assert kept.tree_jewels == build.tree_jewels and len(server._corrupted_gems(kept)) == 3
+
+
+# --- the driver ------------------------------------------------------------------------------------------
+
+
+@needs_pob
+def test_a_jewel_counts_in_its_own_socket_only():
+    bare = engine.score(payload())
+    one = engine.score(payload([{"socket": SOCKET, **SPELL}]))
+    assert dps(one) > dps(bare) and counted(one) == {SOCKET: True} and "increased Spell Damage" in one["xml"]
+    # its socket isn't taken: nothing counts, the code doesn't show it, and the result says so
+    lost = engine.score(payload([{"socket": FAR, **SPELL}]))
+    assert dps(lost) == dps(bare) and counted(lost) == {FAR: False} and "increased Spell Damage" not in lost["xml"]
+    notes = playability.tree_jewel_notes(lost["treeJewels"])
+    assert len(notes) == 1 and "isn't counted" in notes[0]
+    # and nothing stays for the next build
+    assert dps(engine.score(payload())) == dps(bare) and "treeJewels" not in engine.score(payload())
+
+
+@needs_pob
+def test_only_lines_a_rare_jewel_can_have_count():
+    def score(*lines, **over):
+        return engine.score(payload([{"socket": SOCKET, **SPELL, "lines": list(lines), **over}]))
+
+    fake = score("10% increased Spell Damage", "500% increased Spell Damage", "+5 to Level of all Spell Skills")
+    assert dps(fake) == dps(score("10% increased Spell Damage"))
+    assert any("lines left out" in w and "500%" in w and "Level of all" in w for w in fake["warnings"])
+    # nothing left, a base that isn't a jewel, one only uniques have
+    for jewel in ({"lines": ["500% increased Spell Damage"]}, {"base": "Leather Belt"}, {"base": "Nowhere"},
+                  {"base": "Timeless Jewel"}):
+        got = engine.score(payload([{"socket": SOCKET, **SPELL, **jewel}]))
+        assert not got.get("treeJewels") and any("isn't counted" in w for w in got["warnings"]), jewel
+    for socket in (1, 54447):  # no such passive; one that isn't a socket
+        got = engine.score(payload([{"socket": socket, **SPELL}]))
+        assert any("can't go in socket" in w for w in got["warnings"])
+
+
+@needs_pob
+def test_only_a_uniques_own_lines_and_values_count():
+    spirit = {"socket": SOCKET, "rarity": "UNIQUE", "name": "Grand Spectrum", "base": "Emerald",
+              "lines": ["2% increased Spirit per socketed Grand Spectrum"]}
+    plain = engine.score(payload())["stats"]["Spirit"]
+    assert engine.score(payload([spirit]))["stats"]["Spirit"] > plain
+    for bad in ({"lines": ["60% increased Spirit per socketed Grand Spectrum"]}, {"base": "Ruby"},
+                {"name": "Nothing Of The Kind"}, {"lines": ["10% increased Spell Damage"]}):
+        got = engine.score(payload([{**spirit, **bad}]))
+        assert got["stats"]["Spirit"] == plain and any("isn't counted" in w for w in got["warnings"]), bad
+
+
+@needs_pob
+def test_voices_opens_its_sockets_and_only_those():
+    beside = [{"socket": s, **SPELL} for s in (*VOICES_SOCKETS, 3367)]
+    four = engine.score(payload([VOICES, *beside]))
+    assert counted(four) == {SOCKET: True, **{s: True for s in VOICES_SOCKETS}, 3367: False}
+    two = engine.score(payload([{**VOICES, "lines": ["Allocates 2 Sinister Jewel sockets"]}, *beside]))
+    assert sum(counted(two).values()) == 3 and dps(four) > dps(two)
+    # without Voices they are closed, and it is one per character
+    assert not any(counted(engine.score(payload(beside))).values())
+    twice = engine.score(payload([VOICES, {**VOICES, "socket": FAR}], passives=[SOCKET, FAR]))
+    assert any("only 1 of it" in w for w in twice["warnings"])
+
+
+@needs_pob
+def test_the_lichs_socket_holds_a_jewel():
+    lich = {"class": "Witch", "ascendancy": "Lich", "passives": ["Crystalline Phylactery"]}
+    got = engine.score(payload([{"socket": 17788, **SPELL}], **lich))
+    assert counted(got) == {17788: True} and dps(got) > dps(engine.score(payload(**lich)))
+
+
+@needs_pob
+def test_a_timeless_jewel_says_what_isnt_counted():
+    tragedy = {"socket": SOCKET, "rarity": "UNIQUE", "name": "Heroic Tragedy", "base": "Timeless Jewel", "lines": [
+        "Remembrancing 5000 songworthy deeds by the line of Medved", "Passives in radius are Conquered by the Kalguur", "Historic"]}
+    notes = playability.tree_jewel_notes(engine.score(payload([tragedy]))["treeJewels"])
+    assert len(notes) == 2 and "only the keystone" in notes[1] and all(playability.says_tree_jewels(n) for n in notes)
+    assert playability.needed_jewels(notes) == ["Heroic Tragedy"]
+
+
+@needs_pob
+def test_a_corrupted_gem_plays_at_its_level():
+    def spark(**gem):
+        return engine.score(payload(main_skill={"name": "Spark", "level": 20, "quality": 20, **gem}))
+
+    plain, same, up, down = (dps(spark(**g)) for g in ({}, {"corrupted": 0}, {"corrupted": 1}, {"corrupted": -1}))
+    assert down < plain == same < up
+    more = import_pob_xml(spark(quality=23, corrupted=1)["xml"]).build["main_skill"]
+    assert (more["level"], more["quality"], more["corrupted"]) == (20, 23, 1)
+
+
+@needs_pob
+def test_the_driver_never_writes_to_its_payload_and_a_kept_build_scores_the_same_again():
+    build = CandidateBuild.model_validate({
+        **BASE, "tree_jewels": [VOICES, {"socket": VOICES_SOCKETS[0], **SPELL}, {"socket": 3367, **SPELL}],
+        "main_skill": {"name": "Spark", "quality": 23, "corrupted": 1}})
+    sent = build.to_driver()
+    before = copy.deepcopy(sent)
+    first = engine.score(sent)
+    assert sent == before
+    saved = CandidateBuild.model_validate(json.loads(build.model_dump_json(by_alias=True)))
+    assert saved == build and dps(engine.score(saved.to_driver())) == dps(first)
+    # scored, exported and imported again, it is the same build (without the jewel that didn't count)
+    again = import_pob_xml(first["xml"])
+    assert {j.socket for j in again.candidate().tree_jewels} == {SOCKET, VOICES_SOCKETS[0]}
+    assert dps(engine.score(again.candidate().to_driver())) == pytest.approx(dps(first), rel=0.005)
+    assert dps(engine.score_xml(first["xml"])) == pytest.approx(dps(first), rel=0.005)
+
+
+# --- the import ------------------------------------------------------------------------------------------
+
+
+def _import(jewels: str = "", items: str = "", gem: str = 'level="20" quality="20"'):
+    xml = f"""<PathOfBuilding2><Build ascendClassName="Stormweaver" className="Sorceress" level="93" mainSocketGroup="1"/>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="7" ascendClassId="1" nodes="54447,{SOCKET},{FAR}">
+<Sockets>{jewels}</Sockets></Spec></Tree>
+<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1">
+<Gem nameSpec="Spark" skillId="SparkPlayer" enabled="true" {gem}/></Skill></SkillSet></Skills>
+<Items activeItemSet="1">{items}<ItemSet id="1"/></Items></PathOfBuilding2>"""
+    return import_pob_xml(xml)
+
+
+def test_the_import_keeps_jewels_as_rolled():
+    rare = '<Item id="5">Rarity: RARE\nSomeone Special\nSapphire\nImplicits: 0\n{range:0.5}(5-15)% increased Spell Damage\n</Item>'
+    versions = ('<Item id="6">Rarity: UNIQUE\nVoices\nSapphire\nVariant: 2 Sinister Sockets\nVariant: 3 Sinister Sockets\n'
+                "Selected Variant: 2\nImplicits: 0\n{variant:1}Allocates 2 Sinister Jewel sockets\n"
+                "{variant:2}Allocates 3 Sinister Jewel sockets\nCorrupted\n</Item>")
+    got = _import(f'<Socket nodeId="{SOCKET}" itemId="5"/><Socket nodeId="{FAR}" itemId="6"/>', rare + versions)
+    assert [j.model_dump(exclude_none=True) for j in got.candidate().tree_jewels] == [
+        {"socket": SOCKET, **SPELL, "corrupted": False},
+        {"socket": FAR, "rarity": "UNIQUE", "name": "Voices", "base": "Sapphire", "corrupted": True,
+         "lines": ["Allocates 3 Sinister Jewel sockets"]}]
+    assert "Someone Special" not in json.dumps(got.build)  # a rare's name is a stranger's text
+    # two in one socket: the first; one in a socket nothing opens isn't kept
+    two = _import(f'<Socket nodeId="{SOCKET}" itemId="5"/><Socket nodeId="{SOCKET}" itemId="6"/><Socket nodeId="62152" itemId="5"/>',
+                  rare + versions)
+    assert [j.base for j in two.candidate().tree_jewels] == ["Sapphire"]
+    assert any("sockets aren't taken" in w for w in two.warnings)
+
+
+@pytest.mark.parametrize("gem, want", [
+    ('level="20" quality="23" corrupted="true" corruptLevel="1"', (20, 23, 1)),
+    ('level="20" quality="20" corrupted="true" corruptLevel="0"', (20, 20, 0)),
+    ('level="20" quality="20" corrupted="true" corruptLevel="nil"', (20, 20, 0)),
+    ('level="20" quality="20" corrupted="true" corruptLevel="-1"', (20, 20, -1)),
+    ('level="21" quality="20" corrupted="true"', (20, 20, 1)),  # an older code's
+    ('level="20" quality="20" corrupted="false" corruptLevel="1"', (20, 20, None)),
+    ('level="20" quality="20" corrupted="nil" corruptLevel="nil"', (20, 20, None)),
+    ('level="21" quality="23"', (20, 20, None)),
+])
+def test_the_import_keeps_a_corrupted_gem(gem, want):
+    got = _import(gem=gem).candidate().main_skill
+    assert (got.level, got.quality, got.corrupted) == want
+
+
+# --- a run's versions ------------------------------------------------------------------------------------
+
+MINE = {**BASE, "name": "Mine", "tree_jewels": [{"socket": SOCKET, **SPELL}],
+        "main_skill": {"name": "Spark", "quality": 23, "corrupted": 1, "supports": [
+            {"name": "Arcane Surge", "level": 1, "quality": 23, "corrupted": 0}]},
+        "other_skills": [{"gems": [{"name": "Frost Bomb", "quality": 20, "corrupted": 1}]}, {"gems": ["Archmage"]}]}
+
+
+def _run(mode="improve"):
+    return SimpleNamespace(request={"mode": mode}, starter_build=server._compact(MINE))
+
+
+def _version(**over):
+    return CandidateBuild.model_validate({**BASE, "name": "V", "other_skills": [{"gems": ["Frost Bomb"]}], **over})
+
+
+@pytest.mark.parametrize("mode", ["improve", "refine-meta"])
+def test_a_version_gets_the_starters_jewels_and_corrupted_gems(mode):
+    got = server._with_starter_data(_run(mode), _version(main_skill={"name": "Spark", "supports": ["Arcane Surge"]}))
+    assert [j.socket for j in got.tree_jewels] == [SOCKET]
+    assert server._corrupted_gems(got) == [("Spark", 1), ("Arcane Surge", 0), ("Frost Bomb", 1)]
+    assert (got.main_skill.quality, got.main_skill.supports[0].quality) == (23, 23)
+    server._check_realistic(got)  # (23% is what a corrupted gem can have)
+    assert server._starter_notes(_run(mode), got) == []
+    # what was written by hand is taken out first, and an open run has none
+    written = _version(tree_jewels=[{"socket": FAR, **SPELL}], main_skill={"name": "Comet", "corrupted": 1, "quality": 23})
+    got = server._with_starter_data(_run(mode), written)
+    assert [j.socket for j in got.tree_jewels] == [SOCKET] and server._corrupted_gems(got) == [("Frost Bomb", 1)]
+    assert got.main_skill.quality == 20
+    notes = server._starter_notes(_run(mode), got)
+    assert "Spark (+1 level)" in notes[0] and "picked for this idea" in notes[1]
+    opened = server._with_starter_data(_run("open"), written)
+    assert opened.tree_jewels == [] and server._corrupted_gems(opened) == []
+    assert "tree jewels and gem corruption" in server._import_only_dropped(written, opened)[0]
+
+
+def test_another_class_gets_no_jewels_and_each_gem_goes_once():
+    other = server._with_starter_data(_run(), _version(**{"class": "Witch", "ascendancy": None}))
+    assert other.tree_jewels == [] and server._corrupted_gems(other) == []
+    twice = server._with_starter_data(_run(), _version(other_skills=[{"gems": ["Frost Bomb"]}, {"gems": ["Frost Bomb"]}]))
+    assert server._corrupted_gems(twice) == [("Spark", 1), ("Frost Bomb", 1)]
+
+
+def test_the_original_may_be_sent_with_a_miscopied_jewel_line():
+    run, wrong = _run(), copy.deepcopy(MINE)
+    wrong["tree_jewels"][0]["lines"] = ["15% increased Spell Damage"]
+    kept = server._check_original(run, CandidateBuild.model_validate(wrong))
+    assert kept.tree_jewels[0].lines == SPELL["lines"]
+    with pytest.raises(server.ToolError):
+        server._check_original(run, CandidateBuild.model_validate({**MINE, "passives": [FAR]}))
+
+
+def test_gem_limits_without_corruption_stay():
+    with pytest.raises(server.ToolError, match="at most 20%"):
+        server._check_realistic(_version(main_skill={"name": "Spark", "quality": 23}))
+
+
+@needs_pob
+@pytest.mark.slow
+@pytest.mark.parametrize("weapon_set", [None, 2])
+def test_the_optimizer_keeps_the_jewels_and_the_corrupted_gem(weapon_set):
+    items = [{"base": "Withered Wand", "slot": "Weapon 1"}, {"base": "Withered Wand", "slot": "Weapon 1 Swap"}]
+    build = CandidateBuild.model_validate({**MINE, "items": items, "weapon_set": weapon_set})
+    result = engine.optimize(build.to_driver(), {"max_evaluations": 400, "top_n": 1})
+    variant = result["variants"][0]
+    best = apply_variant(build, variant)
+    assert best.tree_jewels == build.tree_jewels
+    assert (best.main_skill.level, best.main_skill.quality, best.main_skill.corrupted) == (20, 23, 1)
+    assert ("Arcane Surge", 0) not in server._corrupted_gems(best) or "Arcane Surge" in variant["main_supports"]
+    # the search's number is the one the build scores on its own, so it had the same jewels and gems
+    again = engine.score(best.to_driver())
+    assert again["stats"]["CombinedDPS"] == pytest.approx(variant["objective"], rel=1e-6) and counted(again) == {SOCKET: True}

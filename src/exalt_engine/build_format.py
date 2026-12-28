@@ -8,7 +8,7 @@ with stat targets, optional PoB config, and a short "why this breaks the game".
 from __future__ import annotations
 
 import re
-from typing import Literal, Union
+from typing import Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -35,11 +35,18 @@ MAX_PASSIVES = 160
 # counts too)
 MAX_SET_PASSIVES = 60
 
+# Tree jewels an imported build keeps, and the lines of one (rares have 4, 5 when corrupted, and one more from corruption)
+MAX_TREE_JEWELS = 24
+MAX_JEWEL_LINES = 12
+MAX_MOD_CHARS = 200  # one line of an item
+
 # Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
 # "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
-IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels")
+IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels", "tree_jewels")
 IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets", "totem")
+# The most quality a corrupted gem reaches (Gem.corrupted)
+CORRUPTED_GEM_QUALITY = 23
 # The totem gems that use another skill, and how a skill is said to be used by each.
 TOTEM_GEMS = {"Ancestral Warrior Totem": "used by", "Spell Totem": "cast by", "Mortar Cannon": "fired by"}
 
@@ -79,19 +86,36 @@ def _gem_name(value: str) -> str:
     return value
 
 
+CORRUPTED_TEXT = ("Set by the importer only: the gem is corrupted, and this is the level corruption gave (1), took (-1) or left as "
+                  "it was (0). `level` is the level without it.")
+
+
 class Gem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80, description="Exact gem name, e.g. 'Spark' or 'Controlled Destruction'.")
     level: int = Field(20, ge=1, le=40)
     quality: int = Field(0, ge=0, le=30)
+    corrupted: int | None = Field(None, ge=-2, le=2, description=CORRUPTED_TEXT)
 
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
         return _gem_name(v)
 
+    @model_validator(mode="after")
+    def _in_play(self) -> "Gem":
+        return _check_corrupted(self)
+
 
 GemRef = Union[str, Gem]
+
+
+def _check_corrupted(gem: Any) -> Any:
+    """What a corrupted gem can be: its level before the corruption within what gems reach, and 23% quality at most."""
+    if gem.corrupted is not None and (gem.level > GEM_LEVEL_IN_PLAY or gem.quality > CORRUPTED_GEM_QUALITY):
+        raise ValueError(f"a corrupted gem is at most level {GEM_LEVEL_IN_PLAY} (before the level corruption gives) and "
+                         f"{CORRUPTED_GEM_QUALITY}% quality")
+    return gem
 
 
 def _as_gem(ref: GemRef, default_level: int) -> Gem:
@@ -109,6 +133,11 @@ class Totem(BaseModel):
     name: Literal["Ancestral Warrior Totem", "Spell Totem", "Mortar Cannon"]
     level: int = Field(20, ge=1, le=40)
     quality: int = Field(0, ge=0, le=30)
+    corrupted: int | None = Field(None, ge=-2, le=2, description=CORRUPTED_TEXT)
+
+    @model_validator(mode="after")
+    def _in_play(self) -> "Totem":
+        return _check_corrupted(self)
 
 
 class MainSkill(BaseModel):
@@ -116,9 +145,14 @@ class MainSkill(BaseModel):
     name: str = Field(min_length=1, max_length=80, description="Active skill gem name.")
     level: int = Field(20, ge=1, le=40)
     quality: int = Field(0, ge=0, le=30)
+    corrupted: int | None = Field(None, ge=-2, le=2, description=CORRUPTED_TEXT)
     supports: list[GemRef] = Field(default_factory=list, max_length=8, description="Support gem names (or {name, level}); supports default to level 1.")
     full_dps: bool | None = Field(None, description="Set by the importer only (Path of Building's 'Include in Full DPS').")
     totem: Totem | None = Field(None, description="Set by the importer only: the totem gem that uses this skill in the player's place.")
+
+    @model_validator(mode="after")
+    def _in_play(self) -> "MainSkill":
+        return _check_corrupted(self)
 
     @field_validator("name")
     @classmethod
@@ -229,6 +263,40 @@ class PathJewel(BaseModel):
         return self  # (From Nothing's keystone is checked by the driver, against Path of Building's own list)
 
 
+class TreeJewel(BaseModel):
+    """A tree jewel of an imported build, as rolled, in its socket. Path of Building's data decides which of its lines
+    count (lua/jewels.lua)."""
+
+    model_config = ConfigDict(extra="forbid")
+    socket: int = Field(ge=0, description="Node id of the jewel socket it is in.")
+    rarity: Literal["UNIQUE", "RARE", "MAGIC"]
+    base: str = Field(min_length=1, max_length=60)
+    name: str | None = Field(None, max_length=60, description="A unique's name.")
+    lines: list[str] = Field(min_length=1, max_length=MAX_JEWEL_LINES)
+    corrupted: bool = False
+
+    @field_validator("base", "name")
+    @classmethod
+    def _text(cls, v: str | None) -> str | None:
+        return None if v is None else _single_line(v, "jewel text")
+
+    @field_validator("lines")
+    @classmethod
+    def _lines(cls, v: list[str]) -> list[str]:
+        lines = [_single_line(x, "jewel line") for x in v]
+        if bad := next((x for x in lines if len(x) > MAX_MOD_CHARS or _ITEM_PROPERTY.match(x)), None):
+            raise ValueError(f"'{bad[:60]}' isn't a line a jewel can have")
+        return lines
+
+    @model_validator(mode="after")
+    def _named(self) -> "TreeJewel":
+        if (self.rarity == "UNIQUE") != bool(self.name):
+            raise ValueError("a unique jewel needs its name, and another has none")
+        if self.name in PATH_JEWELS:
+            raise ValueError(f"{self.name} goes in path_jewels")
+        return self
+
+
 class CandidateBuild(BaseModel):
     """A build idea to test. Names must match PoB/game names exactly (use the search tools)."""
 
@@ -283,6 +351,18 @@ class CandidateBuild(BaseModel):
         description="Set by the importer only: the build's From Nothing and Split Personality jewels, which let it "
         "take passives without a path to them. Each still costs a point, and the jewel's socket must stay in "
         "`passives`.")
+
+    tree_jewels: list[TreeJewel] = Field(
+        default_factory=list, max_length=MAX_TREE_JEWELS,
+        description="Set by the importer only: the build's other tree jewels, as rolled. One counts only while its socket is "
+        "taken in `passives`, or an item or another jewel grants the socket.")
+
+    @model_validator(mode="after")
+    def _one_jewel_each(self) -> "CandidateBuild":
+        sockets = [j.socket for j in (*self.path_jewels, *self.tree_jewels)]
+        if len(set(sockets)) < len(sockets):
+            raise ValueError("each tree jewel needs a socket of its own")
+        return self
 
     @field_validator("path_jewels")
     @classmethod
@@ -342,14 +422,14 @@ class CandidateBuild(BaseModel):
         groups = [
             {
                 "main": True,
-                "gems": ([Gem(**main.totem.model_dump()).model_dump()] if main.totem else [])
-                + [Gem(name=main.name, level=main.level, quality=main.quality).model_dump()]
-                + [_as_gem(s, SUPPORT_DEFAULT_LEVEL).model_dump() for s in main.supports],
+                "gems": ([_gem_out(Gem(**main.totem.model_dump()))] if main.totem else [])
+                + [_gem_out(main)]
+                + [_gem_out(_as_gem(s, SUPPORT_DEFAULT_LEVEL)) for s in main.supports],
             }
         ]
         for group in self.other_skills:
             gems = [
-                _as_gem(g, ACTIVE_DEFAULT_LEVEL if i == 0 else SUPPORT_DEFAULT_LEVEL).model_dump()
+                _gem_out(_as_gem(g, ACTIVE_DEFAULT_LEVEL if i == 0 else SUPPORT_DEFAULT_LEVEL))
                 for i, g in enumerate(group.gems)
             ]
             groups.append({"main": False, "gems": gems, **_skill_sets(group)})
@@ -371,6 +451,7 @@ class CandidateBuild(BaseModel):
             **({"set1_passives": list(self.set1_passives)} if self.set1_passives else {}),
             **({"set2_passives": list(self.set2_passives)} if self.set2_passives else {}),
             **({"path_jewels": [j.model_dump() for j in self.path_jewels]} if self.path_jewels else {}),
+            **({"tree_jewels": [j.model_dump(exclude_none=True) for j in self.tree_jewels]} if self.tree_jewels else {}),
         }
 
     def two_sets(self) -> bool:
@@ -380,16 +461,41 @@ class CandidateBuild(BaseModel):
 
     def without_import_only(self, only_sets: bool = False) -> "CandidateBuild":
         """The build without the fields only the importer sets (a build written by hand never has them). only_sets:
-        only the weapon-set data goes (an imported build's tree still needs its jewels, and its totem its skill)."""
+        only the weapon-set data goes (an imported build's tree still needs its jewels, its totem its skill, and its other
+        jewels and corrupted gems are its own)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            if not (only_sets and key in ("path_jewels", "weapon_set")):
+            if not (only_sets and key in ("path_jewels", "tree_jewels", "weapon_set")):
                 data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:
                 if not (only_sets and key == "totem"):
                     group.pop(key, None)
+        if not only_sets:
+            for gem in _gems_of(data):
+                uncorrupt(gem)
         return CandidateBuild.model_validate(data)
+
+
+def _gem_out(gem: Gem | MainSkill) -> dict:
+    """A gem for the driver ("corrupted" only when it is)."""
+    out = {"name": gem.name, "level": gem.level, "quality": gem.quality}
+    return out if gem.corrupted is None else {**out, "corrupted": gem.corrupted}
+
+
+def _gems_of(build: dict) -> list[dict]:
+    """Every gem of a dumped build that is more than a name."""
+    main = build["main_skill"]
+    gems = [main, main.get("totem"), *main.get("supports", [])]
+    for group in build.get("other_skills", []):
+        gems += group.get("gems", [])
+    return [g for g in gems if isinstance(g, dict)]
+
+
+def uncorrupt(gem: dict) -> None:
+    """A dumped gem as it is without its corruption: no level from it, and quality no higher than 20%."""
+    if gem.pop("corrupted", None) is not None:
+        gem["quality"] = min(gem.get("quality", 0), GEM_QUALITY_IN_PLAY)
 
 
 def _skill_sets(group: MainSkill | SkillGroup) -> dict:

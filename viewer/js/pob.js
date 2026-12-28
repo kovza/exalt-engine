@@ -375,6 +375,13 @@ export function parseSkillSource(source) {
   return { kind: 'other', label: idx >= 0 ? source.slice(idx + 1) : source };
 }
 
+/** The level a gem plays at: a corrupted one's own level with what the corruption gave or took. */
+function gemLevel(el) {
+  const level = intAttr(el, 'level', 0);
+  if (!boolAttr(el, 'corrupted', false)) return level; // (an uncorrupted gem can carry corruptLevel too)
+  return Math.max(1, level + Math.max(-2, Math.min(2, intAttr(el, 'corruptLevel', 0))));
+}
+
 function parseGem(el) {
   const gemId = attr(el, 'gemId');
   const skillId = attr(el, 'skillId');
@@ -382,7 +389,7 @@ function parseGem(el) {
     name: gemDisplayName(attr(el, 'nameSpec'), gemId, skillId),
     gemId,
     skillId,
-    level: intAttr(el, 'level', 0),
+    level: gemLevel(el),
     quality: intAttr(el, 'quality', 0),
     enabled: boolAttr(el, 'enabled', true),
     support: isSupportGem(gemId, skillId),

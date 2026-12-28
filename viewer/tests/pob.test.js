@@ -103,6 +103,15 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
   <Notes>^7Hello ^xFF0000world</Notes>
 </PathOfBuilding2>`;
 
+await test('a corrupted gem shows the level it plays at', () => {
+  const levels = [['true', '1', 21], ['true', '-1', 19], ['true', '0', 20], ['true', 'nil', 20], ['true', '99', 22],
+    ['false', '1', 20], ['nil', '1', 20]];
+  for (const [corrupted, change, want] of levels) {
+    const xml = XML.replace('level="20" quality="20"', `level="20" quality="20" corrupted="${corrupted}" corruptLevel="${change}"`);
+    eq(parseBuild(parseXml(xml)).skills.groups[1].gems[0].level, want);
+  }
+});
+
 await test('normalizeInput trims and strips whitespace', () => {
   eq(normalizeInput('  ab c\n d  '), 'abcd');
 });

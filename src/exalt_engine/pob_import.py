@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from . import pobcode
-from .build_format import (GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_PASSIVES, MAX_RUNES_PER_ITEM,
-                           MAX_SET_PASSIVES, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SPLIT_PERSONALITY_CLASSES,
+from .build_format import (CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_JEWEL_LINES,
+                           MAX_PASSIVES, MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SPLIT_PERSONALITY_CLASSES,
                            TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
@@ -263,6 +263,7 @@ class _ModLine:
     flags: set[str]
     range: float | None
     implicit: bool
+    scale: float = 1.0  # what corruption multiplied its rolled values by
 
 
 @dataclass
@@ -344,6 +345,9 @@ def _id_list(spec: str) -> set[int]:
 # Tree jewels that let passives be taken without a path to them
 _FROM_NOTHING = re.compile(r"passives in radius of (.+?) can be allocated without being connected to your tree", re.I)
 _SPLIT_PERSONALITY = re.compile(r"can allocate passive skills from the (\w+)'s starting point", re.I)
+# Lines that take a socket on the tree without a passive point
+_GRANTS_SOCKETS = re.compile(r"allocates \d+ sinister jewel sockets?$", re.I)
+_ALLOCATES = re.compile(r"allocates (\D+)$", re.I)
 _NO_PATH_NEEDED = re.compile(r"can be allocated without being connected to your tree", re.I)
 
 
@@ -447,14 +451,58 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
     )
 
 
+_ALT_VARIANTS = ("Selected Alt Variant", *(f"Selected Alt Variant {n}" for n in ("Two", "Three", "Four", "Five")))
+
+
+def _chosen_lines(text: str, el: ET.Element) -> str:
+    """An item's text with only the lines its chosen version and variants have. Path of Building's own copy of a unique
+    lists every one it can have (Item.lua CheckModLineVariant)."""
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    props: dict[str, list[str]] = {}
+    for ln in lines:
+        key, colon, value = ln.partition(":")
+        if colon and not ln.startswith("{"):
+            props.setdefault(key.strip(), []).append(value.strip())
+    versions, variants = len(props.get("Version", [])), len(props.get("Variant", []))
+    if not versions and not variants:
+        return text
+    version = _int(_first(props, "Selected Version"), versions) or versions
+    picked = {_int(el.get("variant"), 0) or _int(_first(props, "Selected Variant"), variants) or variants}
+    for i, key in enumerate(_ALT_VARIANTS, start=1):
+        if chosen := _int(el.get(f"variantAlt{i if i > 1 else ''}"), 0) or _int((props.get(key) or ["0"])[-1], 0):
+            picked.add(chosen)
+    groups = dict(v.split("=", 1) for v in props.get("Selected Variant Group", []) if "=" in v)
+
+    def active(line: str) -> bool:
+        tags = dict(_TAG.findall(line)) if line.startswith("{") else {}
+        own = _id_list(tags["variant"]) if "variant" in tags else None
+        if "version" in tags and version not in _id_list(tags["version"]):
+            return False
+        if "group" in tags:
+            return own is not None and any(_int(groups.get(str(g)), 0) in own for g in _id_list(tags["group"]))
+        return own is None or bool(own & picked)
+
+    drop = ("Variant:", "Version:", "Selected V", "Selected Alt V", "Has Alt V")
+    kept = [re.sub(r"\{(?:variant|version|group):[^}]*\}", "", ln) for ln in lines if not ln.startswith(drop) and active(ln)]
+    return "\n".join(kept)
+
+
+def _corrupted_values(line: _ModLine) -> str:
+    """A line's text with its rolled values multiplied as its corruption did."""
+    if line.scale == 1 or line.range is None:
+        return line.text
+    return re.sub(r"\d+(?:\.\d+)?", lambda m: _fmt(float(m[0]) * line.scale, _decimals(m[0])), line.text)
+
+
 def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
     """Strip PoB's {tags}; None if the line belongs to a variant that isn't selected."""
     flags: set[str] = set()
     rng: float | None = None
+    scale = 1.0
     keep = True
 
     def tag(match: re.Match) -> str:
-        nonlocal rng, keep
+        nonlocal rng, scale, keep
         key, value = match.group(1), match.group(2)
         if key == "variant" and selected_variant is not None:
             if selected_variant not in _id_list(value):
@@ -464,6 +512,11 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
                 rng = float(value)
             except ValueError:
                 pass  # not a number: ignore the tag
+        elif key == "corruptedRange":
+            try:
+                scale = float(value)
+            except ValueError:
+                pass
         elif key in _LINE_FLAGS:
             flags.add(key)
         return ""
@@ -486,7 +539,7 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
     text = _ADVANCED_VALUE.sub(lambda m: m.group(1), text).strip()
     if not text:
         return None
-    return _ModLine(text=text, flags=flags, range=rng, implicit=False)
+    return _ModLine(text=text, flags=flags, range=rng, implicit=False, scale=scale)
 
 
 def _resolve_magic_base(name: str) -> str | None:
@@ -591,7 +644,7 @@ class _Importer:
             for group in [main_skill, *other_skills]:
                 group.pop("full_dps", None)
                 group.pop("weapon_sets", None)
-        passives, asc_nodes, (attribute, attribute_split), tree_info = self._tree(ascendancy, weapon_set, two_sets)
+        passives, asc_nodes, (attribute, attribute_split), tree_info = self._tree(ascendancy, weapon_set, two_sets, items)
         config = self._config()
 
         name = " ".join(x for x in (main_skill["name"], ascendancy or class_name) if x)[:100]
@@ -614,6 +667,7 @@ class _Importer:
             "set1_passives": tree_info["set1"],
             "set2_passives": tree_info["set2"],
             "path_jewels": tree_info["path_jewels"],
+            "tree_jewels": tree_info["tree_jewels"],
         }
         try:
             candidate = CandidateBuild.model_validate(data)
@@ -646,12 +700,12 @@ class _Importer:
 
     # -- tree ------------------------------------------------------------------
 
-    def _tree(self, ascendancy: str | None, weapon_set: int, two_sets: bool = False
-              ) -> tuple[list[int | str], list[int | str], tuple[str | None, dict[str, int] | None], dict]:
+    def _tree(self, ascendancy: str | None, weapon_set: int, two_sets: bool = False,
+              items: Collection[dict] = ()) -> tuple[list[int | str], list[int | str], tuple[str | None, dict[str, int] | None], dict]:
         tree_el = self.root.find("Tree")
         specs = tree_el.findall("Spec") if tree_el is not None else []
         info: dict[str, Any] = {"keystones": [], "notables": 0, "tree_version": None, "set1": [], "set2": [],
-                                "path_jewels": []}
+                                "path_jewels": [], "tree_jewels": []}
         if not specs:
             self.warn("the build has no passive tree")
             return [], [], (None, None), info
@@ -811,21 +865,82 @@ class _Importer:
             self.warn(f"weapon set {partner}'s attribute passives all give {attribute or 'strength'} here (in Path of "
                       "Building some give another), so its Full DPS can differ a little")
 
-        sockets = spec.find("Sockets")
-        if sockets is not None:
-            jewels = []
-            for socket in sockets.findall("Socket"):
-                item_id = socket.get("itemId")
-                if not item_id or item_id == "0":
-                    continue
-                node = _int(socket.get("nodeId"), 0)
-                # Path of Building lists jewels in sockets the tree doesn't take too: those do nothing
-                if node not in kept or not self._path_jewel(item_id, node, info["path_jewels"]):
-                    jewels.append(self._item_label(item_id))
-            if jewels:
-                other = "other tree jewels" if info["path_jewels"] else "tree jewels"
-                self.warn(f"{other} are not kept (the build format has no jewel sockets): {', '.join(jewels)}")
+        self._jewels(spec, kept, items, info)
         return passives, asc_nodes, (attribute, split), info
+
+    def _jewels(self, spec: ET.Element, taken: set, items: Collection[dict], info: dict[str, Any]) -> None:
+        """The build's tree jewels: the two that open passives (path_jewels), and the others as rolled (tree_jewels). One
+        whose socket the tree doesn't take is kept only when something kept grants sockets: which, the engine works out."""
+        holder = spec.find("Sockets")
+        found: list[tuple[int, str]] = []
+        for socket in holder.findall("Socket") if holder is not None else []:
+            item_id = socket.get("itemId")
+            if item_id and item_id != "0":
+                found.append((_int(socket.get("nodeId"), 0), item_id))
+        lost: dict[str, list[str]] = {}
+        jewels: list[tuple[int, dict]] = []
+        used: set[int] = set()
+        for node, item_id in found:
+            if node in used:
+                continue
+            if node in taken and self._path_jewel(item_id, node, info["path_jewels"]):
+                used.add(node)
+                continue
+            jewel, why = self._tree_jewel(item_id, node)
+            if jewel is None:
+                lost.setdefault(why, []).append(self._item_label(item_id))
+                continue
+            used.add(node)
+            jewels.append((node, jewel))
+        grants = any(_GRANTS_SOCKETS.match(line) for node, j in jewels if node in taken for line in j["lines"])
+        passives = {_loose(p["name"]) for p in _passives().values()}
+        for item in items:
+            for line in [*item.get("implicits", []), *item.get("mods", [])]:
+                granted = _ALLOCATES.match(line)
+                grants = grants or bool(granted and _loose(granted[1]) not in passives)
+        for node, jewel in jewels:
+            name = f"'{jewel.get('name') or jewel['base']}'"
+            if node not in taken and not grants:
+                lost.setdefault("their sockets aren't taken in the tree, or what grants them isn't kept", []).append(name)
+            elif len(info["tree_jewels"]) >= MAX_TREE_JEWELS:
+                lost.setdefault(f"more than {MAX_TREE_JEWELS} jewels", []).append(name)
+            else:
+                info["tree_jewels"].append(jewel)
+        if info["tree_jewels"]:
+            names = ", ".join(j.get("name") or f"a {j['rarity'].lower()} {j['base']}" for j in info["tree_jewels"])
+            self.warn(f"tree jewels are kept as they rolled: {names}")
+        for why, names in lost.items():
+            self.warn(f"tree jewels are not kept ({why}): {', '.join(names)}")
+
+    def _tree_jewel(self, item_id: str, node: int) -> tuple[dict | None, str]:
+        """One jewel for tree_jewels, or None and why it can't be."""
+        el = next((x for x in self.root.findall("Items/Item") if x.get("id") == item_id), None)
+        item = _parse_item(_chosen_lines(el.text or "", el), None) if el is not None else None
+        if item is None:
+            return None, "they have no text"
+        out: dict[str, Any] = {"socket": node, "rarity": "UNIQUE" if item.rarity == "RELIC" else item.rarity}
+        if out["rarity"] == "UNIQUE":
+            known = _uniques().get(_loose(item.name))
+            if not known or known.get("itemType") != "Jewel":
+                return None, "Exalt Engine's data has no such unique"
+            out.update(name=known["name"], base=item.base or known.get("base"))
+        elif out["rarity"] == "RARE":
+            out["base"] = item.base
+        else:
+            out["base"] = _resolve_magic_base(item.name)
+        lines = [_corrupted_values(m) for m in item.lines if "disabled" not in m.flags]
+        if _NO_PATH_NEEDED.search(" ".join(lines)) or _SPLIT_PERSONALITY.search(" ".join(lines)):
+            return None, "they let passives be taken without a path to them"  # (_path_jewel says what that means)
+        out["lines"] = [x for x in lines if not _is_zero_line(x) and len(x) <= MAX_MOD_CHARS
+                        and not _CONTROL.search(x) and not _ITEM_PROPERTY.match(x)][:MAX_JEWEL_LINES]
+        if out["rarity"] not in ("UNIQUE", "RARE", "MAGIC") or not out["base"] or not out["lines"] or "Unidentified" in item.markers:
+            return None, "they have no mods to keep"
+        if _CONTROL.search(out["base"]) or len(out["base"]) > 60:
+            return None, "their base isn't known"
+        out["corrupted"] = bool(item.markers & {"Corrupted", "Twice Corrupted"})
+        if "Catalyst" in item.props:
+            self.warn("tree jewels' own catalysts are not kept, so the mods they raise are lower")
+        return out, ""
 
     def _path_jewel(self, item_id: str, node: int, found: list[dict]) -> bool:
         """Keep a tree jewel that lets passives be taken without a path (added to `found`). One that can't be
@@ -1083,14 +1198,19 @@ class _Importer:
             return None
         level = max(1, _int(el.get("level"), 1 if support else 20))
         quality = max(0, _int(el.get("quality"), 0))
-        if level > GEM_LEVEL_IN_PLAY or quality > GEM_QUALITY_IN_PLAY:
-            # corrupted 21/23 gems: tuning runs score every build at what gems reach without corruption
-            self.warn(f"{name} level {level} quality {quality}% is set to at most level {GEM_LEVEL_IN_PLAY} "
-                      f"quality {GEM_QUALITY_IN_PLAY}%")
+        corrupted = None
+        if el.get("corrupted") == "true":  # (corruptLevel can be there, as 0 or "nil", on a gem that isn't)
+            corrupted = max(-2, min(2, _int(el.get("corruptLevel"), 0)))
+            if corrupted == 0 and level == GEM_LEVEL_IN_PLAY + 1:  # an older code's level 21, the same gem
+                level, corrupted = GEM_LEVEL_IN_PLAY, 1
+        most = GEM_QUALITY_IN_PLAY if corrupted is None else CORRUPTED_GEM_QUALITY
+        if level > GEM_LEVEL_IN_PLAY or quality > most:
+            self.warn(f"{name} level {level} quality {quality}% is set to at most level {GEM_LEVEL_IN_PLAY} quality {most}%")
         return {
+            **({"corrupted": corrupted} if corrupted is not None else {}),
             "name": name,
             "level": min(level, GEM_LEVEL_IN_PLAY),
-            "quality": min(quality, GEM_QUALITY_IN_PLAY),
+            "quality": min(quality, most),
             "support": bool(support),
             "el": el,
         }
@@ -1168,9 +1288,10 @@ class _Importer:
             "name": active["name"],
             "level": active["level"],
             "quality": active["quality"],
+            "corrupted": active.get("corrupted"),
             "supports": [self._gem_ref(s, support=True) for s in supports],
             "full_dps": main["el"].get("includeInFullDPS") == "true",
-            **({"totem": {k: totem[k] for k in ("name", "level", "quality")}} if totem else {}),
+            **({"totem": {k: totem[k] for k in ("name", "level", "quality", "corrupted") if k in totem}} if totem else {}),
         }
         self._main_elsewhere = self._group_sets(main["el"], weapon_set) == [2]
         if self._main_elsewhere:
@@ -1227,9 +1348,9 @@ class _Importer:
     @staticmethod
     def _gem_ref(gem: dict, support: bool) -> str | dict:
         default_level = 1 if support else 20
-        if gem["level"] == default_level and gem["quality"] == 0:
+        if gem["level"] == default_level and gem["quality"] == 0 and "corrupted" not in gem:
             return gem["name"]
-        return {"name": gem["name"], "level": gem["level"], "quality": gem["quality"]}
+        return {k: gem[k] for k in ("name", "level", "quality", "corrupted") if k in gem}
 
     # -- config ------------------------------------------------------------------
 

@@ -3007,6 +3007,51 @@ def test_a_run_keeps_the_starters_path_jewels_all_the_way(meta, monkeypatch, mod
     assert "path_jewels" not in out["starter"]["build"]
 
 
+MEGALOMANIAC = {"socket": 34483, "rarity": "UNIQUE", "name": "Megalomaniac", "base": "Diamond", "lines": ["Allocates Echoes"]}
+
+
+@pytest.mark.parametrize("mode", ["improve", "refine-meta"])
+def test_a_run_keeps_the_starters_tree_jewels_and_corrupted_gem_all_the_way(meta, monkeypatch, mode):
+    from exalt_engine import pob_import
+
+    starter = SimpleNamespace(warnings=[], build={
+        **BASE, "name": "Mine", "why": "1000", "passives": [34483, 111], "tree_jewels": [MEGALOMANIAC],
+        "main_skill": {"name": "Spark", "level": 20, "quality": 23, "corrupted": 1}})
+
+    async def popular(code):
+        return starter
+
+    monkeypatch.setattr(pob_import, "import_pob_code", lambda code, known_nodes=None: starter)
+    monkeypatch.setattr(server, "_import_starter", popular)
+    seen = []
+    used = "Assumes: 1 tree jewel of the imported build, as rolled there: Megalomaniac"
+
+    async def optimized(b, ctx, label, **kw):
+        seen.append(b)
+        o = await fake_optimized(b, ctx, label, **kw)
+        o["summary"]["warnings"] = [used] if b.tree_jewels else []
+        return o
+
+    monkeypatch.setattr(server, "_optimized", optimized)
+    args = {"pob_code": "code"} if mode == "improve" else {"class_name": "Sorceress"}
+    out = call("start_tuning_run", {"mode": mode, **args})
+    own, run_id = out["starter"]["build"], out["run_id"]
+    assert own["tree_jewels"][0]["name"] == "Megalomaniac" and own["main_skill"]["corrupted"] == 1
+    miscopied = {**own, "tree_jewels": [{**own["tree_jewels"][0], "lines": ["Allocates Something"]}]}
+    call("add_concept", {"run_id": run_id, "name": "Original", "idea": "i", "build": miscopied, "original": True})
+    plain = {**{k: v for k, v in own.items() if k != "tree_jewels"}, "main_skill": {"name": "Spark"}}
+    call("add_concept", {"run_id": run_id, "name": "Better", "idea": "i", "build": {**plain, "why": "1200"}})
+    close_pass({"run_id": run_id})
+    # a round sent back as the run gave it, 23% quality and all
+    call("tune_concept", {"run_id": run_id, "concept_id": "c2", "build": {**own, "why": "1300"}, "what_changed": "supports"})
+    assert [(b.tree_jewels[0].lines, b.main_skill.quality, b.main_skill.corrupted) for b in seen] == [
+        (["Allocates Echoes"], 23, 1)] * 3
+    result = call("tuning_report", {"run_id": run_id})["result"]
+    assert result["concept"] == "Better" and used in result["assumptions"]
+    prices = (result.get("unique_prices") or {}).get("bands") or []
+    assert "Megalomaniac" in [p["unique"] for p in prices]
+
+
 def test_a_refusal_says_when_a_jewel_that_cannot_be_kept_is_why(monkeypatch):
     from exalt_engine import pob_import
 
