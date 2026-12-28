@@ -894,7 +894,7 @@ local function addItems(items, warnings)
 				build.itemsTab:AddItem(item)
 			end
 			for _, line in ipairs(unparsedMods(item)) do
-				if not (catalyst.takes(item) and line:match("%% to Maximum Quality$")) then -- (counted: catalyst.lua)
+				if not (catalyst.takes(item) and line:match("^%+?2[05]%% to Maximum Quality$")) then -- (counted: catalyst.lua)
 					table.insert(warnings, "item '" .. item.name .. "': PoB does not model mod '" .. line .. "'")
 				end
 			end

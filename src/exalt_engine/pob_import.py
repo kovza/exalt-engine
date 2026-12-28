@@ -23,7 +23,7 @@ from typing import Any
 from . import pobcode
 from .build_format import (CATALYST_KINDS, CATALYST_QUALITY, CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY,
                            GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_CATALYST_QUALITY, MAX_JEWEL_LINES, MAX_PASSIVES,
-                           MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS,
+                           MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SHOWN_LINES,
                            SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
@@ -980,14 +980,17 @@ class _Importer:
             return None
         if quality <= 0:
             return None
-        plain = [x for m in item.lines if not m.flags & {"tags", "disabled", "rune"} for x in (m.text, _corrupted_values(m))]
-        shown = [x for x in dict.fromkeys(plain) if x in kept and not _ALLOCATES.match(x) and not _ESSENCE_QUALITY.match(x)]
-        return kind, quality, shown
+        # (one entry a line, so an implicit and an explicit with the same text have one each)
+        plain = [next((x for x in (_corrupted_values(m), m.text) if x in kept), None) for m in item.lines
+                 if not m.flags & {"tags", "disabled", "rune"}]
+        shown = [x for x in plain if x and not _ALLOCATES.match(x) and not _ESSENCE_QUALITY.match(x)]
+        return kind, quality, shown[:SHOWN_LINES]
 
     def _slot_catalyst(self, item: _Item, spec: dict, slot: str) -> None:
         """Keep the catalyst of a ring or amulet (CandidateBuild.catalysts)."""
         if slot not in CATALYST_SLOTS:
             return
+        self.catalysts = [c for c in self.catalysts if c["slot"] != slot]  # (a code with a slot twice: the last piece is worn)
         found = self._catalyst(item, f"item '{item.name}'", [*spec.get("implicits", []), *spec.get("mods", [])])
         if found is None:
             return

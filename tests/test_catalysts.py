@@ -251,6 +251,38 @@ def test_a_code_with_plain_lines_isnt_raised_twice():
 
 
 @needs_pob
+def test_the_same_plain_line_twice_isnt_raised():
+    life = "+36 to maximum Life"
+    text = _text("Bloodstone Amulet", life, life, kind="Flesh").replace("Implicits: 0", "Implicits: 1")
+    build = _import(("Amulet", text)).candidate()
+    assert build.catalysts[0].shown == [life, life]
+    bare = build.model_copy(update={"catalysts": []})
+    assert engine.score(build.to_driver())["stats"]["Life"] == engine.score(bare.to_driver())["stats"]["Life"]
+
+
+@needs_pob
+def test_a_code_with_a_slot_twice_still_imports():
+    strength, plain = "{tags:attribute}+30 to Strength", "{tags:attribute}+20 to Dexterity"
+    first, second = _text("Gold Ring", strength, kind="Adaptive"), _text("Gold Ring", plain, kind="Flesh")
+    assert _kept(("Ring 1", first), ("Ring 1", second)) == [cat("Flesh", 20, "Ring 1")]
+    # the last piece is the one worn, so the first's catalyst isn't put on it
+    bare = first.replace("Catalyst: Adaptive\nCatalystQuality: 20\n", "")
+    build = _import(("Ring 1", second), ("Ring 1", bare)).candidate()
+    result = engine.score(build.to_driver())
+    worn = [x for x in result["items"] if x.get("slot") == "Ring 1"]
+    assert build.catalysts == [] and len(worn) == 1
+    alone = _import(("Ring 1", bare)).candidate()
+    assert result["stats"]["Str"] == engine.score(alone.to_driver())["stats"]["Str"]
+
+
+@needs_pob
+def test_a_made_up_quality_line_is_said():
+    made_up, real = "99% to Maximum Quality", ESSENCE[1:]  # (as codes write it)
+    for line, said in ((made_up, True), (real, False)):
+        assert any("does not model" in w and line in w for w in score([amulet(line)])["warnings"]) is said
+
+
+@needs_pob
 def test_an_import_its_code_and_that_code_imported_again_score_the_same():
     jewel = "Rarity: RARE\nX\nSapphire\nCatalyst: Sibilant\nCatalystQuality: 20\nImplicits: 0\n{tags:caster_damage,damage,caster}{prefix}10% increased Spell Damage\n"
     first = _import(("Amulet", _text("Gold Amulet", SPELLS, "{custom}20% to Maximum Quality", quality="34")),
