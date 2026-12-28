@@ -1,5 +1,5 @@
 {
-  "run_id": "run-20261228t055831z-b0a8f0",
+  "run_id": "run-20261228t162902z-9b6d4e",
   "phase": "tuning",
   "goal": {
     "goal": "boss_dps",
@@ -15,6 +15,7 @@
     "skill_role": "boss",
     "mode": "open"
   },
+  "exalt_engine_version": "0.1.3",
   "calls_used": 5,
   "rounds_left": 5,
   "note": "The run isn't finished; this is the best so far.",

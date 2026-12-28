@@ -526,6 +526,21 @@ def test_runs_saved_before_free_tries_still_load():
         Run.from_json(data)
 
 
+def test_each_build_keeps_the_version_that_scored_it():
+    run = run_with(1000, 900, 800)
+    for c in run.concepts:
+        assert c.attempts[0].engine_version == tuning.__version__
+        c.attempts[0].engine_version = "0.1.0"  # started before an update
+    run.close_first_pass()
+    run.record_round("c1", att(1100))
+    again = Run.from_json(json.loads(json.dumps(run.to_json())))
+    assert [a.engine_version for a in again.concept("c1").attempts] == ["0.1.0", tuning.__version__]
+    assert again.concept("c2").attempts[0].engine_version == "0.1.0"  # another concept's round doesn't change it
+    data = run.to_json()
+    data["concepts"][0]["attempts"][0].pop("engine_version")
+    assert Run.from_json(data).concept("c1").attempts[0].engine_version == ""  # saved before it was kept
+
+
 def test_a_leader_that_loses_its_round_gets_one_more_try():
     # An Eviscerate build: its only round (a crit version) came out 3.7% lower, and it stopped with rounds unused
     run = run_with(1000, 900)

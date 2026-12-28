@@ -228,6 +228,21 @@ def test_with_the_card_the_ai_gets_neither_code_nor_link(card_results):
     assert links["pob_code"] == "code-Storm-Spark" and links["viewer_url"].endswith("/b/" + links["build_id"])
 
 
+def test_every_card_result_says_which_exalt_engine_made_it(card_results):
+    for name in ("report", "survivable", "saved"):
+        assert card_results[name]["exalt_engine_version"] == server.__version__, name
+
+
+def test_a_report_names_the_version_that_scored_its_build(card_results):
+    run = server._runs().load(card_results["report"]["run_id"])
+    for c, version in zip(run.concepts, ("", "0.1.0")):  # saved before it was kept, or scored before an update
+        for a in c.attempts:
+            a.engine_version = version
+    server._runs().save(run)
+    assert "exalt_engine_version" not in _call("tuning_report", {"run_id": run.id})
+    assert _call("tuning_report", {"run_id": run.id, "concept_id": "c2"})["exalt_engine_version"] == "0.1.0"
+
+
 def test_without_the_card_the_ai_gets_a_short_link_and_a_file(card_results):
     report = _call("tuning_report", {"run_id": card_results["report"]["run_id"]}, apps=False)["result"]
     assert report["viewer_url"].endswith("/b/" + report["build_id"]) and report["code_file"].endswith(".txt")

@@ -241,7 +241,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
   </div>
   <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
   <textarea id="code-box" class="code hidden" readonly aria-label="PoB code"></textarea>
-  <p class="foot">Numbers from Path of Building. Exalt Engine is unofficial and not affiliated with Grinding Gear Games.</p>
+  <p class="foot"><span id="version"></span>Numbers from Path of Building. Exalt Engine is unofficial and not affiliated with Grinding Gear Games.</p>
 </main>
 <script>
 (() => {
@@ -480,6 +480,12 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     return notes;
   }
 
+  /** The Exalt Engine that made a result, for a report about it: '' on one from before it was kept. */
+  function madeWith(data) {
+    const v = text(data.exalt_engine_version, 40);
+    return /^\d+\.\d+[\w.+-]*$/.test(v) ? `Made with Exalt Engine ${v}. ` : '';
+  }
+
   /** The views a result offers: {glass, sturdy?} plus what the actions need. */
   function readViews(data) {
     if (!data || typeof data !== 'object') return null;
@@ -565,6 +571,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
         glass: {
           title: text(r.concept, 100) || text(r.build.name, 100),
           build: r.build,
+          madeWith: madeWith(data),
           stats: r.stats || {},
           ...buildRef(r),
           tags: [...tagsFor(r.mode, r.meta, r.mode_fallback), ...(r.tuned === false ? [['Untuned', 'tag-untuned']] : [])],
@@ -608,6 +615,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
         glass: {
           title: text(data.build.name, 100) || 'Saved build',
           build: data.build,
+          madeWith: madeWith(data),
           stats: data.summary.stats || {},
           ...buildRef(data),
           tags: [],
@@ -643,6 +651,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     return {
       title: `${text(data.build.name, 90) || 'Build'} (survivable)`,
       build: data.build,
+      madeWith: madeWith(data),
       stats: data.stats || {},
       ...buildRef(data),
       tags: [],
@@ -841,6 +850,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     $('card').classList.remove('hidden');
     showBadge(b, view.buildId && fetched.has(view.buildId) ? fetched.get(view.buildId).portrait : null);
     $('card-title').textContent = view.title;
+    $('version').textContent = view.madeWith;
     const who = [text(b.class, 40), text(b.ascendancy, 40)].filter(Boolean).join(' · ');
     // what the +attribute travel nodes give (the optimizer picks it): a few on the attributes gear and
     // gems need, the rest on the main one

@@ -54,6 +54,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .goal import SCORE_VERSION, get_goal
 
 MAX_CONCEPTS = 5
@@ -101,6 +102,7 @@ class Attempt:
     conditions: list[dict[str, Any]] = field(default_factory=list)
     runners_up: list[dict[str, Any]] = field(default_factory=list)  # other optimizer variants
     verdict: str = ""
+    engine_version: str = ""  # the Exalt Engine that scored it, for the build card; none on one saved before this was kept
     # gem lines Path of Building leaves out of its numbers: other gems, and the main skill's own (its
     # mechanics, e.g. Worldcutter's stages: assumptions behind the number)
     not_modelled: list[dict[str, Any]] = field(default_factory=list)
@@ -564,6 +566,7 @@ class Run:
         _guard(attempt)
         attempt.round = 0
         concept.attempts.append(attempt)
+        attempt.engine_version = __version__
         self.concepts.append(concept)
         self._settle_all()  # (theirs can come after a variation of it, and raise the number to beat)
         self.calls += 1
@@ -780,6 +783,7 @@ class Run:
         self.calls += 1
         attempt.round = c.rounds_used
         c.attempts.append(attempt)
+        attempt.engine_version = __version__
         now_best = self._best_round(c) is attempt
         if now_best and order_before and (order[:2] != order_before[:2] or over != over_before):
             # its first fully counted build, or its first that may replace the user's own (or go before every
