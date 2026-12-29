@@ -1,8 +1,9 @@
--- Three buffs left out of Boss DPS: Freezing Mark's, Voltaic Mark's and Mana Tempest's.
+-- Four buffs left out of Boss DPS: Freezing Mark's, Voltaic Mark's, Mana Tempest's and Mana Battery's.
 --
 -- Path of Building counts each one all the time once its gem is in the build. In the game the marks give their "gain damage
 -- as extra Cold / Lightning" only once the marked enemy is Frozen / Electrocuted, which uses the mark up; and Mana Tempest
--- empowers spells only while you stand in it, draining mana faster the more you spend, which nothing here counts. How often a
+-- empowers spells only while you stand in it, draining mana faster the more you spend, which nothing here counts; Mana Battery is that storm for 8 seconds after
+-- using a mana flask. How often a
 -- build has them up in a boss fight isn't in the data, so they aren't counted, for any build; the result says so, with what
 -- Boss DPS would be with each one up beside it. That figure never ranks.
 --
@@ -15,8 +16,9 @@ M.BUFFS = {
 	FreezingMarkPlayer = { stat = "freezing_mark_damage_buff_damage_%_to_gain_as_cold" },
 	VoltaicMarkPlayer = { stat = "thaumaturgist_mark_damage_buff_damage_%_to_gain_as_lightning" },
 	ManaTempestPlayer = { stat = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff", baseMods = true },
+	-- (Mana Battery. No item in PoB's data grants it yet)
+	EternalManaTempestPlayer = { stat = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff" },
 }
--- (Mana Battery, a Mana Tempest set off by a mana flask, has the same buff and is counted, as Path of Building has it.)
 
 local kept = {} -- skill id -> what PoB's data had: { set, map, baseMods }
 

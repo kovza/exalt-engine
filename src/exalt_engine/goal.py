@@ -41,7 +41,7 @@ ENEMY_STAT_KEYS = frozenset({
 #      Flameblast scored as full 10-stage channels, with what grows while channelling (Burgeon) counted; an
 #      import used in weapon set 2 scored in set 2 (Rigwald's Ferocity); Barrage's repeats left out (lua/barrage.lua)
 #   7: every rare weapon and armour piece at 20% quality (lua/quality.lua), as uniques already were; the buffs of
-#      Freezing Mark, Voltaic Mark and Mana Tempest left out (lua/conditional_buffs.lua)
+#      Freezing Mark, Voltaic Mark, Mana Tempest and Mana Battery left out (lua/conditional_buffs.lua)
 SCORE_VERSION = 7
 
 

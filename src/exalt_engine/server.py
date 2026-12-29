@@ -648,10 +648,13 @@ _LEFT_OUT_BUFFS = {
     "ManaTempestPlayer": (
         "Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
         "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
+    "EternalManaTempestPlayer": (
+        "Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it for 8 seconds each time you use "
+        "a Mana Flask, while your mana lasts (it drains faster the more you spend), and Path of Building counts it all the time"),
 }
 _LEFT_OUT_NOTES = tuple(f"{name}: " for name, _ in _LEFT_OUT_BUFFS.values())
 
-_WHILE_UP = ". While it's up, Boss DPS would be up to about "
+_WHILE_UP = ". While it's up, Boss DPS would be "
 
 
 def _notes_without_damage(warnings: list[str] | None) -> list[str]:
@@ -675,7 +678,9 @@ def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]
             notes.append(f"{name}: {why}")
         elif up / dps - 1 >= 0.0005:
             gain = up / dps - 1
-            notes.append(f"{name}: {why}{_WHILE_UP}{up:,.0f} "
+            # (each flask use while Mana Battery's storm is up makes it stronger, which isn't in the figure)
+            about = "about" if b["id"] == "EternalManaTempestPlayer" else "up to about"
+            notes.append(f"{name}: {why}{_WHILE_UP}{about} {up:,.0f} "
                          f"(+{gain:.{0 if gain >= 0.1 else 1}%})")
     return notes, (f"Path of Building may count the extra damage of {' and '.join(counted)} all the time, though you have it "
                    "only some of the time" if counted else None)
@@ -4709,8 +4714,8 @@ def _picked_because(run: Run, answer: Any) -> str:
 _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Building shows per use, such as Leap Slam, "
               "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
               "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
-              "runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, Voltaic Mark and "
-              "Mana Tempest left out), so its Boss DPS may be damage per use, "
+              "runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, Voltaic Mark, "
+              "Mana Tempest and Mana Battery left out), so its Boss DPS may be damage per use, "
               "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty, leave out quality or count "
               "those buffs, and can't be "
               "compared with new builds; score it again to compare")
@@ -4718,7 +4723,7 @@ _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
             "makes it unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with "
             "common runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, "
-            "Voltaic Mark and Mana Tempest left out), so some of its Boss DPS numbers "
+            "Voltaic Mark, Mana Tempest and Mana Battery left out), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have, leave "
             "sockets empty, leave out quality or count those buffs; start a new run to compare them with new builds")
 
