@@ -352,7 +352,7 @@ need to install uv, and turning it off and on updates it. It's on each release's
 3. Ask for a build. The first start downloads Exalt Engine and its Python, which takes a minute.
 
 You don't need to install uv for this: Claude Desktop uses the uv on your computer if there is one,
-and otherwise downloads its own (so its code says; not yet tried on a computer without uv). The
+and otherwise uses its own (tried on Windows with uv hidden: the build came through). The
 extension starts `uv tool run exalt-engine@latest`, the same as the other apps, so you never
 reinstall it for a new version.
 
@@ -412,8 +412,8 @@ all of them). Add the `"exalt-engine"` entry inside its
 
 *Sources: [github.com/modelcontextprotocol/mcpb](https://github.com/modelcontextprotocol/mcpb), and
 tried with a test extension in Claude Desktop 19.39161 on macOS, 21 December 2026, and the released
-extension installed from **Settings > Desktop app > Extensions** on Windows, 22 December 2026 (not yet
-tried on a computer without uv); the settings file tried in the same Claude Desktop on macOS,
+extension installed from **Settings > Desktop app > Extensions** on Windows, 22 December 2026, and again
+with uv hidden, 28 December 2026 (0.1.3); the settings file tried in the same Claude Desktop on macOS,
 21 December 2026, with a local copy of Exalt Engine: an ordinary chat listed its tools and ran one
 (not yet tried on Windows);
 where plugins run:
