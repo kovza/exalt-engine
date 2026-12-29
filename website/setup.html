@@ -32,166 +32,268 @@
     </div>
   </header>
 
-  <main class="site-page">
+  <main class="site-page setup">
     <div class="page-title">
       <h1>How to set up</h1>
       <p class="tagline">Pick your AI app, connect it once, then ask it for builds.</p>
+      <p class="setup-need">Works on Windows, macOS 11 or newer, and Linux. You don't need Path of Building or the
+        game installed: Exalt Engine brings its own copy of Path of Building.</p>
     </div>
 
-    <section class="panel prose" aria-labelledby="need-title">
-      <h2 id="need-title">What you need</h2>
-      <ul>
-        <li>A computer with Windows, macOS 11 or newer, or Linux.</li>
-        <li>An AI app that supports MCP servers: find yours below.</li>
-      </ul>
-      <p>You don't need Path of Building or the game installed. Exalt Engine brings its own copy of
-        Path of Building.</p>
-    </section>
+    <section class="prose setup-apps" aria-labelledby="apps-title">
+      <h2 id="apps-title"><span class="setup-num">1</span> Pick your AI app</h2>
+      <p>Open your app and follow <strong>Method 1</strong>. The other methods are there if it doesn't suit you. Use
+        only one: with two, your app may list every tool twice.</p>
 
-    <section class="panel prose" aria-labelledby="apps-title">
-      <h2 id="apps-title">Pick your AI app</h2>
-      <p>Follow your app's main way. The "Or" line is another way, if the main one doesn't suit you. Use
-        one way, not both: with both, your app may list every tool twice.</p>
+      <details class="panel setup-app">
+        <summary>
+          <h3>Claude Desktop</h3>
+          <span class="setup-hint">Install a file. No uv needed.</span>
+        </summary>
+        <div class="setup-body" id="claude-desktop-title">
+          <h4>Method 1: Desktop extension <span class="setup-best">Recommended</span></h4>
+          <ol>
+            <li>Download <a href="https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb" rel="noopener noreferrer">exalt-engine.mcpb</a>.</li>
+            <li>Double-click the file and click <strong>Install</strong>. Claude Desktop may ask you to confirm
+              first, because the file isn't signed.</li>
+          </ol>
+          <p>The first start downloads Exalt Engine, which takes a minute.</p>
+          <p><strong>Nothing happened?</strong> Double-clicking the file may not open Claude Desktop on Windows.
+            Do this instead:</p>
+          <ol>
+            <li>In Claude Desktop, open <strong>Settings</strong> &gt; <strong>Desktop app</strong> &gt;
+              <strong>Extensions</strong>.</li>
+            <li>Drop the file onto &ldquo;Drag .MCPB or .DXT files here to install&rdquo;, or click
+              <strong>Advanced settings</strong> &gt; <strong>Install Extension&hellip;</strong> and pick the file.</li>
+            <li>Click <strong>Install</strong>.</li>
+          </ol>
 
-      <h3 class="app-heading">Claude Desktop</h3>
-      <ul>
-        <li><strong>Main way:</strong> the Exalt Engine desktop extension, the easy route.
-          Download <a href="https://github.com/kovza/exalt-engine/releases/latest/download/exalt-engine.mcpb" rel="noopener noreferrer">exalt-engine.mcpb</a>,
-          double-click it and click <strong>Install</strong>. If nothing happens (double-clicking the file may
-          not open Claude Desktop on Windows), go to <strong>Settings</strong> &gt; <strong>Desktop app</strong> &gt;
-          <strong>Extensions</strong> in Claude Desktop and drop the file onto &ldquo;Drag .MCPB or .DXT files here
-          to install&rdquo;, or click <strong>Advanced settings</strong> &gt; <strong>Install Extension&hellip;</strong>
-          and pick the file. Then click <strong>Install</strong>. You don't need uv for this. Claude Desktop may
-          ask you to confirm first, because the file isn't signed. The first start downloads Exalt Engine,
-          which takes a minute.</li>
-        <li><strong>Or:</strong> Claude Desktop can also run Exalt Engine from its settings file (this way
-          needs <a href="#uv-title">uv</a>): see the
-          <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#claude-desktop" rel="noopener noreferrer">Claude Desktop steps</a>.</li>
-        <li><strong>Or:</strong> as a last resort, Claude Desktop's plugin marketplace (needs
-          <a href="#uv-title">uv</a>). Use this only if the extension file won't install. In Claude Desktop, go
-          to <strong>Explore</strong> &gt; <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add
-          marketplace</strong>, enter <code>kovza/exalt-engine</code>, keep <strong>Sync automatically</strong> on
-          and click <strong>Sync</strong>. Then add Exalt Engine from its plugin page. This way follows our
-          newest changes, so right after an update it can sometimes fail to start for up to a day. If that
-          happens, wait and try again, or use the extension file.</li>
-      </ul>
+          <details class="setup-more">
+            <summary><h4>Method 2: Manual configuration</h4></summary>
+            <p>Claude Desktop can also run Exalt Engine from its settings file. <a href="#uv-title">Install uv</a>,
+              then follow the <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#claude-desktop" rel="noopener noreferrer">Claude Desktop steps</a>.</p>
+          </details>
 
-      <h3 class="app-heading" id="chatgpt-title">ChatGPT Desktop &amp; Codex</h3>
-      <p><strong>Not supported:</strong> ChatGPT on the web or on phones can only use servers on the internet,
-        and Exalt Engine runs on your computer. Use the ChatGPT desktop app instead.</p>
-      <p><a href="#uv-title">Install uv</a> first, then pick one of these ways. ChatGPT and Codex share their
-        settings, so one install covers both. Exalt Engine works in threads that run on your computer.
-        Tested in the ChatGPT app on Mac and Windows.</p>
-      <ul>
-        <li><strong>Main way:</strong> the plugin, in the ChatGPT desktop app. Go to <strong>Settings</strong> &gt;
-          <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add a marketplace</strong>. Enter
-          <code>kovza/exalt-engine</code> as the source and <code>release</code> as the Git ref, leave Sparse paths
-          empty, and click <strong>Add marketplace</strong>. Then install <strong>exalt-engine</strong> from the
-          <strong>Personal</strong> list (the <strong>+</strong> button) and start a new thread. The plugin gives
-          Exalt Engine 60 seconds to start, enough for the download on its first start.</li>
-        <li><strong>Or:</strong> add it as a server, in the ChatGPT desktop app. First run
-          <code>uvx exalt-engine@latest --version</code> in a terminal: it downloads Exalt Engine, so its first
-          start is quick (this form has no time limit setting). Then go to <strong>Settings</strong> &gt;
-          <strong>Plugins</strong> &gt; <strong>Add</strong> &gt; <strong>Add MCP server</strong>. Name it
-          <code>exalt-engine</code>, choose <strong>STDIO</strong>, set Command to launch to <code>uvx</code> and
-          Arguments to <code>exalt-engine@latest</code>, leave the rest empty, click <strong>Save</strong> and
-          start a new thread.</li>
-        <li><strong>Or:</strong> the plugin, with the <code>codex</code> command. In a terminal:
-          <pre><code>codex plugin marketplace add kovza/exalt-engine --ref release</code></pre>
-          Then install <strong>exalt-engine</strong> from <code>/plugins</code> in Codex and start a new
-          thread.</li>
-        <li><strong>Or:</strong> add it as a server with the <code>codex</code> command, for example in Codex's
-          VS Code extension (it takes no plugins). In a terminal:
-          <pre><code>codex mcp add exalt-engine -- uvx exalt-engine@latest</code></pre>
-          Then, in Codex's settings file, add <code>startup_timeout_sec = 60</code> under
-          <code>[mcp_servers.exalt-engine]</code>: the first start downloads Exalt Engine, which can take
-          longer than Codex allows by default.</li>
-        <li><strong>Or:</strong> edit Codex's settings file yourself: <code>~/.codex/config.toml</code> (on
-          Windows, <code>%USERPROFILE%\.codex\config.toml</code>). Add:
-          <pre><code>[mcp_servers.exalt-engine]
+          <details class="setup-more">
+            <summary><h4>Method 3: Plugin marketplace (last resort)</h4></summary>
+            <p>Use this only if the extension file won't install.</p>
+            <ol>
+              <li><a href="#uv-title">Install uv</a>.</li>
+              <li>In Claude Desktop, open <strong>Explore</strong> &gt; <strong>Plugins</strong> &gt;
+                <strong>Add</strong> &gt; <strong>Add marketplace</strong>.</li>
+              <li>Enter <code>kovza/exalt-engine</code>, keep <strong>Sync automatically</strong> on and click
+                <strong>Sync</strong>.</li>
+              <li>Add Exalt Engine from its plugin page.</li>
+            </ol>
+            <p>This way follows our newest changes, so right after an update it can sometimes fail to start for up
+              to a day. If that happens, wait and try again, or use the extension file.</p>
+          </details>
+        </div>
+      </details>
+
+      <details class="panel setup-app">
+        <summary>
+          <h3>ChatGPT Desktop &amp; Codex</h3>
+          <span class="setup-hint">Add our plugin in the app.</span>
+        </summary>
+        <div class="setup-body" id="chatgpt-title">
+          <p class="note"><strong>Not supported:</strong> ChatGPT on the web or on phones can only use servers on the
+            internet, and Exalt Engine runs on your computer. Use the ChatGPT desktop app instead.</p>
+          <p>ChatGPT and Codex share their settings, so one install covers both. Exalt Engine works in threads that
+            run on your computer. Tested in the ChatGPT app on Mac and Windows.</p>
+          <p><strong>Every method needs uv:</strong> <a href="#uv-title">Install uv</a> first.</p>
+
+          <h4>Method 1: Plugin marketplace <span class="setup-best">Recommended</span></h4>
+          <ol>
+            <li>In the ChatGPT desktop app, open <strong>Settings</strong> &gt; <strong>Plugins</strong> &gt;
+              <strong>Add</strong> &gt; <strong>Add a marketplace</strong>.</li>
+            <li>Enter:
+              <table>
+                <tr><th scope="row">Source</th><td><code>kovza/exalt-engine</code></td></tr>
+                <tr><th scope="row">Git ref</th><td><code>release</code></td></tr>
+                <tr><th scope="row">Sparse paths</th><td>Leave empty</td></tr>
+              </table></li>
+            <li>Click <strong>Add marketplace</strong>.</li>
+            <li>Install <strong>exalt-engine</strong> from the <strong>Personal</strong> list (the
+              <strong>+</strong> button).</li>
+            <li>Start a new thread.</li>
+          </ol>
+          <p>The plugin gives Exalt Engine 60 seconds to start, enough for the download on its first start.</p>
+
+          <details class="setup-more">
+            <summary><h4>Method 2: MCP server</h4></summary>
+            <ol>
+              <li>In a terminal, download Exalt Engine so its first start is quick (this method has no time limit
+                setting):
+                <pre><code>uvx exalt-engine@latest --version</code></pre></li>
+              <li>In the ChatGPT desktop app, open <strong>Settings</strong> &gt; <strong>Plugins</strong> &gt;
+                <strong>Add</strong> &gt; <strong>Add MCP server</strong>.</li>
+              <li>Enter:
+                <table>
+                  <tr><th scope="row">Name</th><td><code>exalt-engine</code></td></tr>
+                  <tr><th scope="row">Transport</th><td>STDIO</td></tr>
+                  <tr><th scope="row">Command to launch</th><td><code>uvx</code></td></tr>
+                  <tr><th scope="row">Arguments</th><td><code>exalt-engine@latest</code></td></tr>
+                </table></li>
+              <li>Leave the rest empty and click <strong>Save</strong>.</li>
+              <li>Start a new thread.</li>
+            </ol>
+          </details>
+
+          <details class="setup-more">
+            <summary><h4>Method 3: Codex CLI</h4></summary>
+            <ol>
+              <li>In a terminal, run:
+                <pre><code>codex plugin marketplace add kovza/exalt-engine --ref release</code></pre></li>
+              <li>Install <strong>exalt-engine</strong> from <code>/plugins</code> in Codex.</li>
+              <li>Start a new thread.</li>
+            </ol>
+          </details>
+
+          <details class="setup-more">
+            <summary><h4>Method 4: Codex CLI, as a server</h4></summary>
+            <p>For example for Codex's VS Code extension: it takes no plugins.</p>
+            <ol>
+              <li>In a terminal, run:
+                <pre><code>codex mcp add exalt-engine -- uvx exalt-engine@latest</code></pre></li>
+              <li>In Codex's settings file (Method 5 says where it is), add this line under
+                <code>[mcp_servers.exalt-engine]</code>:
+                <pre><code>startup_timeout_sec = 60</code></pre>
+                The first start downloads Exalt Engine, which can take longer than Codex allows by default.</li>
+              <li>Start a new thread.</li>
+            </ol>
+          </details>
+
+          <details class="setup-more">
+            <summary><h4>Method 5: Codex's settings file</h4></summary>
+            <ol>
+              <li>Open <code class="path">~/.codex/config.toml</code> (on Windows,
+                <code class="path">%USERPROFILE%\.codex\config.toml</code>).</li>
+              <li>Add:
+                <pre><code>[mcp_servers.exalt-engine]
 command = "uvx"
 args = ["exalt-engine@latest"]
-startup_timeout_sec = 60</code></pre>
-          (<a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app" rel="noopener noreferrer">details</a>)</li>
-      </ul>
+startup_timeout_sec = 60</code></pre></li>
+              <li>Start a new thread.</li>
+            </ol>
+            <p><a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#codex-and-the-chatgpt-desktop-app" rel="noopener noreferrer">More about Codex's settings</a></p>
+          </details>
+        </div>
+      </details>
 
-      <h3 class="app-heading">Claude Code</h3>
-      <ul>
-        <li><strong>Main way:</strong> <a href="#uv-title">install uv</a>, then type this in Claude Code:
-          <pre><code>/plugin install exalt-engine --marketplace kovza/exalt-engine#release</code></pre></li>
-        <li><strong>Or:</strong> the <a href="#setup-title">setup command</a>.</li>
-      </ul>
+      <details class="panel setup-app">
+        <summary>
+          <h3>Claude Code</h3>
+          <span class="setup-hint">Type one command.</span>
+        </summary>
+        <div class="setup-body" id="claude-code-title">
+          <h4>Method 1: Plugin <span class="setup-best">Recommended</span></h4>
+          <ol>
+            <li><a href="#uv-title">Install uv</a>.</li>
+            <li>Type this in Claude Code:
+              <pre><code>/plugin install exalt-engine --marketplace kovza/exalt-engine#release</code></pre></li>
+          </ol>
 
-      <h3 class="app-heading">Cursor (now Grok Build), VS Code, Devin Desktop (formerly Windsurf) &amp; Antigravity</h3>
-      <ul>
-        <li><strong>Main way:</strong> the <a href="#setup-title">setup command</a>.</li>
-        <li><strong>Or:</strong> add it by hand: see the
-          <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md" rel="noopener noreferrer">steps for each AI app</a>.</li>
-      </ul>
+          <details class="setup-more">
+            <summary><h4>Method 2: Setup command</h4></summary>
+            <ol>
+              <li><a href="#uv-title">Install uv</a>.</li>
+              <li>In a new terminal, run:
+                <pre><code>uvx exalt-engine setup</code></pre></li>
+            </ol>
+            <p>It also sets up the other AI apps it finds: <a href="#setup-title">more about the setup command</a>,
+              in the Cursor and VS Code box.</p>
+          </details>
+        </div>
+      </details>
 
-      <h3 class="app-heading">Any other MCP-compatible app</h3>
-      <p>Zed, <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#gemini-cli" rel="noopener noreferrer">Gemini CLI</a>
-        and others: <a href="#uv-title">install uv</a>, then run this. It prints the settings to paste
-        into your app (<a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md" rel="noopener noreferrer">details</a>).</p>
-      <pre><code>uvx exalt-engine setup --print-config</code></pre>
+      <details class="panel setup-app">
+        <summary>
+          <h3>Cursor (now Grok Build), VS Code, Devin Desktop (formerly Windsurf) &amp; Antigravity</h3>
+          <span class="setup-hint">One command sets them all up.</span>
+        </summary>
+        <div class="setup-body" id="setup-title">
+          <h4>Method 1: Setup command <span class="setup-best">Recommended</span></h4>
+          <ol>
+            <li><a href="#uv-title">Install uv</a>.</li>
+            <li>In a new terminal, run:
+              <pre><code>uvx exalt-engine setup</code></pre>
+              It finds the AI apps on your computer, adds Exalt Engine to them (keeping a backup of each settings
+              file it changes), and checks that it starts. It tells you which apps it set up.</li>
+          </ol>
+          <p>It sets up every app it finds. Skip it if your app is already set up another way. If you use the Claude
+            Code plugin, install the plugin first, and setup then leaves Claude Code alone.</p>
+          <p>It doesn't install the Claude Desktop extension: it checks whether the extension is installed and gives
+            you the download link if it isn't. It doesn't add Exalt Engine to Claude Desktop's settings file. If that
+            file already has Exalt Engine in it while the extension is on, setup takes that entry out, so Exalt Engine
+            doesn't run twice.</p>
+
+          <details class="setup-more">
+            <summary><h4>Method 2: Manual configuration</h4></summary>
+            <p><a href="#uv-title">Install uv</a>, then follow the <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md" rel="noopener noreferrer">steps for each AI app</a>.</p>
+          </details>
+        </div>
+      </details>
+
+      <details class="panel setup-app">
+        <summary>
+          <h3>Any other MCP-compatible app</h3>
+          <span class="setup-hint">Zed, Gemini CLI and others: paste in the settings.</span>
+        </summary>
+        <div class="setup-body" id="other-title">
+          <ol>
+            <li><a href="#uv-title">Install uv</a>.</li>
+            <li>In a new terminal, run this. It prints the settings to paste into your app:
+              <pre><code>uvx exalt-engine setup --print-config</code></pre></li>
+          </ol>
+          <p>More help: <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md#gemini-cli" rel="noopener noreferrer">Gemini CLI</a>, <a href="https://github.com/kovza/exalt-engine/blob/main/docs/AI-APPS.md" rel="noopener noreferrer">other apps</a>.</p>
+        </div>
+      </details>
     </section>
 
-    <section class="panel prose" aria-labelledby="uv-title">
+    <section class="panel prose setup-uv" aria-labelledby="uv-title">
       <h2 id="uv-title">Installing uv</h2>
-      <p><a href="https://docs.astral.sh/uv/" rel="noopener noreferrer">uv</a> is a small, free tool that
-        downloads and runs Exalt Engine. You only install it once. Open a terminal and paste the line for
-        your computer.</p>
+      <p>Every app needs it, except Claude Desktop with the extension.
+        <a href="https://docs.astral.sh/uv/" rel="noopener noreferrer">uv</a> is a small, free tool that downloads and runs Exalt Engine. You only
+        install it once.</p>
+      <p>Open a terminal and paste the line for your computer:</p>
       <h3>macOS or Linux (Terminal)</h3>
       <pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre>
       <h3>Windows (PowerShell)</h3>
       <pre><code>powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</code></pre>
       <p>Then close the terminal and open a new one.</p>
+      <p class="setup-back"><a href="#apps-title">Back to the apps</a></p>
     </section>
 
-    <section class="panel prose" aria-labelledby="setup-title">
-      <h2 id="setup-title">Setup command</h2>
-      <p>For Cursor, VS Code, Devin Desktop and Antigravity, or as Claude Code's other way. Skip it if your
-        app is already set up its own way above. It sets up every app it finds: if you use the Claude
-        Code plugin, install the plugin first, and setup then leaves Claude Code alone.</p>
-      <ol>
-        <li><a href="#uv-title">Install uv</a>, if you haven't.</li>
-        <li>In a new terminal, run:
-          <pre><code>uvx exalt-engine setup</code></pre>
-          It finds the AI apps on your computer, adds Exalt Engine to them (keeping a backup of each
-          settings file it changes), and checks that it starts. It tells you which apps it set up.</li>
-        <li>Quit your AI app fully (not just close the window) and open it again.</li>
-      </ol>
-      <p>The setup command doesn't install the Claude Desktop extension: for Claude Desktop, it checks
-        whether the extension is installed and gives you the download link if it isn't. It doesn't add
-        Exalt Engine to Claude Desktop's settings file. If that file already has Exalt Engine in it while
-        the extension is on, setup takes that entry out, so Exalt Engine doesn't run twice.</p>
-    </section>
-
-    <section class="panel prose" aria-labelledby="ask-title">
-      <h2 id="ask-title">Ask for a build</h2>
-      <p>Once it's connected, quit your AI app fully (not just close the window), open it again, and ask it,
-        for example:</p>
+    <section class="panel prose setup-ask" aria-labelledby="ask-title">
+      <h2 id="ask-title"><span class="setup-num">2</span> Ask for a build</h2>
+      <p>First quit your AI app fully (not just close the window) and open it again. Then ask it, for example:</p>
       <blockquote>Use exalt-engine to make me a strong Path of Exile 2 build, and give me the
         Path of Building code.</blockquote>
       <p>That finds the strongest build, popular or not. For something few people play, ask for an
         off-meta build.</p>
-      <p>Or use <a href="start.html">Start a build</a> to pick a class and copy a ready-made request.</p>
+      <p>Or use <a href="start.html">New Build</a> to pick a class and copy a ready-made request.</p>
     </section>
 
-    <section class="panel prose" aria-labelledby="more-title">
+    <section class="panel prose setup-help" aria-labelledby="more-title">
       <h2 id="more-title">Updates and help</h2>
-      <p><strong>Updates are automatic.</strong> Your AI app gets the newest version each time you restart it.
-        Plugins and the Claude Desktop extension are the exception: the plugins update when the plugin does (<code>/plugin</code> in
-        Claude Code, <code>codex plugin marketplace upgrade</code> for Codex and the ChatGPT desktop app).
-        In Claude Desktop, to update, turn Exalt Engine off and on in Settings &gt; Desktop app &gt;
-        Extensions, or quit Claude Desktop fully.</p>
-      <p><strong>App not found?</strong> The first line shows which apps were found. The second prints
-        the settings to add to your app by hand.</p>
+      <h3>Updates</h3>
+      <p><strong>Updates are automatic.</strong> Your AI app gets the newest version each time you restart it. Plugins
+        and the Claude Desktop extension are the exception:</p>
+      <table>
+        <tr><th scope="row">Claude Desktop</th><td>Turn Exalt Engine off and on in Settings &gt; Desktop app &gt;
+          Extensions, or quit Claude Desktop fully</td></tr>
+        <tr><th scope="row">Claude Code</th><td><code>/plugin</code></td></tr>
+        <tr><th scope="row">ChatGPT Desktop &amp; Codex</th><td><code class="path">codex plugin marketplace upgrade</code></td></tr>
+      </table>
+      <h3>Something not working?</h3>
+      <p>This checks that Exalt Engine starts on your computer:</p>
+      <pre><code>uvx exalt-engine check</code></pre>
+      <h3>App not found?</h3>
+      <p>The first line shows which apps were found. The second prints the settings to add to your app by hand.</p>
       <pre><code>uvx exalt-engine setup --list</code></pre>
       <pre><code>uvx exalt-engine setup --print-config</code></pre>
-      <p><strong>Something not working?</strong> This checks that it starts on your computer:</p>
-      <pre><code>uvx exalt-engine check</code></pre>
-      <p><strong>To remove it:</strong></p>
+      <h3>To remove it</h3>
       <pre><code>uvx exalt-engine setup --remove</code></pre>
       <p>In Claude Desktop, uninstall the extension in Settings &gt; Desktop app &gt; Extensions. The command above also
         takes Exalt Engine out of Claude Desktop's settings file, if it's there.</p>
