@@ -9,6 +9,7 @@ M.NEEDS = {
 	DisengagePlayer = "spear",
 	SiphoningStrikePlayer = "quarterstaff",
 	BoneshatterPlayer = "mace",
+	WingBlastPlayer = "talisman",
 	MagmaBarrierPlayer = "shield",
 }
 

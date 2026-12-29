@@ -1435,6 +1435,10 @@ local NOT_A_SOURCE = { "cannot generate", "cannot gain", "when you gain", "would
 	"have gained", "instead of", "on gaining", "%f[%a]all[yi]", "%f[%a]spent", "%f[%a]consumed", "%f[%a]kill",
 	"%f[%a]cull", "%f[%a]dies", "%f[%a]death", "%f[%a]dying", "%f[%a]corpse", "%f[%a]dismember", "%f[%a]slain" }
 
+-- Skills that give their charges only for a kill. One of their lines ("Unique monsters grant 3 Power Charges") doesn't say
+-- so, and Boneshatter, which gives them for a Heavy Stun, has the same line: so by name.
+local ONLY_FOR_KILLS = { KillingPalmPlayer = true, RendingDashPlayer = true, CullTheWeakPlayer = true }
+
 local function grantsResource(line, words)
 	local l = " " .. tostring(line):lower():gsub("%s+", " ") .. " "
 	for _, pattern in ipairs(NOT_A_SOURCE) do
@@ -1474,9 +1478,12 @@ end
 -- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
 -- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua) }.
 local function gemGrantsResource(gem, words)
+	local effect = gem.gemData.grantedEffect
+	if effect and ONLY_FOR_KILLS[effect.id] then
+		return false
+	end
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
-			local effect = gem.gemData.grantedEffect
 			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
 				weapon = skillWeapon.missing(build, effect) }
 			if lacks.parry or lacks.weapon then

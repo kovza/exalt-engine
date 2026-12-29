@@ -1,4 +1,4 @@
-"""Siphoning Strike, Boneshatter and Magma Barrier give charges only in a build with their weapon
+"""Siphoning Strike, Boneshatter, Wing Blast and Magma Barrier give charges only in a build with their weapon
 (src/exalt_engine/lua/skill_weapon.lua; Engage and Disengage are in test_parried.py)."""
 
 import re
@@ -29,9 +29,10 @@ STAFF, MACE, SWORD = item("Wrapped Quarterstaff"), item("Wooden Club"), item("Co
 BUCKLER, TARGE = item("Iron Buckler", "Weapon 2"), item("Hardwood Targe", "Weapon 2")
 TOWER, CREST = item("Splintered Tower Shield", "Weapon 2"), item("Blazon Crest Shield", "Weapon 2")
 FOCUS = item("Twig Focus", "Weapon 2")
+TALISMAN = item("Changeling Talisman")
 FACEBREAKER = {"unique": "Facebreaker", "slot": "Gloves"}
 HOLLOW_PALM = item("Crimson Amulet", "Amulet", "Hollow Palm Technique")
-WORDS = {"Siphoning Strike": "quarterstaff", "Boneshatter": "mace", "Magma Barrier": "shield"}
+WORDS = {"Siphoning Strike": "quarterstaff", "Boneshatter": "mace", "Wing Blast": "talisman", "Magma Barrier": "shield"}
 
 
 def swap(it):
@@ -39,7 +40,7 @@ def swap(it):
 
 
 def score(items, *gems, **more):
-    skill = "Charged Staff" if gems[0] == "Siphoning Strike" else "Ancestral Warrior Totem"
+    skill = "Charged Staff" if gems[0] in ("Siphoning Strike", "Wing Blast", "Killing Palm") else "Ancestral Warrior Totem"
     data = {"name": "x", "class": "Warrior", "ascendancy": "Titan", "level": 90, "main_skill": {"name": skill},
             "items": items, "other_skills": [{"gems": [g]} for g in gems], **more}
     return engine.score(CandidateBuild.model_validate(data).to_driver())
@@ -62,6 +63,10 @@ def score(items, *gems, **more):
     ("Boneshatter", False, [SWORD, swap(STAFF), FACEBREAKER]),
     ("Boneshatter", False, [SWORD]),
     ("Boneshatter", False, []),
+    ("Wing Blast", True, [TALISMAN]),
+    ("Wing Blast", True, [STAFF, swap(TALISMAN)]),
+    ("Wing Blast", False, [STAFF]),
+    ("Wing Blast", False, []),
     ("Magma Barrier", True, [MACE, BUCKLER]),
     ("Magma Barrier", True, [MACE, TARGE]),
     ("Magma Barrier", True, [SWORD, swap(MACE), swap(BUCKLER)]),
@@ -115,16 +120,42 @@ def test_a_re_tune_keeps_the_shield_magma_barrier_needs():
 
 
 @needs_pob
+def test_charges_for_a_kill_are_no_way_to_get_them_from_a_boss():
+    def sources(skill, weapon, *gems):
+        return score([weapon], *gems, main_skill={"name": skill})["resourceNeed"]["sources"]
+
+    spear = item("Hardwood Spear")
+    assert sources("Charged Staff", STAFF, "Killing Palm") == []
+    assert sources("Eviscerate", SWORD, "Rending Dash") == []
+    assert sources("Wind Serpent's Fury", spear, "Cull the Weak") == []
+    # another way beside it still counts, and so does Boneshatter: it gives them for a Heavy Stun
+    assert sources("Eviscerate", SWORD, "Rending Dash", "Combat Frenzy") == ["Combat Frenzy"]
+    assert sources("Ancestral Warrior Totem", MACE, "Boneshatter") == ["Boneshatter"]
+
+
+@needs_pob
+def test_no_other_skill_has_the_line_that_doesnt_say_for_a_kill():
+    """A new skill with it must be looked at: does it give the charges for a kill?"""
+    found = set()
+    for path in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"):
+        for block in path.read_text().split('\nskills["')[1:]:
+            if re.search(r"skill_grant_X_\w+_charges_against_unique_monsters", block):
+                found.add(block.split('"')[0])
+    assert found == {"BoneshatterPlayer", "KillingPalmPlayer", "RendingDashPlayer", "CullTheWeakPlayer"}
+
+
+@needs_pob
 def test_the_skills_are_as_path_of_building_lists_them():
     """A renamed skill, or one that takes another weapon, must be looked at again."""
     text = (engine.pob_dir / "src" / "Data" / "Skills" / "act_str.lua").read_text() + "".join(
         (engine.pob_dir / "src" / "Data" / "Skills" / f"act_{a}.lua").read_text() for a in ("dex", "int"))
     found = {}
-    for skill in ("Engage", "Disengage", "SiphoningStrike", "Boneshatter", "MagmaBarrier"):
+    for skill in ("Engage", "Disengage", "SiphoningStrike", "Boneshatter", "WingBlast", "MagmaBarrier"):
         block = text.split(f'skills["{skill}Player"] = {{')[1].split("weaponTypes = {")[1].split("}")[0]
         found[skill] = sorted(re.findall(r'\["([^"]+)"\] = true', block))
     assert found == {"Engage": ["One Hand Sword", "Two Hand Sword"], "Disengage": ["Spear"],
                      "SiphoningStrike": ["Quarterstaff"], "Boneshatter": ["One Hand Mace", "Two Hand Mace"],
+                     "WingBlast": ["Talisman"],
                      "MagmaBarrier": ["Buckler", "Targe"]}
     # (its gem data has the game's own rule for that one)
     gems = (engine.pob_dir / "src" / "Data" / "Gems.lua").read_text()
