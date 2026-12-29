@@ -1470,14 +1470,17 @@ local function allLines(gem)
 	return lines
 end
 
--- Is this gem a way to get the charge? Second: it would be, but gives it only by consuming Parried, and nothing in
--- the build applies that (parried.lua).
+-- Is this gem a way to get the charge? Second: what the build lacks for it to be one, when it gives it only by
+-- consuming Parried (parried.lua): { parry = nothing applies Parried, weapon = the weapon it's used with }.
 local function gemGrantsResource(gem, words)
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
 			local effect = gem.gemData.grantedEffect
-			if parried.consumes(effect) and not parried.applied(build, effect) then
-				return false, true
+			if parried.consumes(effect) then
+				local lacks = { parry = not parried.applied(build, effect), weapon = parried.missingWeapon(build, effect) }
+				if lacks.parry or lacks.weapon then
+					return false, lacks
+				end
 			end
 			return true
 		end
@@ -1710,11 +1713,16 @@ local function collectResourceNeed()
 		if sg.enabled ~= false then
 			for _, gem in ipairs(sg.gemList or {}) do
 				if gem.enabled ~= false and gem ~= mainGem and gem.gemData then
-					local grants, needsParried = gemGrantsResource(gem, words)
+					local grants, lacks = gemGrantsResource(gem, words)
 					if grants then
 						source(gem.gemData.name)
-					elseif needsParried then
-						need.needsParried = need.needsParried or gem.gemData.name
+					elseif lacks then
+						if lacks.parry then
+							need.needsParried = need.needsParried or gem.gemData.name
+						end
+						if lacks.weapon then
+							need.needsWeapon = need.needsWeapon or { gem = gem.gemData.name, weapon = lacks.weapon }
+						end
 					end
 				end
 			end

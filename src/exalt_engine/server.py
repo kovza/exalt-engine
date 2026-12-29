@@ -267,6 +267,7 @@ def _with_suggestions(warnings: list[str]) -> list[str]:
 
 
 _NO_PARRY = "nothing in this build applies Parried"
+_NO_WEAPON = "can be used only with a "
 
 
 def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
@@ -284,10 +285,13 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     words = str(need.get("resource") or "charge").split(" or ")
     kind = " or ".join(w.removesuffix(" charge").title() for w in words) + " Charge"
     amount = need.get("amount")
-    # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry)
+    # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry or lacks the skill's weapon)
     parried = (f": {need['needsParried']} gives them only by consuming Parried, and {_NO_PARRY} (a buckler or targe, a "
                "Parrying Dagger in the off hand, two one-handed swords, a Flourished or Balanced Longsword, or Makoto does)"
                if need.get("needsParried") else "")
+    if isinstance(weapon := need.get("needsWeapon"), dict):
+        parried += (f"{', and ' if parried else ': '}{weapon.get('gem')} {_NO_WEAPON}{weapon.get('weapon')}, which this build "
+                    "doesn't have")
     if need.get("placing"):  # spent to place each totem, not on every use of the skill it holds
         cost = f"the {f'{amount} ' if isinstance(amount, int) and amount > 1 else ''}{kind}s it takes to place each {need.get('neededBy') or 'totem'}"
         found = [str(x) for x in need.get("sources") or [] if x]
@@ -3557,8 +3561,12 @@ def _unverified_hint(why: str, paid: float | None = None, how: str | None = None
             " " + pay if sustain else "")
     fixes = []
     if other:
-        fixes.append(("To fix it, give the build something that applies Parried, or another way to gain what the skill "
-                      "spends without kills (a boss gives none): " if _NO_PARRY in why else
+        lacks = ["something that applies Parried"] if _NO_PARRY in why else []
+        if _NO_WEAPON in why:
+            weapon = why.split(_NO_WEAPON)[1].split(",")[0]
+            lacks.append(f"a {weapon} (in either weapon set)")
+        fixes.append((f"To fix it, give the build {' and '.join(lacks)}, or another way to gain what the skill "
+                      "spends without kills (a boss gives none): " if lacks else
                       "To fix it, give the build a way to gain what the skill spends without kills (a boss gives none): ")
                      + "a skill in its own group, an item or a passive that grants it; "
                      + ("or take the Ancestral Bond passive, which lets totems be placed without charges (each then reserves 75 Spirit); "
