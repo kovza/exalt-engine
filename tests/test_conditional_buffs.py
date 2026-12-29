@@ -178,8 +178,8 @@ def test_no_other_skill_gives_one_of_these_buffs():
             for stat in set(ours.values()):
                 if f'"{stat}"' in line:
                     found[skill] = stat
-    assert found.pop("EternalManaTempestPlayer") == ours["ManaTempestPlayer"]  # Mana Battery: counted on purpose
-    assert found == ours
+    # Mana Battery has Mana Tempest's buff and is counted on purpose
+    assert found == {**ours, "EternalManaTempestPlayer": ours["ManaTempestPlayer"]}
 
 
 @needs_pob
