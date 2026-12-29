@@ -293,6 +293,8 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     if isinstance(weapon := need.get("needsWeapon"), dict):
         parried += (f"{', and ' if parried else ': '}{weapon.get('gem')} {_NO_WEAPON}{weapon.get('weapon')}, which this build "
                     "doesn't have")
+    if need.get("onlyForKills"):  # (Killing Palm, Rending Dash, Cull the Weak)
+        parried += f": {need['onlyForKills']} gives them only for a kill"
     if need.get("placing"):  # spent to place each totem, not on every use of the skill it holds
         cost = f"the {f'{amount} ' if isinstance(amount, int) and amount > 1 else ''}{kind}s it takes to place each {need.get('neededBy') or 'totem'}"
         found = [str(x) for x in need.get("sources") or [] if x]

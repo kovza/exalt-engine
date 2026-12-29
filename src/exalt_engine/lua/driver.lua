@@ -1476,14 +1476,15 @@ local function allLines(gem)
 end
 
 -- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
--- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua) }.
+-- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua),
+-- kill = it gives them only for a kill, so nothing will do }.
 local function gemGrantsResource(gem, words)
 	local effect = gem.gemData.grantedEffect
-	if effect and ONLY_FOR_KILLS[effect.id] then
-		return false
-	end
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
+			if ONLY_FOR_KILLS[effect.id] then
+				return false, { kill = true }
+			end
 			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
 				weapon = skillWeapon.missing(build, effect) }
 			if lacks.parry or lacks.weapon then
@@ -1726,11 +1727,12 @@ local function collectResourceNeed()
 						source(gem.gemData.name)
 					elseif lacks then
 						-- (one gem's only: the one that lacks least is the easiest to put right)
-						local count = (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
+						local count = lacks.kill and 3 or (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
 						if not fewest or count < fewest then
 							fewest = count
 							need.needsParried = lacks.parry and gem.gemData.name or nil
 							need.needsWeapon = lacks.weapon and { gem = gem.gemData.name, weapon = lacks.weapon } or nil
+							need.onlyForKills = lacks.kill and gem.gemData.name or nil
 						end
 					end
 				end

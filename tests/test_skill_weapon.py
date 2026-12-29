@@ -104,10 +104,13 @@ def spell_totem(items, gem):
 
 
 @needs_pob
-def test_a_caster_with_spell_totem_needs_the_mace_in_the_other_set():
+def test_a_caster_with_spell_totem_needs_the_weapon_in_the_other_set():
     without = engine.score(spell_totem([], "Boneshatter"))["resourceNeed"]
     assert without["sources"] == [] and without["needsWeapon"] == {"gem": "Boneshatter", "weapon": "mace"}
     assert engine.score(spell_totem([swap(MACE)], "Boneshatter"))["resourceNeed"]["sources"] == ["Boneshatter"]
+    # Wing Blast the same way, with a talisman
+    assert engine.score(spell_totem([], "Wing Blast"))["resourceNeed"]["needsWeapon"]["weapon"] == "talisman"
+    assert engine.score(spell_totem([swap(TALISMAN)], "Wing Blast"))["resourceNeed"]["sources"] == ["Wing Blast"]
 
 
 @pytest.mark.slow
@@ -131,6 +134,24 @@ def test_charges_for_a_kill_are_no_way_to_get_them_from_a_boss():
     # another way beside it still counts, and so does Boneshatter: it gives them for a Heavy Stun
     assert sources("Eviscerate", SWORD, "Rending Dash", "Combat Frenzy") == ["Combat Frenzy"]
     assert sources("Ancestral Warrior Totem", MACE, "Boneshatter") == ["Boneshatter"]
+
+
+@needs_pob
+def test_the_message_says_a_skill_gives_them_only_for_a_kill():
+    def need(*gems):
+        return score([SWORD], *gems, main_skill={"name": "Eviscerate"})["resourceNeed"]
+
+    dash = need("Rending Dash")
+    assert dash["onlyForKills"] == "Rending Dash" and "needsWeapon" not in dash
+    why, _ = server._resource_verdict(dash)
+    assert why.endswith("no way to gain Frenzy Charges in a boss fight: Rending Dash gives them only for a kill")
+    assert "without kills (a boss gives none): a skill" in server._unverified_hint(why)
+    # a gem the build can still make work is named first; one that gives another charge isn't named
+    for gems in (("Rending Dash", "Engage"), ("Engage", "Rending Dash")):
+        found = need(*gems)
+        assert found["needsParried"] == "Engage" and "onlyForKills" not in found
+    assert "onlyForKills" not in need("Killing Palm")
+    assert server._resource_verdict(need("Rending Dash", "Combat Frenzy"))[0] is None
 
 
 @needs_pob
