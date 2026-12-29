@@ -200,6 +200,34 @@ def test_a_support_counts_only_on_a_skill_it_can_support(support, wrong, right):
 
 
 @needs_pob
+@pytest.mark.parametrize("support,on,weapon,main,held,other", [
+    ("Enduring Impact I", "Boneshatter", "mace", "Fireball", item("Withered Wand"), MACE),
+    ("Armour Break", "Shield Wall", "shield with armour", "Fireball", item("Withered Wand"), CREST),
+    ("Ailith's Chimes", "Tempest Bell", "quarterstaff", "Fireball", item("Withered Wand"), STAFF),
+    ("Enduring Impact I", "Blade of Night", "dagger", "Fireball", item("Withered Wand"), item("Glass Shank")),  # (its
+    # second skill, an explosion, would take any weapon)
+    ("Frenzied Riposte", "Rending Dash", "sword", "Wind Serpent's Fury", item("Hardwood Spear"), SWORD),
+])
+def test_a_support_counts_only_on_a_skill_the_build_has_the_weapon_for(support, on, weapon, main, held, other):
+    def need(*items):
+        data = {"name": "x", "class": "Sorceress", "ascendancy": "Stormweaver", "level": 90, "items": [held, *items],
+                "main_skill": {"name": main, **({"totem": {"name": "Spell Totem"}} if main == "Fireball" else {})},
+                "other_skills": [{"gems": [on, support]}]}
+        result = engine.score(CandidateBuild.model_validate(data).to_driver())
+        assert not [w for w in result["warnings"] if "unknown" in w or "not found" in w]
+        return result["resourceNeed"]
+
+    without = need(BUCKLER)
+    assert without["sources"] == []
+    if on != "Boneshatter":  # (it gives charges itself, so it's the one named)
+        assert without["needsWeapon"] == {"gem": on, "weapon": weapon, "support": support}
+        why, _ = server._resource_verdict(without)
+        assert f"{support} supports {on}, which can be used only with a {weapon}, and this build doesn't have one" in why
+        assert f"a {weapon} (in either weapon set)" in server._unverified_hint(why)
+    assert support in need(BUCKLER, swap(other))["sources"]  # the other weapon set will do
+
+
+@needs_pob
 def test_no_other_skill_has_the_line_that_doesnt_say_for_a_kill():
     """A new skill with it must be looked at: does it give the charges for a kill?"""
     found = set()

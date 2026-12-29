@@ -1477,21 +1477,28 @@ local function allLines(gem)
 	return lines
 end
 
--- Does this support work on a skill of the build? Path of Building lists with each skill the supports that fit it
+-- Does this support work on a skill the build can use? Second: when it's only on one that lacks its weapon, { gem = the
+-- skill, weapon = the weapon, support = the support }. Path of Building lists with each skill the supports that fit it
 -- (one of a family: the last one in the group).
 local function supportsASkill(gem)
+	local unusable
 	for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList or {}) do
 		for _, effect in ipairs(skill.effectList or {}) do
 			if effect.srcInstance == gem and effect.grantedEffect and effect.grantedEffect.support then
-				return true
+				local weapon = skillWeapon.missingFor(build, skill)
+				if not weapon then
+					return true
+				end
+				unusable = unusable or { gem = skill.activeEffect.grantedEffect.name, weapon = weapon, support = gem.gemData.name }
 			end
 		end
 	end
-	return false
+	return false, unusable
 end
 
 -- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
--- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua),
+-- by consuming Parried, and nothing applies that (parried.lua), weapon = { gem, weapon, support }: the weapon it, or the
+-- skill it supports, is used with (skill_weapon.lua),
 -- kill = it gives them only for a kill, so nothing will do, fit = it's a support that fits no skill in its group }.
 local function gemGrantsResource(gem, words)
 	local effect = gem.gemData.grantedEffect
@@ -1499,11 +1506,17 @@ local function gemGrantsResource(gem, words)
 		if grantsResource(line, words) then
 			if ONLY_FOR_KILLS[effect.id] then
 				return false, { kill = true }
-			elseif effect.support and not supportsASkill(gem) then
-				return false, { fit = true }
 			end
-			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
-				weapon = skillWeapon.missing(build, effect) }
+			local weapon = skillWeapon.missing(build, effect, gem.gemData)
+			weapon = weapon and { gem = gem.gemData.name, weapon = weapon }
+			if effect.support then
+				local works, unusable = supportsASkill(gem)
+				if not works and not unusable then
+					return false, { fit = true }
+				end
+				weapon = unusable
+			end
+			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect), weapon = weapon }
 			if lacks.parry or lacks.weapon then
 				return false, lacks
 			end
@@ -1748,7 +1761,7 @@ local function collectResourceNeed()
 						if not fewest or count < fewest then
 							fewest = count
 							need.needsParried = lacks.parry and gem.gemData.name or nil
-							need.needsWeapon = lacks.weapon and { gem = gem.gemData.name, weapon = lacks.weapon } or nil
+							need.needsWeapon = lacks.weapon or nil
 							need.onlyForKills = lacks.kill and gem.gemData.name or nil
 							need.fitsNoSkill = lacks.fit and gem.gemData.name or nil
 						end
