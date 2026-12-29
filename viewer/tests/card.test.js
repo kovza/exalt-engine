@@ -526,7 +526,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
         outcome_text: "unverified: a cost of its skill isn't counted",
         tags: [{ label: 'Unverified', kind: 'warn', text: "Unverified: PoB doesn't count its Frenzy Charge cost." }] },
       { concept_id: 'c2', name: 'Worldcutter', status: 'stopped', best_so_far: 221249, outcome: 'answer',
-        outcome_text: 'the answer', picked_because: 'best fully counted build',
+        outcome_text: 'the answer', picked_because: 'no build whose mana lasts is over 1% stronger than your own version that lasts, and the text goes on',
         tags: [{ label: 'Likely understated', kind: 'info', text: "Path of Building doesn't count part of Worldcutter." }] },
     ];
     h.sendResult(data);
@@ -541,7 +541,7 @@ await test('concept bars carry tags whose reason opens on a tap, the answer says
     tag.click();
     ok(tag.getAttribute('aria-expanded') === 'true' && !detail.classList.contains('hidden')
       && detail.textContent.includes('Frenzy Charge cost'), 'opens with its reason');
-    eq(nameOf(bars[1].querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'best fully counted build', 'why it was picked');
+    eq(nameOf(bars[1].querySelector('.bar-status')).replace(/ \u00b7$/, ''), 'no build whose mana lasts is over 1% stronger than your own version that lasts, and the text goes on', 'why it was picked');
     eq(bars[1].querySelector('button.pill').textContent, 'Likely understated', 'the answer\'s own tag');
     eq(h.$('split').textContent, 'Boss DPS = Hit 233,564 + Bleeding 82,085, \u00d71.1 culling', 'the split');
     ok(bars[1].querySelector('.bar-tags').tagName === 'DIV', 'tags sit in a block, not a span');
@@ -699,6 +699,12 @@ await test('the Boss DPS split shows only for hits plus damage over time', async
       'Boss DPS = Hit 1,000 + Bleeding 500', 'hit and bleeding');
     eq(await show([{ part: 'Hit', dps: 1000 }, { part: 'Damage over time', dps: 300 }]),
       'Boss DPS = Hit 1,000 + Damage over time 300', 'hit and a damage over time');
+    const whole = 'made per second from 1,234,567 damage per use x 0.38 uses a second; at one stage, as Path of Building scores '
+      + 'it; up to about 1,398,700 with all 3 stages every use (150% more damage per additional stage), an estimate: how '
+      + "long the stages take isn't in its data; damage over time is at Path of Building's cap, so the parts add up to "
+      + 'more than Boss DPS';
+    eq(await show([{ part: 'Hit', dps: 1000 }, { part: 'Bleeding', dps: 500 }], { note: whole }),
+      `Boss DPS = Hit 1,000 + Bleeding 500 (${whole})`, 'a long note is shown whole');
     eq(await show([{ part: 'Hit', dps: 1000 }]), '', 'a hit alone: no line');
     eq(await show([{ part: 'Hit', dps: 1000 }, { part: 'Impale', dps: 200 }]), '', 'hit and impale: no line');
     eq(await show([{ part: 'Ignite', dps: 900 }]), '', 'damage over time alone: no line');
