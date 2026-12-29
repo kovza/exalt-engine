@@ -291,8 +291,12 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
                "Parrying Dagger in the off hand, two one-handed swords, a Flourished or Balanced Longsword, or Makoto does)"
                if need.get("needsParried") else "")
     if isinstance(weapon := need.get("needsWeapon"), dict):
-        parried += (f"{', and ' if parried else ': '}{weapon.get('gem')} {_NO_WEAPON}{weapon.get('weapon')}, which this build "
-                    "doesn't have")
+        parried += ", and " if parried else ": "
+        if weapon.get("support"):  # (Enduring Impact on Boneshatter, without a mace)
+            parried += (f"{weapon['support']} supports {weapon.get('gem')}, which {_NO_WEAPON}{weapon.get('weapon')}, and this "
+                        "build doesn't have one")
+        else:
+            parried += f"{weapon.get('gem')} {_NO_WEAPON}{weapon.get('weapon')}, which this build doesn't have"
     if need.get("onlyForKills"):  # (Killing Palm, Rending Dash, Cull the Weak)
         parried += f": {need['onlyForKills']} gives them only for a kill"
     if need.get("fitsNoSkill"):  # (a support, such as Ailith's Chimes on a skill that spends no Combo)
