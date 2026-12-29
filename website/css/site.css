@@ -229,3 +229,254 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- How to set up: the apps fold open on the left, installing uv stays beside them ---------- */
+
+.site-page.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: start;
+  max-width: calc(1160px + 2 * var(--page-pad));
+}
+
+.setup > .panel {
+  max-width: none;
+}
+
+.setup > .page-title {
+  grid-column: 1 / -1;
+}
+
+.setup > .setup-apps,
+.setup > .setup-ask,
+.setup > .setup-help {
+  grid-column: 1;
+}
+
+.setup > .setup-uv {
+  grid-column: 2;
+  grid-row: 2 / span 3;
+  position: sticky;
+  top: var(--g-md);
+}
+
+/* an "Install uv" link barely moves the page when the panel is already in view: show where it is */
+.setup > .setup-uv:has(:target) {
+  border-color: var(--primary);
+}
+
+.setup-need {
+  margin: 0;
+  max-width: 75ch;
+  color: var(--muted);
+}
+
+.setup-num {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--surface-highest);
+  color: var(--primary);
+  font: 600 14px/1 var(--font-mono);
+}
+
+.prose summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.prose summary::-webkit-details-marker {
+  display: none;
+}
+
+.prose summary:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.prose summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px auto;
+  border: solid var(--on-surface-variant);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  transition: transform var(--ease);
+}
+
+.prose details[open] > summary::after {
+  transform: translateY(4px) rotate(225deg);
+}
+
+.setup-app {
+  margin-top: 12px;
+  padding: 0;
+}
+
+.setup-app:hover,
+.setup-app[open] {
+  border-color: var(--primary-container);
+}
+
+.setup-app > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--g-md);
+  padding: var(--g-md) var(--g-lg);
+}
+
+.setup-app > summary::after {
+  grid-area: 1 / 2 / span 2;
+}
+
+.setup-app > summary h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 24px;
+  color: var(--on-surface);
+}
+
+.setup-hint {
+  color: var(--muted);
+}
+
+.setup-body {
+  margin: 0 var(--g-lg);
+  padding: var(--g-md) 0 var(--g-lg);
+  border-top: 1px solid var(--outline-variant);
+  scroll-margin-top: 120px; /* a link to an app shows its name too, not only its steps */
+}
+
+.prose h4 {
+  margin: var(--g-md) 0 0;
+  font-size: 1rem;
+  line-height: 22px;
+}
+
+.setup-body > h4:first-child {
+  margin-top: 0;
+}
+
+.setup-best {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--primary-container);
+  border-radius: 999px;
+  color: var(--accent-2);
+  font: 600 12px/18px var(--font-body);
+}
+
+.setup-body > .setup-more {
+  margin-top: var(--g-sm);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+}
+
+.setup-body > :not(.setup-more) + .setup-more {
+  margin-top: 20px;
+}
+
+.setup-more > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--g-sm);
+  padding: 10px 12px;
+}
+
+.setup-more h4 {
+  margin: 0;
+  font-weight: 500;
+}
+
+.setup-more > :not(summary) {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+
+.setup-more > :last-child:not(summary) {
+  margin-bottom: 14px;
+}
+
+.setup-more pre,
+.setup-more code {
+  background: var(--surface-mid);
+}
+
+.prose table {
+  margin: var(--g-sm) 0 0;
+  border-collapse: collapse;
+}
+
+.prose th,
+.prose td {
+  padding: 6px 12px;
+  border: 1px solid var(--outline-variant);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  color: var(--on-surface-variant);
+  font-weight: 500;
+}
+
+/* long commands go on to a second line in the narrow uv panel (copying still gives one line) */
+.setup-uv pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.setup-back {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .site-page.setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup > .setup-uv {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+  }
+
+  .prose .setup-back {
+    display: block;
+  }
+}
+
+@media (max-width: 700px) {
+  .setup-app {
+    padding: 0;
+  }
+
+  .setup-app > summary {
+    padding: 14px var(--g-md);
+  }
+
+  .setup-body {
+    margin: 0 var(--g-md);
+    padding-bottom: var(--g-md);
+    scroll-margin-top: 150px;
+  }
+
+  .prose th,
+  .prose td {
+    padding: 6px 8px;
+  }
+
+  .prose td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
