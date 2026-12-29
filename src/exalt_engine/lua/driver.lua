@@ -1435,6 +1435,10 @@ local NOT_A_SOURCE = { "cannot generate", "cannot gain", "when you gain", "would
 	"have gained", "instead of", "on gaining", "%f[%a]all[yi]", "%f[%a]spent", "%f[%a]consumed", "%f[%a]kill",
 	"%f[%a]cull", "%f[%a]dies", "%f[%a]death", "%f[%a]dying", "%f[%a]corpse", "%f[%a]dismember", "%f[%a]slain" }
 
+-- Skills that give their charges only for a kill. One of their lines ("Unique monsters grant 3 Power Charges") doesn't say
+-- so, and Boneshatter, which gives them for a Heavy Stun, has the same line: so by name.
+local ONLY_FOR_KILLS = { KillingPalmPlayer = true, RendingDashPlayer = true, CullTheWeakPlayer = true }
+
 local function grantsResource(line, words)
 	local l = " " .. tostring(line):lower():gsub("%s+", " ") .. " "
 	for _, pattern in ipairs(NOT_A_SOURCE) do
@@ -1472,11 +1476,15 @@ local function allLines(gem)
 end
 
 -- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
--- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua) }.
+-- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua),
+-- kill = it gives them only for a kill, so nothing will do }.
 local function gemGrantsResource(gem, words)
+	local effect = gem.gemData.grantedEffect
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
-			local effect = gem.gemData.grantedEffect
+			if ONLY_FOR_KILLS[effect.id] then
+				return false, { kill = true }
+			end
 			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
 				weapon = skillWeapon.missing(build, effect) }
 			if lacks.parry or lacks.weapon then
@@ -1719,11 +1727,12 @@ local function collectResourceNeed()
 						source(gem.gemData.name)
 					elseif lacks then
 						-- (one gem's only: the one that lacks least is the easiest to put right)
-						local count = (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
+						local count = lacks.kill and 3 or (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
 						if not fewest or count < fewest then
 							fewest = count
 							need.needsParried = lacks.parry and gem.gemData.name or nil
 							need.needsWeapon = lacks.weapon and { gem = gem.gemData.name, weapon = lacks.weapon } or nil
+							need.onlyForKills = lacks.kill and gem.gemData.name or nil
 						end
 					end
 				end

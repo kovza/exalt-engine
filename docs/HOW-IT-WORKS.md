@@ -149,7 +149,8 @@ row, goes back. Concepts dropped for scoring under half the best stay plain rows
 
 Some skills spend something on every use that Path of Building doesn't count, so it scores them as if
 used nonstop: Eviscerate spends a Frenzy Charge, Hammer of the Gods spends Glory. A build whose main
-skill does that with no way to get it in a boss fight (charges from kills don't count) is **unverified**:
+skill does that with no way to get it in a boss fight (charges from kills don't count, so Killing Palm, Rending
+Dash and Cull the Weak aren't a way) is **unverified**:
 it can't be the answer while a fully counted build exists, and the report shows it beside the answer
 instead. Glory skills are always unverified, since Glory builds up between uses. Engage, Disengage and
 Frenzied Riposte give Frenzy Charges only by consuming Parried, so they count as a way to get them only in a
@@ -158,8 +159,8 @@ Dagger in the off hand, two one-handed swords, or a Flourished or Balanced Longs
 Greentusk in the off hand (for Engage), Redirection (a quarterstaff's), Refutation with Runic Ward, or Raise Shield with Bastion of
 Light. How often a boss's hits can be parried isn't checked. Some skills that give charges also need their own weapon
 in the build, in either hand of either weapon set: Engage a sword, Disengage a spear, Siphoning Strike a
-quarterstaff (or Hollow Palm Technique and empty hands), Boneshatter a mace (or Facebreaker and empty hands), and
-Magma Barrier a shield.
+quarterstaff (or Hollow Palm Technique and empty hands), Boneshatter a mace (or Facebreaker and empty hands),
+Wing Blast a talisman, and Magma Barrier a shield.
 
 Some supports get the same treatment: Path of Building gives their bonus on every use but doesn't
 count what they need or spend (checked by hand against its skill data). Hit and Run can only be used
