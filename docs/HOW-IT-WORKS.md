@@ -150,7 +150,8 @@ row, goes back. Concepts dropped for scoring under half the best stay plain rows
 Some skills spend something on every use that Path of Building doesn't count, so it scores them as if
 used nonstop: Eviscerate spends a Frenzy Charge, Hammer of the Gods spends Glory. A build whose main
 skill does that with no way to get it in a boss fight (charges from kills don't count, so Killing Palm, Rending
-Dash and Cull the Weak aren't a way) is **unverified**:
+Dash and Cull the Weak aren't a way; nor are gems that only react to charges or use them up, such as Charged Sparks
+and Charge Regulation) is **unverified**:
 it can't be the answer while a fully counted build exists, and the report shows it beside the answer
 instead. Glory skills are always unverified, since Glory builds up between uses. Engage, Disengage and
 Frenzied Riposte give Frenzy Charges only by consuming Parried, so they count as a way to get them only in a
