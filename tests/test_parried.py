@@ -1,4 +1,5 @@
-"""Engage, Disengage and Frenzied Riposte give Frenzy Charges only by consuming Parried (src/exalt_engine/lua/parried.lua)."""
+"""Engage, Disengage and Frenzied Riposte give Frenzy Charges only by consuming Parried, and the first two only with their
+weapon (src/exalt_engine/lua/parried.lua)."""
 
 import re
 import shutil
@@ -28,6 +29,7 @@ def unique(name, slot="Weapon 1"):
     return {"unique": name, "slot": slot}
 
 
+AXE = [item("Dull Hatchet"), item("Parrying Dagger", "Weapon 2")]  # it can parry, with neither a sword nor a spear
 NO_PARRY = [item("Corroded Longsword")]
 PARRY = [item("Flourished Longsword")]
 SPEAR = [*NO_PARRY, item("Hardwood Spear", "Weapon 1 Swap")]  # a spear in weapon set 2, and still no Parry
@@ -78,7 +80,60 @@ def test_the_number_itself_stays_the_same():
     ([unique("Greentusk")], False),
 ])
 def test_what_can_parry(items, parries):
-    assert (need(items, "Engage")["sources"] == ["Engage"]) is parries
+    # (with the support, as Engage and Disengage need their own weapon too)
+    found = need(items, supports=["Frenzied Riposte"])
+    assert (found["sources"] == ["Frenzied Riposte"]) is parries and "needsWeapon" not in found
+
+
+@needs_pob
+@pytest.mark.parametrize("gem,weapon,items", [
+    ("Engage", None, [item("Shortsword"), item("Iron Buckler", "Weapon 2")]),
+    ("Engage", None, PARRY),  # two-handed
+    ("Engage", None, [*AXE, item("Shortsword", "Weapon 1 Swap")]),
+    ("Engage", None, [item("Dull Hatchet"), unique("Greentusk", "Weapon 2")]),  # in the off hand
+    ("Engage", "sword", AXE),
+    ("Engage", "sword", [*AXE, item("Hardwood Spear", "Weapon 1 Swap")]),
+    ("Disengage", None, [item("Hardwood Spear"), item("Iron Buckler", "Weapon 2")]),
+    ("Disengage", None, [*AXE, item("Hardwood Spear", "Weapon 1 Swap")]),
+    ("Disengage", "spear", AXE),
+    ("Disengage", "spear", PARRY),
+])
+def test_engage_needs_a_sword_and_disengage_a_spear(gem, weapon, items):
+    found = need(items, gem)
+    if weapon is None:
+        assert found["sources"] == [gem] and "needsWeapon" not in found
+    else:
+        assert found["sources"] == [] and found["needsWeapon"] == {"gem": gem, "weapon": weapon}
+        assert "needsParried" not in found
+
+
+@needs_pob
+@pytest.mark.parametrize("gems", [("Engage", "Disengage"), ("Disengage", "Engage")])
+def test_with_two_gems_the_one_that_lacks_least_is_named(gems):
+    found = need(NO_PARRY, *gems)  # Engage lacks only a Parry; Disengage a spear too
+    assert found["needsParried"] == "Engage" and "needsWeapon" not in found
+    found = need(AXE, *gems)
+    assert found["needsWeapon"]["gem"] == gems[0] and "needsParried" not in found  # as many each: the first
+
+
+@needs_pob
+@pytest.mark.parametrize("used", [{}, {"weapon_set": 2}])
+def test_engage_in_a_spear_build_needs_a_sword_in_the_other_set(used):
+    def spear_build(*more):
+        return score({"name": "x", "class": "Huntress", "ascendancy": "Amazon", "level": 90,
+                      "main_skill": {"name": "Wind Serpent's Fury"}, "other_skills": [{"gems": ["Engage"]}],
+                      "items": [item("Hardwood Spear"), item("Iron Buckler", "Weapon 2"), *more], **used})["resourceNeed"]
+
+    assert spear_build()["needsWeapon"] == {"gem": "Engage", "weapon": "sword"}
+    assert spear_build(item("Shortsword", "Weapon 1 Swap"))["sources"] == ["Engage"]
+
+
+@needs_pob
+def test_a_code_without_the_weapon_says_so_pasted_and_rebuilt():
+    xml = score(build(AXE, "Engage"))["xml"]
+    rebuilt = pob_import.import_pob_code(pobcode.encode(xml)).build
+    for found in (engine.score_xml(xml)["resourceNeed"], score(rebuilt)["resourceNeed"]):
+        assert found["sources"] == [] and found["needsWeapon"] == {"gem": "Engage", "weapon": "sword"}
 
 
 @needs_pob
@@ -87,7 +142,8 @@ def test_greentusk_in_the_off_hand_is_for_engage_only():
         items = [item("Dull Hatchet", hands[0]), unique("Greentusk", hands[1])] + (
             [] if hands[0] == "Weapon 1" else NO_PARRY)
         assert need(items, "Engage")["sources"] == ["Engage"]
-        assert need(items, "Disengage")["sources"] == []
+        found = need(items, "Disengage")
+        assert found["sources"] == [] and found["needsParried"] == "Disengage"
 
 
 @needs_pob
@@ -160,6 +216,18 @@ def test_the_message_names_the_gem_and_how_to_fix_it():
     assert "Parried" not in plain and "Parried" not in server._unverified_hint(plain)
     # with a source it's an assumption, as for any other
     assert server._resource_verdict({**raw, "sources": ["Combat Frenzy"], "needsParried": "Engage"})[0] is None
+
+
+def test_the_message_names_the_missing_weapon():
+    raw = {"skill": "Eviscerate", "resource": "frenzy charge", "sources": []}
+    sword = {"needsWeapon": {"gem": "Engage", "weapon": "sword"}}
+    why, _ = server._resource_verdict({**raw, **sword})
+    assert why.endswith("in a boss fight: Engage can be used only with a sword, which this build doesn't have")
+    assert "give the build a sword (in either weapon set), or another way" in server._unverified_hint(why)
+    both, _ = server._resource_verdict({**raw, **sword, "needsParried": "Engage"})
+    assert "Makoto does), and Engage can be used only with a sword" in both and tuning.other_reason(both)
+    assert "something that applies Parried and a sword (in either weapon set), or another way" in server._unverified_hint(both)
+    assert server._resource_verdict({**raw, **sword, "sources": ["Combat Frenzy"]})[0] is None
 
 
 def test_a_players_own_build_that_cant_parry_isnt_compared_by_its_number():
