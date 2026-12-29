@@ -1428,11 +1428,12 @@ local RESOURCE_STATS = {
 }
 
 -- Lines that mention gaining a charge without being a way to get one in a boss fight: amplifiers ("when
--- you gain a Frenzy Charge, gain an additional one"), conversions, conditions, charges for allies, and
+-- you gain a Frenzy Charge, gain an additional one"), reactions ("Generating a Power Charge with Supported Skills
+-- provides a Buff", Charged Sparks), conversions, conditions, charges for allies, and
 -- charges from kills or dying enemies (a Pinnacle boss gives none).
 -- Lua patterns; %f[%a] starts a word, so "kill" doesn't match "skill".
 local NOT_A_SOURCE = { "cannot generate", "cannot gain", "when you gain", "would gain", "%f[%a]ve gained",
-	"have gained", "instead of", "on gaining", "%f[%a]all[yi]", "%f[%a]spent", "%f[%a]consumed", "%f[%a]kill",
+	"have gained", "instead of", "on gaining", "charge with supported skills", "%f[%a]all[yi]", "%f[%a]spent", "%f[%a]consumed", "%f[%a]kill",
 	"%f[%a]cull", "%f[%a]dies", "%f[%a]death", "%f[%a]dying", "%f[%a]corpse", "%f[%a]dismember", "%f[%a]slain" }
 
 -- Skills that give their charges only for a kill. One of their lines ("Unique monsters grant 3 Power Charges") doesn't say
@@ -1448,8 +1449,9 @@ local function grantsResource(line, words)
 	end
 	for _, w in ipairs(words) do
 		-- "gain a Frenzy Charge", "grants you an Endurance Charge", "Gain a Power or Frenzy Charge each second"
+		-- (whole words: Charge Regulation's "gain powerful Buffs based on your active Charges" gives none)
 		for _, verb in ipairs({ "gain", "grant", "generat" }) do
-			if l:find(verb .. "[^.;]-" .. w .. "[^.;]-charge") then
+			if l:find(verb .. "[^.;]-%f[%a]" .. w .. "%f[%A][^.;]-charge") then
 				return true
 			end
 		end

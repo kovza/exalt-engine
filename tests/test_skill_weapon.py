@@ -155,6 +155,32 @@ def test_the_message_says_a_skill_gives_them_only_for_a_kill():
 
 
 @needs_pob
+@pytest.mark.parametrize("support,on,main,weapon,real", [
+    ("Charged Sparks", "Killing Palm", "Charged Staff", STAFF, "Siphoning Strike"),
+    ("Polar Sparks", "Killing Palm", "Charged Staff", STAFF, "Siphoning Strike"),
+    ("Lunar Bombardment", "Rending Dash", "Eviscerate", SWORD, "Combat Frenzy"),
+    ("Greatwolf's Bane", "Boneshatter", "Ancestral Warrior Totem", item("Shortsword"), "Magma Barrier"),  # (no mace)
+])
+def test_a_support_that_reacts_to_charges_gives_none(support, on, main, weapon, real):
+    def sources(*groups):
+        result = score([weapon, BUCKLER], on, main_skill={"name": main}, other_skills=[{"gems": g} for g in groups])
+        assert not [w for w in result["warnings"] if "unknown" in w]
+        return result["resourceNeed"]["sources"]
+
+    assert sources([on, support]) == []
+    assert sources([real, support]) == [real]  # the skill it's on still counts, when it gives them
+
+
+@needs_pob
+def test_charge_regulation_uses_charges_up():
+    def sources(*gems):
+        return score([STAFF], *gems, main_skill={"name": "Charged Staff"})["resourceNeed"]["sources"]
+
+    assert sources("Charge Regulation") == []
+    assert sources("Charge Regulation", "Siphoning Strike") == ["Siphoning Strike"]
+
+
+@needs_pob
 def test_no_other_skill_has_the_line_that_doesnt_say_for_a_kill():
     """A new skill with it must be looked at: does it give the charges for a kill?"""
     found = set()
