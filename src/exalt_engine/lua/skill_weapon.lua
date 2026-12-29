@@ -1,5 +1,5 @@
 -- Skills that give charges and can be used only with a weapon (or shield) of their own: without it they aren't a way to
--- get charges. Which types will do is Path of Building's own list; the words are for the message. Either hand of either
+-- get charges. Which types will do is Path of Building's own list, but for one; the words are for the message. Either hand of either
 -- weapon set counts, as the game changes sets for a skill by itself.
 
 local M = {}
@@ -9,7 +9,12 @@ M.NEEDS = {
 	DisengagePlayer = "spear",
 	SiphoningStrikePlayer = "quarterstaff",
 	BoneshatterPlayer = "mace",
-	MagmaBarrierPlayer = "buckler or targe",
+	MagmaBarrierPlayer = "shield",
+}
+
+-- In the game any shield will do for Magma Barrier; Path of Building's list has only two of the four types.
+local TYPES = {
+	MagmaBarrierPlayer = { ["Buckler"] = true, ["Targe"] = true, ["Tower Shield"] = true, ["Crest Shield"] = true },
 }
 
 local SETS = { { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }
@@ -29,7 +34,7 @@ end
 -- The weapon this skill can't be used without, when the build has none.
 function M.missing(build, effect)
 	local needs = effect and M.NEEDS[effect.id]
-	local types = needs and effect.weaponTypes
+	local types = needs and (TYPES[effect.id] or effect.weaponTypes)
 	if not types then
 		return nil
 	end

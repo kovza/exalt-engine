@@ -27,10 +27,11 @@ def item(base, slot="Weapon 1", *mods):
 
 STAFF, MACE, SWORD = item("Wrapped Quarterstaff"), item("Wooden Club"), item("Corroded Longsword")
 BUCKLER, TARGE = item("Iron Buckler", "Weapon 2"), item("Hardwood Targe", "Weapon 2")
-TOWER = item("Splintered Tower Shield", "Weapon 2")
+TOWER, CREST = item("Splintered Tower Shield", "Weapon 2"), item("Blazon Crest Shield", "Weapon 2")
+FOCUS = item("Twig Focus", "Weapon 2")
 FACEBREAKER = {"unique": "Facebreaker", "slot": "Gloves"}
 HOLLOW_PALM = item("Crimson Amulet", "Amulet", "Hollow Palm Technique")
-WORDS = {"Siphoning Strike": "quarterstaff", "Boneshatter": "mace", "Magma Barrier": "buckler or targe"}
+WORDS = {"Siphoning Strike": "quarterstaff", "Boneshatter": "mace", "Magma Barrier": "shield"}
 
 
 def swap(it):
@@ -64,7 +65,9 @@ def score(items, *gems, **more):
     ("Magma Barrier", True, [MACE, BUCKLER]),
     ("Magma Barrier", True, [MACE, TARGE]),
     ("Magma Barrier", True, [SWORD, swap(MACE), swap(BUCKLER)]),
-    ("Magma Barrier", False, [MACE, TOWER]),
+    ("Magma Barrier", True, [MACE, TOWER]),  # any shield, though Path of Building lists only the first two
+    ("Magma Barrier", True, [MACE, CREST]),
+    ("Magma Barrier", False, [item("Withered Wand"), FOCUS]),
     ("Magma Barrier", False, [MACE]),
 ])
 def test_each_skill_is_a_source_only_with_its_weapon(gem, has, items):
@@ -99,7 +102,7 @@ def test_the_skills_are_as_path_of_building_lists_them():
         found[skill] = sorted(re.findall(r'\["([^"]+)"\] = true', block))
     assert found == {"Engage": ["One Hand Sword", "Two Hand Sword"], "Disengage": ["Spear"],
                      "SiphoningStrike": ["Quarterstaff"], "Boneshatter": ["One Hand Mace", "Two Hand Mace"],
-                     "MagmaBarrier": ["Buckler", "Targe"]}
+                     "MagmaBarrier": ["Buckler", "Targe"]}  # (the game takes any shield)
 
 
 @pytest.mark.parametrize("gem", WORDS)

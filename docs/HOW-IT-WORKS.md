@@ -159,7 +159,7 @@ Greentusk in the off hand (for Engage), Redirection (a quarterstaff's), Refutati
 Light. How often a boss's hits can be parried isn't checked. Some skills that give charges also need their own weapon
 in the build, in either hand of either weapon set: Engage a sword, Disengage a spear, Siphoning Strike a
 quarterstaff (or Hollow Palm Technique and empty hands), Boneshatter a mace (or Facebreaker and empty hands), and
-Magma Barrier a buckler or targe.
+Magma Barrier a shield.
 
 Some supports get the same treatment: Path of Building gives their bonus on every use but doesn't
 count what they need or spend (checked by hand against its skill data). Hit and Run can only be used
