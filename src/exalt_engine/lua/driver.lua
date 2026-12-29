@@ -17,6 +17,7 @@ local choices = require("choices")
 local json = boot.json
 local optimizer = require("optimizer")
 local perSecond = require("per_second")
+local parried = require("parried")
 local manaSustain = require("mana_sustain")
 local totem = require("totem")
 local weaponSet = require("weapon_set")
@@ -1467,6 +1468,21 @@ local function allLines(gem)
 	return lines
 end
 
+-- Is this gem a way to get the charge? Second: it would be, but gives it only by consuming Parried, and nothing in
+-- the build applies that (parried.lua).
+local function gemGrantsResource(gem, words)
+	for _, line in ipairs(allLines(gem)) do
+		if grantsResource(line, words) then
+			local effect = gem.gemData.grantedEffect
+			if parried.consumes(effect) and not parried.applied(build, effect) then
+				return false, true
+			end
+			return true
+		end
+	end
+	return false
+end
+
 -- What the main skill spends: {words, amount, needed by}, from its own effects, its supports, and the
 -- gems of its group (a meta gem such as Spell Totem carries the requirement for the skill it holds).
 local function mainResourceNeed()
@@ -1514,12 +1530,7 @@ local function gemIsResourceSource(gem)
 	if not need or need.words[1] == "glory" or not gem or not gem.gemData then
 		return false
 	end
-	for _, line in ipairs(allLines(gem)) do
-		if grantsResource(line, need.words) then
-			return true
-		end
-	end
-	return false
+	return (gemGrantsResource(gem, need.words))
 end
 
 -- Supports whose bonus Path of Building counts but not what it needs or spends (checked by hand against
@@ -1697,11 +1708,11 @@ local function collectResourceNeed()
 		if sg.enabled ~= false then
 			for _, gem in ipairs(sg.gemList or {}) do
 				if gem.enabled ~= false and gem ~= mainGem and gem.gemData then
-					for _, line in ipairs(allLines(gem)) do
-						if grantsResource(line, words) then
-							source(gem.gemData.name)
-							break
-						end
+					local grants, needsParried = gemGrantsResource(gem, words)
+					if grants then
+						source(gem.gemData.name)
+					elseif needsParried then
+						need.needsParried = need.needsParried or gem.gemData.name
 					end
 				end
 			end

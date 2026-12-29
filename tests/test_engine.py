@@ -481,7 +481,7 @@ def test_charges_from_items_count_but_not_from_kills():
 def test_the_optimizer_keeps_a_support_that_gives_the_charges():
     # it adds no damage, so tuning supports by damage alone dropped it (and the build went back to unverified)
     b = CandidateBuild.model_validate({**MASTER_AT_ARMS, "main_skill": {"name": "Eviscerate", "supports": [
-        "Frenzied Riposte", "Brutality"]}, "items": [{"base": "Corroded Longsword", "slot": "Weapon 1"}]})
+        "Frenzied Riposte", "Brutality"]}, "items": [{"base": "Flourished Longsword", "slot": "Weapon 1"}]})  # it can Parry
     assert score(b.model_dump(by_alias=True))["resourceNeed"]["sources"] == ["Frenzied Riposte"]
     result = engine.optimize(b.to_driver(), {"time_budget_s": 20, "top_n": 2, "max_evaluations": 1500})
     assert result["variants"] and all("Frenzied Riposte" in v["main_supports"] for v in result["variants"])
