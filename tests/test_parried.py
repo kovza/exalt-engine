@@ -108,6 +108,27 @@ def test_engage_needs_a_sword_and_disengage_a_spear(gem, weapon, items):
 
 
 @needs_pob
+@pytest.mark.parametrize("gems", [("Engage", "Disengage"), ("Disengage", "Engage")])
+def test_with_two_gems_the_one_that_lacks_least_is_named(gems):
+    found = need(NO_PARRY, *gems)  # Engage lacks only a Parry; Disengage a spear too
+    assert found["needsParried"] == "Engage" and "needsWeapon" not in found
+    found = need(AXE, *gems)
+    assert found["needsWeapon"]["gem"] == gems[0] and "needsParried" not in found  # as many each: the first
+
+
+@needs_pob
+@pytest.mark.parametrize("used", [{}, {"weapon_set": 2}])
+def test_engage_in_a_spear_build_needs_a_sword_in_the_other_set(used):
+    def spear_build(*more):
+        return score({"name": "x", "class": "Huntress", "ascendancy": "Amazon", "level": 90,
+                      "main_skill": {"name": "Wind Serpent's Fury"}, "other_skills": [{"gems": ["Engage"]}],
+                      "items": [item("Hardwood Spear"), item("Iron Buckler", "Weapon 2"), *more], **used})["resourceNeed"]
+
+    assert spear_build()["needsWeapon"] == {"gem": "Engage", "weapon": "sword"}
+    assert spear_build(item("Shortsword", "Weapon 1 Swap"))["sources"] == ["Engage"]
+
+
+@needs_pob
 def test_a_code_without_the_weapon_says_so_pasted_and_rebuilt():
     xml = score(build(AXE, "Engage"))["xml"]
     rebuilt = pob_import.import_pob_code(pobcode.encode(xml)).build
@@ -121,7 +142,8 @@ def test_greentusk_in_the_off_hand_is_for_engage_only():
         items = [item("Dull Hatchet", hands[0]), unique("Greentusk", hands[1])] + (
             [] if hands[0] == "Weapon 1" else NO_PARRY)
         assert need(items, "Engage")["sources"] == ["Engage"]
-        assert need(items, "Disengage")["sources"] == []
+        found = need(items, "Disengage")
+        assert found["sources"] == [] and found["needsParried"] == "Disengage"
 
 
 @needs_pob

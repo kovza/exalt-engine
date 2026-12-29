@@ -1709,6 +1709,7 @@ local function collectResourceNeed()
 		end
 	end
 	local mainGem = skill.activeEffect.srcInstance
+	local fewest
 	for _, sg in ipairs(build.skillsTab.socketGroupList or {}) do
 		if sg.enabled ~= false then
 			for _, gem in ipairs(sg.gemList or {}) do
@@ -1717,11 +1718,12 @@ local function collectResourceNeed()
 					if grants then
 						source(gem.gemData.name)
 					elseif lacks then
-						if lacks.parry then
-							need.needsParried = need.needsParried or gem.gemData.name
-						end
-						if lacks.weapon then
-							need.needsWeapon = need.needsWeapon or { gem = gem.gemData.name, weapon = lacks.weapon }
+						-- (one gem's only: the one that lacks least is the easiest to put right)
+						local count = (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
+						if not fewest or count < fewest then
+							fewest = count
+							need.needsParried = lacks.parry and gem.gemData.name or nil
+							need.needsWeapon = lacks.weapon and { gem = gem.gemData.name, weapon = lacks.weapon } or nil
 						end
 					end
 				end
