@@ -5,8 +5,7 @@
 -- AppliesParried (Parry from a buckler, targe, dagger or sword, in either weapon set); what it doesn't know is here by
 -- name. Its own "CanParry" flag isn't used: it misses the other weapon set.
 --
--- Engage also needs a sword and Disengage a spear (Path of Building's own list of a skill's weapons). Either hand of either
--- weapon set will do.
+-- (Engage's sword and Disengage's spear: skill_weapon.lua.)
 --
 -- This says only that the build has a way to parry, not how often a boss's hits can be.
 
@@ -88,23 +87,6 @@ function M.applied(build, effect)
 		end
 	end
 	return false
-end
-
--- The weapon `effect` (one of the three) can't be used without, when no hand in either set has it: "sword" or "spear".
-function M.missingWeapon(build, effect)
-	local types = effect and effect.weaponTypes
-	if not types then -- Frenzied Riposte: its skill's weapon is that skill's matter
-		return nil
-	end
-	for _, name in ipairs({ "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap" }) do
-		local slot = build.itemsTab.slots[name]
-		local item = slot and build.itemsTab.items[slot.selItemId]
-		local weapon = item and item.weaponData and item.weaponData[1]
-		if weapon and (types[weapon.type] or weapon.countsAsAll1H and (types["One Hand Sword"] or types["Spear"])) then
-			return nil
-		end
-	end
-	return types["Spear"] and "spear" or "sword"
 end
 
 return M

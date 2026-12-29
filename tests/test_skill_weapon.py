@@ -1,0 +1,112 @@
+"""Siphoning Strike, Boneshatter and Magma Barrier give charges only in a build with their weapon
+(src/exalt_engine/lua/skill_weapon.lua; Engage and Disengage are in test_parried.py)."""
+
+import re
+import shutil
+
+import pytest
+
+from exalt_engine import pob_import, pobcode, server
+from exalt_engine.build_format import CandidateBuild
+from exalt_engine.pob import PobEngine
+
+engine = PobEngine()
+needs_pob = pytest.mark.skipif(not engine.pob_dir.is_dir() or shutil.which(engine.luajit) is None,
+                               reason="run scripts/setup_pob.sh first")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _close():
+    yield
+    engine.close()
+
+
+def item(base, slot="Weapon 1", *mods):
+    return {"base": base, "slot": slot, **({"mods": list(mods)} if mods else {})}
+
+
+STAFF, MACE, SWORD = item("Wrapped Quarterstaff"), item("Wooden Club"), item("Corroded Longsword")
+BUCKLER, TARGE = item("Iron Buckler", "Weapon 2"), item("Hardwood Targe", "Weapon 2")
+TOWER = item("Splintered Tower Shield", "Weapon 2")
+FACEBREAKER = {"unique": "Facebreaker", "slot": "Gloves"}
+HOLLOW_PALM = item("Crimson Amulet", "Amulet", "Hollow Palm Technique")
+WORDS = {"Siphoning Strike": "quarterstaff", "Boneshatter": "mace", "Magma Barrier": "buckler or targe"}
+
+
+def swap(it):
+    return {**it, "slot": it["slot"] + " Swap"}
+
+
+def score(items, *gems, **more):
+    skill = "Charged Staff" if gems[0] == "Siphoning Strike" else "Ancestral Warrior Totem"
+    data = {"name": "x", "class": "Warrior", "ascendancy": "Titan", "level": 90, "main_skill": {"name": skill},
+            "items": items, "other_skills": [{"gems": [g]} for g in gems], **more}
+    return engine.score(CandidateBuild.model_validate(data).to_driver())
+
+
+@needs_pob
+@pytest.mark.parametrize("gem,has,items", [
+    ("Siphoning Strike", True, [STAFF]),
+    ("Siphoning Strike", True, [SWORD, swap(STAFF)]),
+    ("Siphoning Strike", True, [HOLLOW_PALM]),
+    ("Siphoning Strike", True, [SWORD, HOLLOW_PALM]),  # set 2's hands are empty
+    ("Siphoning Strike", False, [SWORD, swap(MACE), HOLLOW_PALM]),
+    ("Siphoning Strike", False, [SWORD]),
+    ("Siphoning Strike", False, []),
+    ("Boneshatter", True, [MACE]),
+    ("Boneshatter", True, [item("Oak Greathammer")]),
+    ("Boneshatter", True, [SWORD, swap(MACE)]),
+    ("Boneshatter", True, [item("Dull Hatchet", "Weapon 1", "Counts as all One Handed Melee Weapon Types")]),
+    ("Boneshatter", True, [FACEBREAKER]),
+    ("Boneshatter", False, [SWORD, swap(STAFF), FACEBREAKER]),
+    ("Boneshatter", False, [SWORD]),
+    ("Boneshatter", False, []),
+    ("Magma Barrier", True, [MACE, BUCKLER]),
+    ("Magma Barrier", True, [MACE, TARGE]),
+    ("Magma Barrier", True, [SWORD, swap(MACE), swap(BUCKLER)]),
+    ("Magma Barrier", False, [MACE, TOWER]),
+    ("Magma Barrier", False, [MACE]),
+])
+def test_each_skill_is_a_source_only_with_its_weapon(gem, has, items):
+    result = score(items, gem)
+    assert not [w for w in result["warnings"] if "unknown" in w or "not found" in w]
+    need = result["resourceNeed"]
+    if has:
+        assert need["sources"] == [gem] and "needsWeapon" not in need
+    else:
+        assert need["sources"] == [] and need["needsWeapon"] == {"gem": gem, "weapon": WORDS[gem]}
+        assert "needsParried" not in need
+
+
+@needs_pob
+@pytest.mark.parametrize("used", [{}, {"weapon_set": 2}])
+def test_a_pasted_code_says_the_same_as_its_rebuilt_build(used):
+    for items, sources in (([MACE], []), ([SWORD, swap(MACE), swap(BUCKLER)], ["Magma Barrier"])):
+        xml = score(items, "Magma Barrier", **used)["xml"]
+        rebuilt = pob_import.import_pob_code(pobcode.encode(xml)).build
+        again = engine.score(CandidateBuild.model_validate(rebuilt).to_driver())
+        assert engine.score_xml(xml)["resourceNeed"]["sources"] == sources == again["resourceNeed"]["sources"]
+
+
+@needs_pob
+def test_the_skills_are_as_path_of_building_lists_them():
+    """A renamed skill, or one that takes another weapon, must be looked at again."""
+    text = (engine.pob_dir / "src" / "Data" / "Skills" / "act_str.lua").read_text() + "".join(
+        (engine.pob_dir / "src" / "Data" / "Skills" / f"act_{a}.lua").read_text() for a in ("dex", "int"))
+    found = {}
+    for skill in ("Engage", "Disengage", "SiphoningStrike", "Boneshatter", "MagmaBarrier"):
+        block = text.split(f'skills["{skill}Player"] = {{')[1].split("weaponTypes = {")[1].split("}")[0]
+        found[skill] = sorted(re.findall(r'\["([^"]+)"\] = true', block))
+    assert found == {"Engage": ["One Hand Sword", "Two Hand Sword"], "Disengage": ["Spear"],
+                     "SiphoningStrike": ["Quarterstaff"], "Boneshatter": ["One Hand Mace", "Two Hand Mace"],
+                     "MagmaBarrier": ["Buckler", "Targe"]}
+
+
+@pytest.mark.parametrize("gem", WORDS)
+def test_the_message_and_its_fix(gem):
+    raw = {"skill": "Ancestral Warrior Totem", "neededBy": "Ancestral Warrior Totem", "resource": "endurance charge",
+           "amount": 3, "sources": [], "needsWeapon": {"gem": gem, "weapon": WORDS[gem]}}
+    for placing in ({}, {"placing": True}):
+        why, _ = server._resource_verdict({**raw, **placing})
+        assert why.endswith(f": {gem} can be used only with a {WORDS[gem]}, which this build doesn't have")
+        assert f"give the build a {WORDS[gem]} (in either weapon set), or another way" in server._unverified_hint(why)

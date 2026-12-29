@@ -156,8 +156,10 @@ Frenzied Riposte give Frenzy Charges only by consuming Parried, so they count as
 build with something that applies Parried: a Parry in either weapon set (from a buckler or targe, a Parrying
 Dagger in the off hand, two one-handed swords, or a Flourished or Balanced Longsword), Makoto's Perfect Draw,
 Greentusk in the off hand (for Engage), Redirection (a quarterstaff's), Refutation with Runic Ward, or Raise Shield with Bastion of
-Light. Engage also needs a sword and Disengage a spear, in either hand of either weapon set. How often a boss's
-hits can be parried isn't checked.
+Light. How often a boss's hits can be parried isn't checked. Some skills that give charges also need their own weapon
+in the build, in either hand of either weapon set: Engage a sword, Disengage a spear, Siphoning Strike a
+quarterstaff (or Hollow Palm Technique and empty hands), Boneshatter a mace (or Facebreaker and empty hands), and
+Magma Barrier a buckler or targe.
 
 Some supports get the same treatment: Path of Building gives their bonus on every use but doesn't
 count what they need or spend (checked by hand against its skill data). Hit and Run can only be used
