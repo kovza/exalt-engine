@@ -18,6 +18,7 @@ local json = boot.json
 local optimizer = require("optimizer")
 local perSecond = require("per_second")
 local parried = require("parried")
+local skillWeapon = require("skill_weapon")
 local manaSustain = require("mana_sustain")
 local totem = require("totem")
 local weaponSet = require("weapon_set")
@@ -1470,17 +1471,16 @@ local function allLines(gem)
 	return lines
 end
 
--- Is this gem a way to get the charge? Second: what the build lacks for it to be one, when it gives it only by
--- consuming Parried (parried.lua): { parry = nothing applies Parried, weapon = the weapon it's used with }.
+-- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
+-- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua) }.
 local function gemGrantsResource(gem, words)
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
 			local effect = gem.gemData.grantedEffect
-			if parried.consumes(effect) then
-				local lacks = { parry = not parried.applied(build, effect), weapon = parried.missingWeapon(build, effect) }
-				if lacks.parry or lacks.weapon then
-					return false, lacks
-				end
+			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
+				weapon = skillWeapon.missing(build, effect) }
+			if lacks.parry or lacks.weapon then
+				return false, lacks
 			end
 			return true
 		end

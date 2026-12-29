@@ -285,7 +285,8 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     words = str(need.get("resource") or "charge").split(" or ")
     kind = " or ".join(w.removesuffix(" charge").title() for w in words) + " Charge"
     amount = need.get("amount")
-    # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry or lacks the skill's weapon)
+    # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry; lua/skill_weapon.lua:
+    # a charge skill without its weapon)
     parried = (f": {need['needsParried']} gives them only by consuming Parried, and {_NO_PARRY} (a buckler or targe, a "
                "Parrying Dagger in the off hand, two one-handed swords, a Flourished or Balanced Longsword, or Makoto does)"
                if need.get("needsParried") else "")
