@@ -266,6 +266,9 @@ def _with_suggestions(warnings: list[str]) -> list[str]:
     return out
 
 
+_NO_PARRY = "nothing in this build applies Parried"
+
+
 def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     """(why the number is unverified, what it assumes) for a main skill that spends something on every use
     that Path of Building doesn't count (it scores the skill as if used nonstop): unverified when the build has
@@ -281,19 +284,23 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     words = str(need.get("resource") or "charge").split(" or ")
     kind = " or ".join(w.removesuffix(" charge").title() for w in words) + " Charge"
     amount = need.get("amount")
+    # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry)
+    parried = (f": {need['needsParried']} gives them only by consuming Parried, and {_NO_PARRY} (a buckler or targe, a "
+               "Parrying Dagger in the off hand, two one-handed swords, a Flourished or Balanced Longsword, or Makoto does)"
+               if need.get("needsParried") else "")
     if need.get("placing"):  # spent to place each totem, not on every use of the skill it holds
         cost = f"the {f'{amount} ' if isinstance(amount, int) and amount > 1 else ''}{kind}s it takes to place each {need.get('neededBy') or 'totem'}"
         found = [str(x) for x in need.get("sources") or [] if x]
         if not found:
             return (f"Path of Building doesn't count {cost}, and this build has no way to gain {kind}s in a boss fight "
-                    "(the Ancestral Bond passive takes that cost away)"), None
+                    f"(the Ancestral Bond passive takes that cost away){parried}"), None
         return None, (f"Assumes: you always have {cost} (from {', '.join(found)}); Path of Building doesn't count "
                       "the cost")
     many = f", {amount} per use" if isinstance(amount, int) and amount > 1 else ""
     sources = [str(x) for x in need.get("sources") or [] if x]
     if not sources:
         return (f"Path of Building doesn't count {whose} {kind} cost{by}{many} (it scores it as if used nonstop), "
-                f"and this build has no way to gain {kind}s in a boss fight"), None
+                f"and this build has no way to gain {kind}s in a boss fight{parried}"), None
     return None, (f"Assumes: {skill} always has a {kind} to spend{by} (from {', '.join(sources)}); Path of Building "
                   "doesn't count the cost")
 
@@ -3550,8 +3557,10 @@ def _unverified_hint(why: str, paid: float | None = None, how: str | None = None
             " " + pay if sustain else "")
     fixes = []
     if other:
-        fixes.append("To fix it, give the build a way to gain what the skill spends without kills (a boss gives "
-                     "none): a skill in its own group, an item or a passive that grants it; "
+        fixes.append(("To fix it, give the build something that applies Parried, or another way to gain what the skill "
+                      "spends without kills (a boss gives none): " if _NO_PARRY in why else
+                      "To fix it, give the build a way to gain what the skill spends without kills (a boss gives none): ")
+                     + "a skill in its own group, an item or a passive that grants it; "
                      + ("or take the Ancestral Bond passive, which lets totems be placed without charges (each then reserves 75 Spirit); "
                         if "Ancestral Bond" in why else "") + "or choose another main skill.")
     if sustain:
