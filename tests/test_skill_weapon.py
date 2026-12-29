@@ -181,6 +181,25 @@ def test_charge_regulation_uses_charges_up():
 
 
 @needs_pob
+@pytest.mark.parametrize("support,wrong,right", [
+    ("Ailith's Chimes", "Killing Palm", "Tempest Bell"),  # (it needs a skill that spends Combo)
+    ("Guatelitzi's Ablation", "Killing Palm", "Pain Offering"),
+])
+def test_a_support_counts_only_on_a_skill_it_can_support(support, wrong, right):
+    def need(*gems, **more):
+        result = score([STAFF], support, main_skill={"name": "Charged Staff"}, other_skills=[{"gems": list(gems), **more}])
+        assert not [w for w in result["warnings"] if "unknown" in w]
+        return result["resourceNeed"]
+
+    assert need(right, support)["sources"] == [support]
+    assert need(right, support, weapon_sets=[2])["sources"] == [support]  # (a skill of the other weapon set counts too)
+    found = need(wrong, support)
+    assert found["sources"] == [] and found["fitsNoSkill"] == support and "onlyForKills" not in found
+    why, _ = server._resource_verdict(found)
+    assert why.endswith(f"in a boss fight: {support} can't support any skill in its group")
+
+
+@needs_pob
 def test_no_other_skill_has_the_line_that_doesnt_say_for_a_kill():
     """A new skill with it must be looked at: does it give the charges for a kill?"""
     found = set()

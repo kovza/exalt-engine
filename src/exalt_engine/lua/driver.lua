@@ -1477,15 +1477,29 @@ local function allLines(gem)
 	return lines
 end
 
+-- Does this support work on a skill of the build? Path of Building lists with each skill the supports that fit it.
+local function supportsASkill(gem)
+	for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList or {}) do
+		for _, effect in ipairs(skill.effectList or {}) do
+			if effect.srcInstance == gem and effect.grantedEffect and effect.grantedEffect.support then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Is this gem a way to get the charge? Second: what the build lacks for it to be one: { parry = it gives the charge only
 -- by consuming Parried, and nothing applies that (parried.lua), weapon = the weapon it's used with (skill_weapon.lua),
--- kill = it gives them only for a kill, so nothing will do }.
+-- kill = it gives them only for a kill, so nothing will do, fit = it's a support that fits no skill in its group }.
 local function gemGrantsResource(gem, words)
 	local effect = gem.gemData.grantedEffect
 	for _, line in ipairs(allLines(gem)) do
 		if grantsResource(line, words) then
 			if ONLY_FOR_KILLS[effect.id] then
 				return false, { kill = true }
+			elseif effect.support and not supportsASkill(gem) then
+				return false, { fit = true }
 			end
 			local lacks = { parry = parried.consumes(effect) and not parried.applied(build, effect),
 				weapon = skillWeapon.missing(build, effect) }
@@ -1729,12 +1743,13 @@ local function collectResourceNeed()
 						source(gem.gemData.name)
 					elseif lacks then
 						-- (one gem's only: the one that lacks least is the easiest to put right)
-						local count = lacks.kill and 3 or (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
+						local count = lacks.kill and 4 or lacks.fit and 3 or (lacks.parry and 1 or 0) + (lacks.weapon and 1 or 0)
 						if not fewest or count < fewest then
 							fewest = count
 							need.needsParried = lacks.parry and gem.gemData.name or nil
 							need.needsWeapon = lacks.weapon and { gem = gem.gemData.name, weapon = lacks.weapon } or nil
 							need.onlyForKills = lacks.kill and gem.gemData.name or nil
+							need.fitsNoSkill = lacks.fit and gem.gemData.name or nil
 						end
 					end
 				end
