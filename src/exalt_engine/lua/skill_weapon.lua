@@ -12,7 +12,7 @@ M.NEEDS = {
 	MagmaBarrierPlayer = "shield",
 }
 
--- In the game any shield will do for Magma Barrier; Path of Building's list has only two of the four types.
+-- In the game (and Path of Building's gem data) any shield will do for Magma Barrier; the skill's list has only two types.
 local TYPES = {
 	MagmaBarrierPlayer = { ["Buckler"] = true, ["Targe"] = true, ["Tower Shield"] = true, ["Crest Shield"] = true },
 }

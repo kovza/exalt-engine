@@ -102,7 +102,11 @@ def test_the_skills_are_as_path_of_building_lists_them():
         found[skill] = sorted(re.findall(r'\["([^"]+)"\] = true', block))
     assert found == {"Engage": ["One Hand Sword", "Two Hand Sword"], "Disengage": ["Spear"],
                      "SiphoningStrike": ["Quarterstaff"], "Boneshatter": ["One Hand Mace", "Two Hand Mace"],
-                     "MagmaBarrier": ["Buckler", "Targe"]}  # (the game takes any shield)
+                     "MagmaBarrier": ["Buckler", "Targe"]}
+    # (its gem data has the game's own rule for that one)
+    gems = (engine.pob_dir / "src" / "Data" / "Gems.lua").read_text()
+    block = gems.split('grantedEffectId = "MagmaBarrierPlayer"')[1].split("\n\t},")[0]
+    assert 'weaponRequirements = "Any Shield"' in block
 
 
 @pytest.mark.parametrize("gem", WORDS)
