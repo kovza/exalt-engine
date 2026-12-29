@@ -286,7 +286,7 @@ def _resource_verdict(need: Any) -> tuple[str | None, str | None]:
     amount = need.get("amount")
     # (lua/parried.lua: Engage, Disengage or Frenzied Riposte, in a build that can't parry)
     parried = (f": {need['needsParried']} gives them only by consuming Parried, and {_NO_PARRY} (a buckler or targe, a "
-               "one-handed sword or Parrying Dagger in the off hand, a Flourished or Balanced Longsword, or Makoto does)"
+               "Parrying Dagger in the off hand, two one-handed swords, a Flourished or Balanced Longsword, or Makoto does)"
                if need.get("needsParried") else "")
     if need.get("placing"):  # spent to place each totem, not on every use of the skill it holds
         cost = f"the {f'{amount} ' if isinstance(amount, int) and amount > 1 else ''}{kind}s it takes to place each {need.get('neededBy') or 'totem'}"

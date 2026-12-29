@@ -153,9 +153,9 @@ skill does that with no way to get it in a boss fight (charges from kills don't 
 it can't be the answer while a fully counted build exists, and the report shows it beside the answer
 instead. Glory skills are always unverified, since Glory builds up between uses. Engage, Disengage and
 Frenzied Riposte give Frenzy Charges only by consuming Parried, so they count as a way to get them only in a
-build with something that applies Parried: a Parry in either weapon set (from a buckler or targe, a one-handed
-sword or Parrying Dagger in the off hand, or a Flourished or Balanced Longsword), Makoto's Perfect Draw,
-Greentusk in the off hand (for Engage), Redirection, Refutation with Runic Ward, or Raise Shield with Bastion of
+build with something that applies Parried: a Parry in either weapon set (from a buckler or targe, a Parrying
+Dagger in the off hand, two one-handed swords, or a Flourished or Balanced Longsword), Makoto's Perfect Draw,
+Greentusk in the off hand (for Engage), Redirection (a quarterstaff's), Refutation with Runic Ward, or Raise Shield with Bastion of
 Light. How often a boss's hits can be parried isn't checked.
 
 Some supports get the same treatment: Path of Building gives their bonus on every use but doesn't

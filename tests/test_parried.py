@@ -30,6 +30,7 @@ def unique(name, slot="Weapon 1"):
 
 NO_PARRY = [item("Corroded Longsword")]
 PARRY = [item("Flourished Longsword")]
+SPEAR = [*NO_PARRY, item("Hardwood Spear", "Weapon 1 Swap")]  # a spear in weapon set 2, and still no Parry
 
 
 def build(items, *gems, supports=()):
@@ -47,10 +48,12 @@ def need(items, *gems, supports=()):
 
 
 @needs_pob
-@pytest.mark.parametrize("gems,supports,name", [(["Engage"], [], "Engage"), (["Disengage"], [], "Disengage"),
-                                                ([], ["Frenzied Riposte"], "Frenzied Riposte")])
-def test_each_gem_is_a_source_only_with_something_that_parries(gems, supports, name):
-    without, given = need(NO_PARRY, *gems, supports=supports), need(PARRY, *gems, supports=supports)
+@pytest.mark.parametrize("gems,supports,name,parry", [
+    (["Engage"], [], "Engage", PARRY),
+    (["Disengage"], [], "Disengage", [*SPEAR, item("Iron Buckler", "Weapon 2 Swap")]),  # a spear skill
+    ([], ["Frenzied Riposte"], "Frenzied Riposte", PARRY)])
+def test_each_gem_is_a_source_only_with_something_that_parries(gems, supports, name, parry):
+    without, given = need(SPEAR, *gems, supports=supports), need(parry, *gems, supports=supports)
     assert without["sources"] == [] and without["needsParried"] == name
     assert given["sources"] == [name] and "needsParried" not in given
 
@@ -66,6 +69,8 @@ def test_the_number_itself_stays_the_same():
     ([item("Balanced Longsword")], True),
     ([item("Shortsword"), item("Cutlass", "Weapon 2")], True),
     ([item("Shortsword"), item("Iron Buckler", "Weapon 2")], True),
+    ([item("Dull Hatchet"), item("Parrying Dagger", "Weapon 2")], True),
+    ([item("Dull Hatchet"), item("Shortsword", "Weapon 2")], False),  # (it needs a sword in the main hand too)
     ([item("Corroded Longsword"), item("Shortsword", "Weapon 1 Swap"), item("Iron Buckler", "Weapon 2 Swap")], True),
     ([unique("Makoto")], True),  # its Perfect Draw applies Parried, which Path of Building doesn't mark
     ([item("Shortsword")], False),
@@ -112,17 +117,23 @@ def test_another_source_keeps_the_build_counted():
 
 
 @needs_pob
-def test_a_pasted_code_says_the_same_as_its_rebuilt_build():
-    items = [item("Corroded Longsword"), item("Shortsword", "Weapon 1 Swap"), item("Iron Buckler", "Weapon 2 Swap")]
-    xml = score(build(items, "Engage"))["xml"]
-    # the buckler still grants its Parry when the player switched that group off
-    off, n = re.subn(r'(<Skill\b(?=[^>]*source="Default Attack")(?=[^>]*slot="Weapon 2 Swap")[^>]*?)enabled="true"',
-                     r'\1enabled="false"', xml)
-    assert n == 1
+@pytest.mark.parametrize("used", [{}, {"weapon_set": 2}])
+@pytest.mark.parametrize("items", [
+    [*NO_PARRY, item("Shortsword", "Weapon 1 Swap"), item("Iron Buckler", "Weapon 2 Swap")], [unique("Makoto")]])
+def test_a_pasted_code_says_the_same_as_its_rebuilt_build(items, used):
+    xml = score({**build(items, "Engage"), **used})["xml"]
+    # the item still grants its skill when the player switched that group off in Path of Building
+    off, n = re.subn(r'(<Skill\b(?=[^>]*\bsource="[^"]+")[^>]*?)enabled="true"', r'\1enabled="false"', xml)
+    assert n >= 1
     for code in (xml, off):
         assert engine.score_xml(code)["resourceNeed"]["sources"] == ["Engage"]
         rebuilt = pob_import.import_pob_code(pobcode.encode(code)).build
+        assert rebuilt.get("weapon_set") == used.get("weapon_set")
         assert score(rebuilt)["resourceNeed"]["sources"] == ["Engage"]
+
+
+@needs_pob
+def test_a_pasted_code_that_cant_parry_says_so():
     bare = score(build(NO_PARRY, "Engage"))["xml"]
     assert engine.score_xml(bare)["resourceNeed"]["needsParried"] == "Engage"
 
@@ -132,10 +143,11 @@ def test_a_pasted_code_says_the_same_as_its_rebuilt_build():
 def test_the_optimizer_keeps_riposte_only_where_it_gives_the_charges():
     def tuned(items):
         b = CandidateBuild.model_validate(build(items, supports=["Frenzied Riposte", "Brutality"]))
-        return engine.optimize(b.to_driver(), {"time_budget_s": 20, "top_n": 2, "max_evaluations": 600})["variants"]
+        return engine.optimize(b.to_driver(), {"top_n": 2, "max_evaluations": 600})["variants"]
 
-    assert all("Frenzied Riposte" in v["main_supports"] for v in tuned(PARRY))
-    assert all("Frenzied Riposte" not in v["main_supports"] for v in tuned(NO_PARRY))
+    with_parry, without = tuned(PARRY), tuned(NO_PARRY)
+    assert with_parry and all("Frenzied Riposte" in v["main_supports"] for v in with_parry)
+    assert without and all("Frenzied Riposte" not in v["main_supports"] for v in without)
 
 
 def test_the_message_names_the_gem_and_how_to_fix_it():
