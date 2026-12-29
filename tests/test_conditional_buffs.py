@@ -128,7 +128,7 @@ def test_a_broken_attempt_in_a_run_hides_it_too():
 
 def test_a_long_reply_keeps_the_note():
     # (a reply shows 15 warnings: without the note, a mark that adds nothing has no reason)
-    for note in ("Freezing Mark: x", "Mana Battery: x", server._BARRAGE_NOTE + "x"):
+    for note in ("Freezing Mark: x", "Mana Tempest: x", server._BARRAGE_NOTE + "x"):
         assert note in server._shown_warnings([f"note {i}" for i in range(20)] + [note])
 
 
@@ -168,7 +168,7 @@ def test_path_of_building_still_names_these_buffs_the_same():
 def test_no_other_skill_gives_one_of_these_buffs():
     # one a Path of Building update adds would be counted with no note
     ours = dict(re.findall(r'(\w+) = \{ stat = "([^"]+)"', (LUA_DIR / "conditional_buffs.lua").read_text(encoding="utf-8")))
-    assert ours.keys() == server._LEFT_OUT_BUFFS.keys() and len(ours) == 4
+    assert ours.keys() == server._LEFT_OUT_BUFFS.keys() and len(ours) == 3
     found = {}
     for path in (engine.pob_dir / "src" / "Data" / "Skills").glob("*.lua"):
         skill = None
@@ -178,20 +178,22 @@ def test_no_other_skill_gives_one_of_these_buffs():
             for stat in set(ours.values()):
                 if f'"{stat}"' in line:
                     found[skill] = stat
+    assert found.pop("EternalManaTempestPlayer") == ours["ManaTempestPlayer"]  # Mana Battery: counted on purpose
     assert found == ours
 
 
 @needs_pob
-def test_an_item_that_grants_the_skill_leaves_it_out_too():
-    # (a build has Mana Battery only from an item; the name is the skill's own)
-    ring = {"base": "Iron Ring", "slot": "Ring 1", "mods": ["Grants Skill: Level 20 Mana Battery"]}
-    plain, given = build(), build()
-    given["items"] = [*given["items"], ring]
-    plain["items"] = [*plain["items"], {**ring, "mods": []}]
-    without, granted = score(plain), score(given)
-    assert granted["stats"]["CombinedDPS"] == without["stats"]["CombinedDPS"]
-    note, = notes_of(granted)
-    assert note.startswith("Mana Battery: ") and "up to about" in note
+def test_an_item_that_grants_the_skill_leaves_it_out_too_but_mana_battery_counts():
+    def with_ring(*mods):
+        data = build()
+        return score({**data, "items": [*data["items"], {"base": "Iron Ring", "slot": "Ring 1", "mods": list(mods)}]})
+
+    plain = with_ring()["stats"]["CombinedDPS"]
+    tempest = with_ring("Grants Skill: Level 20 Mana Tempest")
+    assert tempest["stats"]["CombinedDPS"] == plain and len(notes_of(tempest)) == 1
+    battery = with_ring("Grants Skill: Level 20 Mana Battery")
+    assert battery["stats"]["CombinedDPS"] > plain * 1.05
+    assert "conditionalBuffs" not in battery and notes_of(battery) == []
 
 
 @needs_lua

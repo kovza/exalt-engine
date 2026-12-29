@@ -648,9 +648,6 @@ _LEFT_OUT_BUFFS = {
     "ManaTempestPlayer": (
         "Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
         "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
-    "EternalManaTempestPlayer": (
-        "Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while its storm is up, "
-        "from using a Mana Flask until your mana runs out, and Path of Building counts it all the time"),
 }
 _LEFT_OUT_NOTES = tuple(f"{name}: " for name, _ in _LEFT_OUT_BUFFS.values())
 
