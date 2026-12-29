@@ -69,8 +69,8 @@ If double-clicking the file doesn't prompt you to install the extension:
 
 ### ChatGPT Desktop & Codex
 
-> **Not supported:** ChatGPT on the web or on phones can only use servers on
-> the internet. Exalt Engine runs on your computer. Use the ChatGPT desktop app instead.
+> ChatGPT on the web or on phones can only use servers on the internet, and Exalt Engine runs on
+> your computer, so those versions are not supported. Use the ChatGPT desktop app instead.
 
 **Prerequisite:** [Install uv](#installing-uv).
 

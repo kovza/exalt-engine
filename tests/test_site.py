@@ -196,13 +196,16 @@ def test_setup_page_lists_the_same_apps_as_the_readme(site):
     assert "If you use the Claude Code plugin, install the plugin first" in page
     assert "your app may list every tool twice" in page
     assert "three steps" not in readme.lower() and "three steps" not in html.lower()
-    # ChatGPT on the web: both say so at the top of the ChatGPT section, where its players look
+    # ChatGPT on the web: both say so at the top of the ChatGPT section, where its players look, in the same
+    # words. "not supported" comes late in the note: first, it made the whole section look unsupported
     chatgpt = sections["ChatGPT Desktop & Codex"]
     page_chatgpt = page[page.index("ChatGPT Desktop & Codex"):]
-    assert page_chatgpt.startswith("ChatGPT Desktop & Codex Add our plugin in the app. Not supported: ChatGPT on the web or on phones")
-    assert page.count("Not supported") == 1
-    assert chatgpt.startswith("ChatGPT Desktop & Codex **Not supported:** ChatGPT on the web or on phones")
-    assert all("Not supported" not in sections[a] for a in apps if a != "ChatGPT Desktop & Codex")
+    note = ("ChatGPT on the web or on phones can only use servers on the internet, and Exalt Engine runs on your "
+            "computer, so those versions are not supported. Use the ChatGPT desktop app instead.")
+    assert page_chatgpt.startswith(f"ChatGPT Desktop & Codex Add our plugin in the app. {note}")
+    assert page.lower().count("not supported") == 1
+    assert chatgpt.startswith(f"ChatGPT Desktop & Codex {note}")
+    assert all("not supported" not in sections[a].lower() for a in apps if a != "ChatGPT Desktop & Codex")
     # The ChatGPT desktop app and Codex (22 December 2026): the ChatGPT app's own marketplace button first
     # (no terminal), then its Add MCP server form, then the codex command's marketplace. The README stops
     # there; the setup page adds codex mcp add and the settings file by hand. Both routes in the app passed
