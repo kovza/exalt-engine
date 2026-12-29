@@ -1489,7 +1489,10 @@ local function supportsASkill(gem)
 				if not weapon then
 					return true
 				end
-				unusable = unusable or { gem = skill.activeEffect.grantedEffect.name, weapon = weapon, support = gem.gemData.name }
+				-- (the gem's name: Shockwave Totem's skill is called Shockwave Slam)
+				local active = skill.activeEffect
+				unusable = unusable or { gem = (active.gemData or active.grantedEffect).name, weapon = weapon,
+					support = gem.gemData.name }
 			end
 		end
 	end

@@ -208,6 +208,8 @@ def test_a_support_counts_only_on_a_skill_it_can_support(support, wrong, right):
     ("Ailith's Chimes", "Tempest Bell", "quarterstaff", "Fireball", item("Withered Wand"), STAFF),
     ("Enduring Impact I", "Blade of Night", "dagger", "Fireball", item("Withered Wand"), item("Glass Shank")),  # (its
     # second skill, an explosion, would take any weapon)
+    ("Enduring Impact I", "Shockwave Totem", "martial weapon", "Fireball", item("Withered Wand"), MACE),  # (its skill
+    # has another name)
     ("Enduring Impact I", "Duplicity", "dagger", "Fireball", item("Withered Wand"), item("Glass Shank")),  # (the buckler
     # goes with the dagger)
     ("Frenzied Riposte", "Rending Dash", "sword", "Wind Serpent's Fury", item("Hardwood Spear"), SWORD),
