@@ -314,7 +314,7 @@ game's memory. It only works with build data and Path of Building.
 boss with Path of Building's default settings. Some skills are counted differently from what Path of Building
 shows, closer to how they play on a boss, and the results say so: a skill it shows per use (Sunder, Leap Slam,
 Worldcutter) is made per second, Flameblast is a full 10-stage channel, a skill your totems use is one totem's
-damage, and Barrage's repeats are left out. Path of Building doesn't model every mechanic, so the results flag what it doesn't count (a skill that spends charges, a support
+damage, and Barrage's repeats and four buffs that aren't always up (Freezing Mark, Voltaic Mark, Mana Tempest, Mana Battery) are left out. Path of Building doesn't model every mechanic, so the results flag what it doesn't count (a skill that spends charges, a support
 with a condition, damage that's likely higher than shown). Check a build in Path of Building before
 you spend currency on it. The full list: [docs/LIMITATIONS.md](https://github.com/kovza/exalt-engine/blob/main/docs/LIMITATIONS.md).
 

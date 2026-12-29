@@ -26,9 +26,10 @@ local jewels = require("jewels")
 local catalyst = require("catalyst")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
+local conditionalBuffs = require("conditional_buffs")
 
 -- Make per-use skills' Boss DPS per second (see per_second.lua), and check every calculation's mana
--- sustain (mana_sustain.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
+-- sustain (mana_sustain.lua); leave out the buffs a build has only some of the time (conditional_buffs.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
 -- hooking it again does nothing.
 local function hookPerSecond()
 	local calcs = package.loaded["Modules.CalcBase"]
@@ -39,6 +40,7 @@ local function hookPerSecond()
 		manaSustain.install(calcs)
 	end
 	weaponMastery.install(common.classes)
+	conditionalBuffs.install(data.skills)
 end
 hookPerSecond()
 
@@ -1872,6 +1874,7 @@ local function collectStats()
 	local okFull, fullDps = pcall(collectFullDps, out)
 	-- a pasted code's main skill can be one of its other weapon set
 	local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local okBuffs, buffs = pcall(conditionalBuffs.describe, build.calcsTab.mainEnv)
 	local okMastery, mastery = pcall(weaponMastery.readout, spec, mainGroup and mainGroup.usingSkillSet or weaponSet.set(1))
 	local setMax
 	if mostUsed > 0 then
@@ -1903,6 +1906,7 @@ local function collectStats()
 		minionDamage = okMinion and minion or nil,
 		weaponMastery = okMastery and mastery or nil, -- Master at Arms' free one for the scored set (weapon_mastery.lua)
 		barrage = type(out.ExaltBarrage) == "table" and out.ExaltBarrage or nil, -- its repeats, left out (barrage.lua)
+		conditionalBuffs = okBuffs and buffs or nil, -- buffs left out of Boss DPS (conditional_buffs.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,
 		manaSustain = okSustain and sustain or nil,
@@ -2104,10 +2108,40 @@ local function addChannelNumbers(info)
 	end
 end
 
+-- What Boss DPS would be with each buff that's left out up (conditional_buffs.lua). Calculates the build again for each
+-- and then puts it back, so only a build being scored gets them, not the optimizer's trials.
+local function addBuffNumbers(buffs)
+	local counting
+	local ok, err = pcall(function()
+		for _, buff in ipairs(buffs or {}) do
+			if not buff.counted then
+				counting = buff.id
+				conditionalBuffs.count(counting, true)
+				build.buildFlag = true
+				frame()
+				buff.with = num((build.calcsTab.mainOutput or {}).CombinedDPS)
+				conditionalBuffs.count(counting, false)
+				counting = nil
+			end
+		end
+	end)
+	if counting then
+		conditionalBuffs.count(counting, false)
+	end
+	if buffs then
+		build.buildFlag = true
+		frame()
+	end
+	if not ok then
+		error(err, 0)
+	end
+end
+
 function ops.score(req)
 	local b = req.build or error("missing 'build'", 0)
 	local result = assemble(b)
 	pcall(addChannelNumbers, result.perUse) -- (without them the number itself still stands)
+	pcall(addBuffNumbers, result.conditionalBuffs)
 	result.xml = build:SaveDB("exalt-engine")
 	result.conditions = optimizer.conditions(b.config, ctx)
 	return result
@@ -2201,6 +2235,7 @@ function ops.score_xml(req)
 	weaponSet.used = build.itemsTab.activeItemSet.weaponSet == 2 and 2 or 1
 	local result = collectStats()
 	pcall(addChannelNumbers, result.perUse)
+	pcall(addBuffNumbers, result.conditionalBuffs)
 	result.warnings = warnings
 	result.xml = build:SaveDB("exalt-engine")
 	result.mendedXml = mended

@@ -185,6 +185,15 @@ attack deals in all beside it, and that figure never ranks. This undercounts slo
 at one attack a second, more for a charged shot such as Snipe) and builds that refill their Frenzy Charges
 quickly. Barrage's own mana cost isn't counted either.
 
+Four damage buffs aren't in Boss DPS either, though Path of Building counts them all the time. Freezing Mark
+and Voltaic Mark give extra Cold or Lightning damage only for a while after the marked enemy is Frozen or
+Electrocuted, and Mana Tempest's extra Lightning damage lasts only while you stand in the storm and can pay for
+it: it drains mana faster the more you spend, which the mana check doesn't count. Mana Battery is the same
+storm for 8 seconds after each mana flask use (no item in Path of Building's data grants it yet). How often a
+build has them up against a boss isn't in the data, so they're left out for every build, a pasted code included
+(so its number is below what Path of Building shows). The result says so, with what Boss DPS would be with each one up. That
+figure never ranks. A build that freezes or electrocutes bosses often is undercounted by this.
+
 A skill a totem uses (Ancestral Warrior Totem, Spell Totem, Mortar Cannon, or a totem gem's own
 attack) is scored as one totem's. An imported build keeps such a totem, and so do variations of it with
 the same main skill. Path of Building leaves some of it out or counts it differently, so Exalt Engine

@@ -636,6 +636,56 @@ def _barrage_verdict(raw: Any) -> str | None:
     return "Path of Building may count Barrage's repeats on every attack, though it empowers only the next one or few"
 
 
+# Why each buff that's left out of Boss DPS is (lua/conditional_buffs.lua); each has its skill id,
+# and the name that starts its note (see _assumptions)
+_LEFT_OUT_BUFFS = {
+    "FreezingMarkPlayer": (
+        "Freezing Mark", "the extra Cold damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the marked "
+        "enemy is Frozen, which uses up the mark, and Path of Building counts it all the time"),
+    "VoltaicMarkPlayer": (
+        "Voltaic Mark", "the extra Lightning damage it gives isn't in Boss DPS. You get it for about 10 seconds each time the marked "
+        "enemy is Electrocuted, which uses up the mark, and Path of Building counts it all the time"),
+    "ManaTempestPlayer": (
+        "Mana Tempest", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it only while you stand in the "
+        "storm, which drains your mana faster the more you spend, and Path of Building counts it all the time"),
+    "EternalManaTempestPlayer": (
+        "Mana Battery", "the extra Lightning damage it gives your spells isn't in Boss DPS. You get it for 8 seconds each time you use "
+        "a Mana Flask, while your mana lasts (it drains faster the more you spend), and Path of Building counts it all the time"),
+}
+_LEFT_OUT_NOTES = tuple(f"{name}: " for name, _ in _LEFT_OUT_BUFFS.values())
+
+_WHILE_UP = ". While it's up, Boss DPS would be "
+
+
+def _notes_without_damage(warnings: list[str] | None) -> list[str]:
+    """A build's warnings when its damage isn't shown (it can't be played as built): the same, without the figures that
+    would give the damage away."""
+    return [w.split(_WHILE_UP)[0] if w.startswith(_LEFT_OUT_NOTES)
+            else re.sub(r" \(about [\d,]+\)", "", w) if w.startswith(_BARRAGE_NOTE) else w for w in warnings or []]
+
+
+def _left_out_buffs(raw: Any, dps: float | None) -> tuple[list[str], str | None]:
+    """(notes on the buffs left out of Boss DPS, each with what it would be with that one up; why the number is unverified
+    when Path of Building may still count one). The figures are never ranked by. A buff that adds nothing gets no note."""
+    notes, counted = [], []
+    for b in raw if isinstance(raw, list) else []:
+        if not isinstance(b, dict) or b.get("id") not in _LEFT_OUT_BUFFS:
+            continue
+        (name, why), up = _LEFT_OUT_BUFFS[b["id"]], _finite(b.get("with"))
+        if b.get("counted"):
+            counted.append(name)
+        elif up is None or not dps or dps <= 0:
+            notes.append(f"{name}: {why}")
+        elif up / dps - 1 >= 0.0005:
+            gain = up / dps - 1
+            # (each flask use while Mana Battery's storm is up makes it stronger, which isn't in the figure)
+            about = "about" if b["id"] == "EternalManaTempestPlayer" else "up to about"
+            notes.append(f"{name}: {why}{_WHILE_UP}{about} {up:,.0f} "
+                         f"(+{gain:.{0 if gain >= 0.1 else 1}%})")
+    return notes, (f"Path of Building may count the extra damage of {' and '.join(counted)} all the time, though you have it "
+                   "only some of the time" if counted else None)
+
+
 _TOTEM_NOTE = "Totem: "  # starts each note about a build whose main skill a totem uses (see _assumptions)
 
 
@@ -781,7 +831,9 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     barrage = _barrage_note(result.get("barrage"))
     if barrage:
         summary["warnings"].append(barrage)
-    for extra in (_per_use_verdict(result.get("perUse")), limited, _barrage_verdict(result.get("barrage")), _cannon_gap(result.get("totem")), sustain):
+    left_out, still_counted = _left_out_buffs(None if minion else result.get("conditionalBuffs"), _finite(stats.get("CombinedDPS")))
+    summary["warnings"] += left_out
+    for extra in (_per_use_verdict(result.get("perUse")), limited, _barrage_verdict(result.get("barrage")), still_counted, _cannon_gap(result.get("totem")), sustain):
         if extra:
             unverified = f"{unverified}; also, {extra}" if unverified else extra
     if unverified and not minion:
@@ -1254,6 +1306,7 @@ def _no_damage_if_unplayable(summary: dict[str, Any]) -> dict[str, Any]:
     if _problems(summary):
         summary["stats"] = playability.without_damage(summary.get("stats") or {})
         summary.pop("damage_split", None)  # its parts would give the damage away
+        summary["warnings"] = _notes_without_damage(summary.get("warnings"))
         summary.pop("full_dps", None)
         summary["playability"]["note"] = (_STOPS_PLAY if summary.get("damage_not_supported") else
                                           "no damage is shown until these are fixed")
@@ -2714,7 +2767,7 @@ def _attempt(o: dict[str, Any], proposal: str = "") -> Attempt:
         changes=o["changes"],
         proposal=proposal,
         broken=broken,
-        warnings=list(o["summary"].get("warnings") or []) + list(o["summary"].get("pob_warnings") or []),
+        warnings=(_notes_without_damage if broken else list)(o["summary"].get("warnings") or []) + list(o["summary"].get("pob_warnings") or []),
         conditions=o["conditions"],
         runners_up=o["runners_up"],
         not_modelled=list(o["summary"].get("not_modelled") or []),
@@ -3053,7 +3106,7 @@ async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
         "score": 0.0 if broken else o["score"],
         "broken": broken,
         "stats": playability.without_damage(stats) if broken else stats,
-        "warnings": o["summary"].get("warnings"),
+        "warnings": _notes_without_damage(o["summary"].get("warnings")) if broken else o["summary"].get("warnings"),
         "changes": _short(o["changes"]),
         **({"sustain_fix": {k: v for k, v in o["sustain_fix"].items() if k != "other_version"}}
            if o.get("sustain_fix") and not broken else {}),
@@ -3715,7 +3768,7 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
             return 0
         if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED)) or playability.says_tree_jewels(w):
             return 1
-        return 2 if w.startswith(_MASTERY_NOTE) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
+        return 2 if w.startswith((_MASTERY_NOTE, _BARRAGE_NOTE, *_LEFT_OUT_NOTES)) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
 
     return sorted(warnings, key=order)[:15]
 
@@ -4450,11 +4503,11 @@ def _tags(a: Any) -> list[dict[str, str]]:
 def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, resource: str | None = None,
                  warnings: list[str] | None = None) -> list[str]:
     """What the Boss DPS number assumes: the league's bonus passive point and a tree jewel it needs (when the
-    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, Barrage's repeats left out, a free Weapon Mastery missing or partly counted, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
+    build's `warnings` say it uses them), a support whose bonus or cost isn't counted right, Barrage's repeats and buffs that aren't always up left out, a free Weapon Mastery missing or partly counted, configuration conditions switched on, and the main skill's own lines Path of Building doesn't
     count (e.g. a channel's timing: the number is without it)."""
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
     out += [w for w in warnings or [] if playability.needed_jewels([w]) or playability.says_tree_jewels(w)
-            or w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE))]
+            or w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE, *_LEFT_OUT_NOTES))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -4661,15 +4714,18 @@ def _picked_because(run: Run, answer: Any) -> str:
 _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Building shows per use, such as Leap Slam, "
               "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
               "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
-              "runes by one rule; rare weapons and armour at 20% quality), so its Boss DPS may be damage per use, "
-              "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty or leave out quality, and can't be "
+              "runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, Voltaic Mark, "
+              "Mana Tempest and Mana Battery left out), so its Boss DPS may be damage per use, "
+              "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty, leave out quality or count "
+              "those buffs, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
             "makes it unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with "
-            "common runes by one rule; rare weapons and armour at 20% quality), so some of its Boss DPS numbers "
+            "common runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, "
+            "Voltaic Mark, Mana Tempest and Mana Battery left out), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have, leave "
-            "sockets empty or leave out quality; start a new run to compare them with new builds")
+            "sockets empty, leave out quality or count those buffs; start a new run to compare them with new builds")
 
 
 def _untuned_note(run: Run, c: Any, a: Any) -> str:
