@@ -91,6 +91,29 @@ def test_a_pasted_code_says_the_same_as_its_rebuilt_build(used):
         assert engine.score_xml(xml)["resourceNeed"]["sources"] == sources == again["resourceNeed"]["sources"]
 
 
+def spell_totem(items, gem):
+    return CandidateBuild.model_validate({
+        "name": "x", "class": "Sorceress", "ascendancy": "Stormweaver", "level": 90,
+        "main_skill": {"name": "Fireball", "totem": {"name": "Spell Totem"}},
+        "items": [item("Withered Wand"), *items], "other_skills": [{"gems": [gem]}]}).to_driver()
+
+
+@needs_pob
+def test_a_caster_with_spell_totem_needs_the_mace_in_the_other_set():
+    without = engine.score(spell_totem([], "Boneshatter"))["resourceNeed"]
+    assert without["sources"] == [] and without["needsWeapon"] == {"gem": "Boneshatter", "weapon": "mace"}
+    assert engine.score(spell_totem([swap(MACE)], "Boneshatter"))["resourceNeed"]["sources"] == ["Boneshatter"]
+
+
+@pytest.mark.slow
+@needs_pob
+def test_a_re_tune_keeps_the_shield_magma_barrier_needs():
+    tuned = engine.optimize(spell_totem([BUCKLER], "Magma Barrier"), {"top_n": 1, "max_evaluations": 200})["variants"]
+    assert tuned
+    for variant in tuned:
+        assert engine.score_xml(variant["xml"])["resourceNeed"]["sources"] == ["Magma Barrier"]
+
+
 @needs_pob
 def test_the_skills_are_as_path_of_building_lists_them():
     """A renamed skill, or one that takes another weapon, must be looked at again."""
