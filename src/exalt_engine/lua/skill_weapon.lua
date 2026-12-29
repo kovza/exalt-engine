@@ -15,23 +15,36 @@ M.NEEDS = {
 }
 
 -- Shields go by the game's requirement in Path of Building's gem data: its skills list only some of the types, and it
--- lets a shield attack use any shield.
-local SHIELDS = {
+-- lets a shield attack use any shield. So does Duplicity: it lists the shield that goes with the dagger as if it were enough.
+local RULES = {
 	["Any Shield"] = { ["Buckler"] = true, ["Targe"] = true, ["Tower Shield"] = true, ["Crest Shield"] = true },
 	["Armoured Shield"] = { ["Targe"] = true, ["Tower Shield"] = true, ["Crest Shield"] = true },
 	["Buckler, Targe"] = { ["Buckler"] = true, ["Targe"] = true },
+	["Dagger & Parrying Shield, Dual Daggers"] = { ["Dagger"] = true },
 }
 
--- The same requirement in the message's words, where they aren't just its own ("Spear, Bow": "spear or bow").
+-- The same requirement in the message's words ("can be used only with a ..."), where they aren't just its own ("Spear,
+-- Bow": "spear or bow"). One sword is enough here for a skill that needs two.
 local WORDS = {
 	["One Hand Mace, Two Hand Mace"] = "mace",
 	["One Hand Sword, Two Hand Sword"] = "sword",
 	["Dual Swords, Two Hand Sword"] = "sword",
 	["Dagger & Parrying Shield, Dual Daggers"] = "dagger",
+	["Dual Swords"] = "pair of swords",
+	["One Hand Mace"] = "one-handed mace",
+	["One Hand Sword"] = "one-handed sword",
 	["Two Hand Mace"] = "two-handed mace",
 	["Two Hand Sword"] = "two-handed sword",
 	["Armoured Shield"] = "shield with armour",
+	["Unarmed"] = "free main hand",
+	["Any Martial Weapon, Unarmed"] = "martial weapon",
+	["Any Melee Martial Weapon or Unarmed"] = "melee martial weapon",
 }
+
+function M.word(requirement)
+	return WORDS[requirement] or requirement and requirement:lower():gsub("^any ", ""):gsub(", ", " or ")
+		or "matching weapon"
+end
 
 local SETS = { { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" } }
 
@@ -48,7 +61,7 @@ local function emptyHands(build)
 end
 
 local function typesOf(effect, gemData)
-	return SHIELDS[gemData and gemData.weaponRequirements] or effect.weaponTypes
+	return RULES[gemData and gemData.weaponRequirements] or effect.weaponTypes
 end
 
 -- Does either weapon set have one of these types, in either hand?
@@ -89,11 +102,11 @@ function M.missing(build, effect, gemData)
 end
 
 -- Can the build use this skill, as far as weapons go? Path of Building looks only at the set in use, so when it turns the
--- skill off the other set is tried too. Shields are always checked here (see SHIELDS).
+-- skill off the other set is tried too. What RULES has is always checked here.
 local function usable(build, skill)
 	local effect, gemData = skill.activeEffect.grantedEffect, skill.activeEffect.gemData
 	local types = typesOf(effect, gemData)
-	return not types or not skill.disableReason and not SHIELDS[gemData and gemData.weaponRequirements] or has(build, types)
+	return not types or not skill.disableReason and not RULES[gemData and gemData.weaponRequirements] or has(build, types)
 end
 
 -- The weapon the build lacks for a skill Path of Building has built (what a support is on). A gem's second skill needs
@@ -115,9 +128,7 @@ function M.missingFor(build, skill)
 	if ok then
 		return nil
 	end
-	local requirement = gemData and gemData.weaponRequirements
-	return WORDS[requirement] or requirement and requirement:lower():gsub("^any ", ""):gsub(", ", " or ")
-		or "matching weapon"
+	return M.word(gemData and gemData.weaponRequirements)
 end
 
 return M

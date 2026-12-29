@@ -3,6 +3,8 @@
 
 import re
 import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -206,6 +208,8 @@ def test_a_support_counts_only_on_a_skill_it_can_support(support, wrong, right):
     ("Ailith's Chimes", "Tempest Bell", "quarterstaff", "Fireball", item("Withered Wand"), STAFF),
     ("Enduring Impact I", "Blade of Night", "dagger", "Fireball", item("Withered Wand"), item("Glass Shank")),  # (its
     # second skill, an explosion, would take any weapon)
+    ("Enduring Impact I", "Duplicity", "dagger", "Fireball", item("Withered Wand"), item("Glass Shank")),  # (the buckler
+    # goes with the dagger)
     ("Frenzied Riposte", "Rending Dash", "sword", "Wind Serpent's Fury", item("Hardwood Spear"), SWORD),
 ])
 def test_a_support_counts_only_on_a_skill_the_build_has_the_weapon_for(support, on, weapon, main, held, other):
@@ -225,6 +229,39 @@ def test_a_support_counts_only_on_a_skill_the_build_has_the_weapon_for(support, 
         assert f"{support} supports {on}, which can be used only with a {weapon}, and this build doesn't have one" in why
         assert f"a {weapon} (in either weapon set)" in server._unverified_hint(why)
     assert support in need(BUCKLER, swap(other))["sources"]  # the other weapon set will do
+
+
+@needs_pob
+def test_a_support_can_lack_both_a_parry_and_the_weapon():
+    result = score([item("Hardwood Spear")], "Frenzied Riposte", main_skill={"name": "Wind Serpent's Fury"},
+                   other_skills=[{"gems": ["Rending Dash", "Frenzied Riposte"]}])
+    why, _ = server._resource_verdict(result["resourceNeed"])
+    assert "Frenzied Riposte gives them only by consuming Parried" in why
+    assert "and Frenzied Riposte supports Rending Dash, which can be used only with a sword, and this build doesn't" in why
+    assert "give the build something that applies Parried and a sword (in either weapon set)" in server._unverified_hint(why)
+
+
+@needs_pob
+def test_every_weapon_requirement_reads_well_in_the_message(tmp_path):
+    """A new one must be looked at: what it takes (RULES in skill_weapon.lua) and how it reads after "only with a"."""
+    gems = (engine.pob_dir / "src" / "Data" / "Gems.lua").read_text()
+    found = sorted(set(re.findall(r'weaponRequirements = "([^"]*)"', gems)) - {"The Unborn Lich"})  # (no weapon)
+    lua = Path(server.__file__).parent / "lua" / "skill_weapon.lua"
+    script = tmp_path / "words.lua"
+    script.write_text("local m = dofile(arg[1]); for i = 2, #arg do print(m.word(arg[i])) end")
+    words = subprocess.run([engine.luajit, str(script), str(lua), *found], capture_output=True, text=True, check=True)
+    assert dict(zip(found, words.stdout.splitlines(), strict=True)) == {
+        "Any Martial Weapon": "martial weapon", "Any Martial Weapon, Unarmed": "martial weapon",
+        "Any Melee Martial Weapon": "melee martial weapon", "Any Melee Martial Weapon or Unarmed": "melee martial weapon",
+        "Any Shield": "shield", "Any non-Talisman Martial Weapon": "non-talisman martial weapon",
+        "Any non-Talisman Melee Martial Weapon": "non-talisman melee martial weapon", "Armoured Shield": "shield with armour",
+        "Bow": "bow", "Buckler, Targe": "buckler or targe", "Crossbow": "crossbow", "Dagger": "dagger",
+        "Dagger & Parrying Shield, Dual Daggers": "dagger", "Dual Swords": "pair of swords",
+        "Dual Swords, Two Hand Sword": "sword", "One Hand Mace": "one-handed mace", "One Hand Mace, Two Hand Mace": "mace",
+        "One Hand Sword": "one-handed sword", "One Hand Sword, Two Hand Sword": "sword", "Quarterstaff": "quarterstaff",
+        "Spear": "spear", "Spear, Bow": "spear or bow", "Spear, Bow, Crossbow": "spear or bow or crossbow",
+        "Talisman": "talisman", "Two Hand Mace": "two-handed mace", "Two Hand Sword": "two-handed sword",
+        "Unarmed": "free main hand"}
 
 
 @needs_pob
