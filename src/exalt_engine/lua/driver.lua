@@ -1477,7 +1477,8 @@ local function allLines(gem)
 	return lines
 end
 
--- Does this support work on a skill of the build? Path of Building lists with each skill the supports that fit it.
+-- Does this support work on a skill of the build? Path of Building lists with each skill the supports that fit it
+-- (one of a family: the last one in the group).
 local function supportsASkill(gem)
 	for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList or {}) do
 		for _, effect in ipairs(skill.effectList or {}) do

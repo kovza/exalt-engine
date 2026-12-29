@@ -196,7 +196,7 @@ def test_a_support_counts_only_on_a_skill_it_can_support(support, wrong, right):
     found = need(wrong, support)
     assert found["sources"] == [] and found["fitsNoSkill"] == support and "onlyForKills" not in found
     why, _ = server._resource_verdict(found)
-    assert why.endswith(f"in a boss fight: {support} can't support any skill in its group")
+    assert why.endswith(f"in a boss fight: {support} isn't supporting any skill in its group")
 
 
 @needs_pob
