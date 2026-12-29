@@ -70,6 +70,9 @@ await test('notes are fetched from /n/<id>; anything odd gives none', async () =
 
 await test('the split reads like the card', () => {
   eq(splitText(NOTES.damage_split), 'Boss DPS = Hit 233,564 + Bleeding 113,650, ×1.1 culling');
+  const long = `made per second from 1,234,567 damage per use x 0.38 uses a second; ${'at one stage, '.repeat(20)}end`;
+  eq(splitText({ ...NOTES.damage_split, note: long }),
+    `Boss DPS = Hit 233,564 + Bleeding 113,650, ×1.1 culling (${long})`, 'a long note is shown whole');
   eq(splitText({ parts: [] }), '');
   eq(splitText(null), '');
   // only hits plus damage over time get the line; with hits alone, only what changes what the number means

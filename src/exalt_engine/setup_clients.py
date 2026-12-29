@@ -45,6 +45,10 @@ DESKTOP_EXTENSION_URL = "https://github.com/kovza/exalt-engine/releases/latest/d
 DESKTOP_EXTENSION_NAMES = ("exalt-engine", "exalt-engine-local")
 DESKTOP_GET_EXTENSION = (f"download exalt-engine.mcpb from {DESKTOP_EXTENSION_URL} "
                          "and open it with Claude Desktop (no uv needed)")
+# setup doesn't do ChatGPT or Codex (their plugin does): it says so, so they don't look missed
+CHATGPT_STEPS_URL = "https://exaltengine.com/setup.html#chatgpt-title"
+CHATGPT_NOTE = f"ChatGPT and Codex: setup can't add these. They have their own steps: {CHATGPT_STEPS_URL}"
+CHATGPT_REMOVE_NOTE = "ChatGPT and Codex: setup doesn't change these. If you added Exalt Engine there, remove it there."
 DESKTOP_PIN_NOTE = ("--pin doesn't apply to Claude Desktop: its extension always runs the newest version, "
                     "and setup leaves an entry in its settings file as it is.")
 # The Claude Code plugin (plugins/exalt-engine): `claude plugin list --json` gives its id as exalt-engine@<marketplace>
@@ -137,6 +141,11 @@ class Context:
                    icons=_fetch_icons)
 
     # Per-OS base folders that Electron apps (Claude Desktop, VS Code) use for settings.
+    def local_app_data(self) -> Path:
+        """Windows only: %LOCALAPPDATA%."""
+        local = self.env.get("LOCALAPPDATA")
+        return Path(local) if local else self.home / "AppData" / "Local"
+
     def app_data(self) -> Path:
         if self.platform == "darwin":
             return self.home / "Library" / "Application Support"
@@ -488,8 +497,40 @@ class FileClient:
         return Result(self.label, "ok", past, changed=True, hint=self.restart_hint, restart=self.label)
 
 
-def _claude_desktop_dir(ctx: Context) -> Path:
-    return ctx.app_data() / "Claude"
+def _is_dir(p: Path) -> bool:
+    try:
+        return p.is_dir()
+    except (OSError, RuntimeError):  # no permission, a symlink loop...
+        return False
+
+
+def _claude_named(folder: Path) -> list[Path]:
+    """The folders in `folder` named after Claude's Windows package (Claude_<publisher id>), by name."""
+    try:
+        found = sorted(p for p in folder.iterdir() if p.name.lower().startswith("claude_"))
+    except (OSError, RuntimeError):
+        return []
+    return [p for p in found if _is_dir(p)]
+
+
+def _claude_desktop_dirs(ctx: Context) -> tuple[Path, ...]:
+    """The folders Claude Desktop may keep its settings and extensions in, the usual one first. On Windows it
+    depends on how the app was installed: %APPDATA%\\Claude, or a folder named after its package in
+    %LOCALAPPDATA%\\Claude-Data (seen on a player's computer, December 2026), or that package's own copy of
+    %APPDATA% (reported by users). A computer can have more than one, so all that exist count."""
+    usual = ctx.app_data() / "Claude"
+    if ctx.platform != "win32":
+        return (usual,)
+    local = ctx.local_app_data()
+    packaged = [p / "LocalCache" / "Roaming" / "Claude" for p in _claude_named(local / "Packages")]
+    out = [usual]
+    for p in (*_claude_named(local / "Claude-Data"), *packaged):
+        try:
+            if _is_dir(p) and not any(_is_dir(q) and p.samefile(q) for q in out):  # (one may be a link to another)
+                out.append(p)
+        except (OSError, RuntimeError):
+            continue
+    return tuple(out)
 
 
 def _vscode_user_dir(ctx: Context) -> Path:
@@ -721,15 +762,21 @@ class ClaudeDesktopClient:
     label = "Claude Desktop"
     restart_hint = "restart Claude Desktop"
 
-    def __init__(self) -> None:
-        # The settings file: only read, and written only to take our entry out (see the class docstring)
-        self.config = FileClient(
-            "claude-desktop", self.label, "mcpServers", self.restart_hint,
-            lambda ctx: _claude_desktop_dir(ctx) / "claude_desktop_config.json", _claude_desktop_dir,
-        )
+    def configs(self, ctx: Context) -> list[FileClient]:
+        """Its settings file in each folder it may use (_claude_desktop_dirs): only read, and written only to
+        take our entry out (see the class docstring)."""
+        return [FileClient("claude-desktop", self.label, "mcpServers", self.restart_hint,
+                           lambda _, d=d: d / "claude_desktop_config.json", lambda _, d=d: d)
+                for d in _claude_desktop_dirs(ctx)]
 
     def detected(self, ctx: Context) -> bool:
-        return self.config.detected(ctx)
+        return bool(self._folders(ctx))
+
+    @staticmethod
+    def _folders(ctx: Context) -> list[Path]:
+        """Those of its folders that are there. More than one: some may be left over from an older install, which
+        Claude no longer reads, and nothing says which."""
+        return [d for d in _claude_desktop_dirs(ctx) if _is_dir(d)]
 
     def extension(self, ctx: Context) -> tuple[str, bool] | None:
         """(folder name, turned on) of the installed Exalt Engine extension, else None.
@@ -737,31 +784,68 @@ class ClaudeDesktopClient:
         Desktop unpacks each extension into its own folder in "Claude Extensions" (on a Mac,
         local.mcpb.<author>.<name>), so we go by the name in each one's manifest.json, not by the folder name.
         Its on/off switch is "isEnabled" in "Claude Extensions Settings/<folder>.json"; when that can't be
-        read we take it as on. With more than one copy (the release and a dev copy) one that is on wins."""
-        root = _claude_desktop_dir(ctx)
-        try:
-            folders = sorted(p for p in (root / "Claude Extensions").iterdir() if p.is_dir())
-        except (OSError, RuntimeError):
-            return None
-        found: tuple[str, bool] | None = None
-        for folder in folders:
+        read we take it as on. With more than one copy (the release and a dev copy) one that is on wins.
+        Where Claude has more than one folder, the switch may be in another one than the extension's."""
+        copies = [(name, on) for _, name, on in self._extensions(ctx)]
+        return next((c for c in copies if c[1]), copies[0] if copies else None)
+
+    @staticmethod
+    def _extensions(ctx: Context) -> list[tuple[Path, str, bool]]:
+        """Every copy of our extension: (Claude's folder, the extension's folder name, turned on)."""
+        roots = _claude_desktop_dirs(ctx)
+        folders: list[tuple[Path, Path]] = []
+        for root in roots:
+            try:
+                folders += [(root, p) for p in sorted((root / "Claude Extensions").iterdir()) if _is_dir(p)]
+            except (OSError, RuntimeError):
+                continue
+        found = []
+        for root, folder in folders:
             data = _small_json(folder / "manifest.json")
             if not isinstance(data, dict) or data.get("name") not in DESKTOP_EXTENSION_NAMES:
                 continue
-            settings = _small_json(root / "Claude Extensions Settings" / f"{folder.name}.json")
-            on = not (isinstance(settings, dict) and settings.get("isEnabled") is False)
-            if found is None or (on and not found[1]):
-                found = (folder.name, on)
+            switches = (_small_json(r / "Claude Extensions Settings" / f"{folder.name}.json")
+                        for r in (root, *(r for r in roots if r != root)))
+            settings = next((s for s in switches if s is not None), None)
+            found.append((root, folder.name, not (isinstance(settings, dict) and settings.get("isEnabled") is False)))
         return found
 
-    def _old_entry(self, ctx: Context) -> tuple[str, str]:
-        """Whether the settings file has our entry: ("entry", ""), ("unreadable", why) when we can't edit
+    def _beside_extension(self, ctx: Context) -> list[FileClient]:
+        """The settings files in a folder that has the extension, turned on: an entry there runs a second copy. One
+        in another folder may be all that Claude reads, so it stays."""
+        on = [root for root, _, is_on in self._extensions(ctx) if is_on]
+        return [c for c in self.configs(ctx) if c.config_path(ctx).parent in on]
+
+    def _folders_note(self, ctx: Context) -> str:
+        """Which folder has the extension (turned on, if one is), when Claude has more than one folder and not all
+        of them do."""
+        copies, folders = self._extensions(ctx), self._folders(ctx)
+        have = {root for root, _, on in copies if on} or {root for root, _, _ in copies}
+        if not have or all(f in have for f in folders):
+            return ""
+        beside = [c.config_path(ctx) for c in self._beside_extension(ctx)]
+        entries = [str(p) for c in self.configs(ctx) if self._entry_in(ctx, c)[0] != "none"
+                   and (p := c.config_path(ctx)) not in beside]
+        left = (f' The "{SERVER_NAME}" entry in {" and ".join(entries)} is left alone: if Claude then lists every tool '
+                "twice, remove it there by hand." if entries else "")
+        return (f"Claude has {len(folders)} folders on this computer, and the extension is in "
+                f"{' and '.join(str(f) for f in folders if f in have)}. If Claude doesn't show Exalt Engine, "
+                f"{DESKTOP_GET_EXTENSION}.{left}")
+
+    def _old_entry(self, ctx: Context, configs: list[FileClient] | None = None) -> str:
+        """What its settings files (or only `configs`) have of ours: "entry", "unreadable" or "none" (see _entry_in)."""
+        states = [self._entry_in(ctx, c)[0] for c in (self.configs(ctx) if configs is None else configs)]
+        return next((s for s in ("entry", "unreadable") if s in states), "none")
+
+    @staticmethod
+    def _entry_in(ctx: Context, config: FileClient) -> tuple[str, str]:
+        """Whether a settings file has our entry: ("entry", ""), ("unreadable", why) when we can't edit
         the file but it mentions us, or ("none", ""). Never raises: a file we can't look at has none."""
-        path = self.config.config_path(ctx)
+        path = config.config_path(ctx)
         try:
             if not path.exists():  # (a broken link too)
                 return "none", ""
-            _, servers, problem = self.config._load(path)
+            _, servers, problem = config._load(path)
             if servers is not None:
                 return ("entry", "") if SERVER_NAME in servers else ("none", "")
             raw = path.read_bytes()
@@ -769,18 +853,25 @@ class ClaudeDesktopClient:
             return "none", ""
         return ("unreadable", problem) if f'"{SERVER_NAME}"'.encode() in raw else ("none", "")
 
-    def _take_out_old_entry(self, ctx: Context, dry_run: bool, remove: bool) -> tuple[str, str, bool]:
-        """Remove our entry from the settings file: (state, note, changed), state being "none" (there was
-        none), "done", "manual" (the user has to do it by hand) or "fail"."""
-        path = self.config.config_path(ctx)
-        state, problem = self._old_entry(ctx)
+    def _take_out_old_entry(self, ctx: Context, dry_run: bool, remove: bool) -> tuple[str, tuple[str, ...], bool]:
+        """Remove our entry from its settings files (only beside the extension, unless `remove`): (state, notes,
+        changed), state being the worst of theirs:
+        "none" (there was none), "done", "manual" (the user has to do it by hand) or "fail"."""
+        done = [self._take_out_of(ctx, c, dry_run, remove)
+                for c in (self.configs(ctx) if remove else self._beside_extension(ctx))]
+        state = max((s for s, _, _ in done), key=("none", "done", "manual", "fail").index)
+        return state, tuple(note for _, note, _ in done if note), any(changed for _, _, changed in done)
+
+    def _take_out_of(self, ctx: Context, config: FileClient, dry_run: bool, remove: bool) -> tuple[str, str, bool]:
+        path = config.config_path(ctx)
+        state, problem = self._entry_in(ctx, config)
         if state == "none":
             return "none", "", False
         if state == "unreadable":
             why = "" if remove else ", which runs a second copy beside the extension"
             return "manual", (f'Its settings file ({path}) has an "{SERVER_NAME}" entry{why}, but '
                               f"{problem.removeprefix('its config file ')}: remove it there by hand."), False
-        r = self.config.apply(ctx, None, remove=True, dry_run=dry_run)
+        r = config.apply(ctx, None, remove=True, dry_run=dry_run)
         if r.status == "ok":
             verb = "Would remove" if dry_run else "Removed"
             why = "" if remove else ": the extension runs Exalt Engine, so the entry would run a second copy"
@@ -793,8 +884,8 @@ class ClaudeDesktopClient:
         """For --list: ("ok"|"none"|"skip", text)."""
         if not self.detected(ctx):
             return "none", "not installed"
-        state = self._old_entry(ctx)[0]
         ext = self.extension(ctx)
+        state = self._old_entry(ctx, self._beside_extension(ctx) if ext is not None and ext[1] else None)
         if ext is not None and ext[1]:
             twice = {"entry": "; its settings file also has an entry, which runs a second copy (run setup to remove it)",
                      "unreadable": "; its settings file also has an entry, which runs a second copy (remove it by hand)"}
@@ -808,7 +899,7 @@ class ClaudeDesktopClient:
 
     def apply(self, ctx: Context, entry: dict[str, Any] | None, *, remove: bool, dry_run: bool) -> Result:
         ext = self.extension(ctx)
-        if not remove and not (ext is not None and ext[1]) and self._old_entry(ctx)[0] == "entry":
+        if not remove and not (ext is not None and ext[1]) and self._old_entry(ctx) == "entry":
             # The entry is how Claude Desktop runs Exalt Engine here: leave it, and point at the extension
             if ext is None:
                 hint = (f"The Exalt Engine extension is easier to keep up to date: {DESKTOP_GET_EXTENSION}. "
@@ -817,12 +908,18 @@ class ClaudeDesktopClient:
                 hint = ("The Exalt Engine extension is installed but turned off. If you turn it on in Claude's "
                         "Settings > Desktop app > Extensions, run setup again: it takes this entry out so Exalt "
                         "Engine doesn't run twice.")
-            return Result(self.label, "ok", "set up in its settings file", notes=(hint,))
+            notes = (hint,)
+            folders = self._folders(ctx)
+            if len(folders) > 1:
+                where = " and ".join(str(c.config_path(ctx)) for c in self.configs(ctx)
+                                     if self._entry_in(ctx, c)[0] == "entry")
+                notes = (f"Claude has {len(folders)} folders on this computer; Exalt Engine is set up in {where}. If Claude "
+                         "doesn't show it, use the extension.", hint)
+            return Result(self.label, "ok", "set up in its settings file", notes=notes)
         if remove or (ext is not None and ext[1]):
-            state, note, changed = self._take_out_old_entry(ctx, dry_run, remove)
+            state, notes, changed = self._take_out_old_entry(ctx, dry_run, remove)
         else:  # nothing to take out, or a file we can't read: leave it be
-            state, note, changed = "none", "", False
-        notes = (note,) if note else ()
+            state, notes, changed = "none", (), False
         if remove:
             if ext is not None:
                 text = "the extension stays: uninstall Exalt Engine in Claude's Settings > Desktop app > Extensions"
@@ -847,6 +944,8 @@ class ClaudeDesktopClient:
             status = "skip" if state == "manual" else "fail"
         elif state == "fail":
             status = "fail"
+        if note := self._folders_note(ctx):
+            notes = (*notes, note)
         # "Next: restart ..." only when the extension is there to load
         restart = self.label if changed and ext is not None and ext[1] else ""
         return Result(self.label, status, text, changed=changed, restart=restart, notes=notes)
@@ -991,6 +1090,8 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, out: Text
             except (OSError, RuntimeError) as exc:
                 status, text = "fail", f"couldn't read its config file: {exc}"
             printer.result(Result(c.label, status, text))
+        if chosen is None:
+            printer.line(CHATGPT_NOTE)
         return 0
 
     title = "Exalt Engine " + ("removal" if args.remove else "setup") + (" (dry run, nothing changed)" if args.dry_run else "")
@@ -1009,6 +1110,8 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, out: Text
             r = replace(r, notes=(*r.notes, DESKTOP_PIN_NOTE))
         results.append(r)
         printer.result(r)
+    if chosen is None:
+        printer.line(CHATGPT_REMOVE_NOTE if args.remove else CHATGPT_NOTE)
 
     # An app we skipped (e.g. a config file with comments) needs one manual step,
     # shown above; it doesn't make the whole setup a failure.

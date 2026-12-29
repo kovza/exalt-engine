@@ -267,7 +267,8 @@ Use exalt-engine to surprise me with an unusual but strong build.
 ```
 
 Not sure what to ask? Send this, and the AI opens the Start wizard: four short steps (buttons on a
-card in apps that show one, questions in the chat elsewhere):
+card in apps that show one, questions in the chat elsewhere). A request that names no class, skill or
+idea, like the first one above, opens it too.
 
 ```text
 Use exalt-engine to help me start a build.

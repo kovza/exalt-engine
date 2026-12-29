@@ -89,7 +89,8 @@ leaves Claude Code alone when it finds the plugin, and warns when its own entry 
 
 The Codex app is now part of the ChatGPT desktop app (`codex app` opens it). The ChatGPT desktop app,
 the Codex CLI and the Codex IDE extension share one settings file, so one install covers them: the
-plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do Codex yet.
+plugin covers the desktop app and the CLI, a server entry all three. `setup` doesn't do
+Codex yet: it says so and links to the steps.
 Every way below runs `uvx`, so [install uv](../README.md#installing-uv) first. In the ChatGPT desktop
 app, Exalt Engine works only in threads that run on your computer.
 
@@ -380,7 +381,9 @@ the link if not.
 **By hand, if you can't use the extension:** Claude Desktop also runs the servers in its settings
 file, `claude_desktop_config.json`, in Chat too. This route needs [uv](https://docs.astral.sh/uv/).
 The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on a Mac, and
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Add the `"exalt-engine"` entry inside its
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows (some installs use a folder named after Claude's
+package instead, `claude_...` in `%LOCALAPPDATA%\Claude-Data` or `%LOCALAPPDATA%\Packages`; `setup` looks in
+all of them). Add the `"exalt-engine"` entry inside its
 `"mcpServers"`, keeping everything else in the file:
 
 ```json
@@ -403,7 +406,7 @@ The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on
   from Claude are open: quit those first.
 - **Use one route, not both:** with the extension on as well, every tool shows up twice. When the
   extension is installed and on, `uvx exalt-engine setup` takes the `"exalt-engine"` entry out of the
-  settings file, keeping the rest of the file. Without the extension, it leaves the entry alone.
+  settings file beside it, keeping the rest of the file. Without the extension, it leaves the entry alone.
 - **If it doesn't start:** its log is `mcp-server-exalt-engine.log`, in `~/Library/Logs/Claude` on a
   Mac (on Windows, in Claude Desktop's logs folder).
 

@@ -432,6 +432,7 @@ ENGINE_HOSTS = {
     "github.com": None,  # the .mcpb download link setup prints
     "astral.sh": None,  # uv's install line setup prints
     "docs.astral.sh": None,
+    "exaltengine.com": None,  # the ChatGPT steps' address setup prints
     "poe.ninja": None,  # credit for the shipped meta snapshot
     "127.0.0.1": None,
     "localhost": None,
