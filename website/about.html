@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
-  <title>Exalt Engine · About</title>
-  <meta name="description" content="Exalt Engine is a free, open-source MCP server that uses Path of Building to suggest and tune Path of Exile 2 builds with your own AI.">
+  <title>Exalt Engine · AI theorycrafter for Path of Exile 2</title>
+  <meta name="description" content="Your AI comes up with Path of Exile 2 build ideas. Exalt Engine scores and tunes them with Path of Building's own calculations, and keeps the strongest. Free and open source.">
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="stylesheet" href="css/viewer.css">
   <link rel="stylesheet" href="css/site.css">
@@ -21,8 +21,8 @@
       </a>
       <nav class="app-tabs" aria-label="Pages">
         <a class="app-tab app-tab-new-build" href="start.html">New Build</a>
-        <a class="app-tab app-tab-viewer" href="index.html">Build Viewer</a>
-        <a id="nav-builds" class="app-tab app-tab-builds" href="index.html?view=builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
+        <a class="app-tab app-tab-viewer" href="viewer.html">Build Viewer</a>
+        <a id="nav-builds" class="app-tab app-tab-builds" href="viewer.html?view=builds">My Saved Builds <span class="app-tab-count" hidden></span></a>
         <span class="app-public">
           <a href="about.html" aria-current="page">About</a>
           <a class="app-cta" href="setup.html">Get started</a>
@@ -60,7 +60,7 @@
 
     <section class="panel prose" aria-labelledby="good-title">
       <h2 id="good-title">Good to know</h2>
-      <ul>
+      <ul class="about-facts">
         <li><strong>It runs on your computer,</strong> with the AI app you already have. No API key, and it never sees your AI account.</li>
         <li><strong>It never touches the game:</strong> no mods, no injection, no reading the game's memory.</li>
         <li><strong>The numbers come from Path of Building's own calculations.</strong> A few skills are counted differently, closer to how they play on a boss, and the results say so. Path of Building doesn't model every mechanic, so check a build before you spend currency on it.</li>

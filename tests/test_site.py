@@ -1,6 +1,7 @@
 """The public site (GitHub Pages): viewer plus About, How to set up, Privacy and Terms, which the local viewer leaves out."""
 
 import importlib.util
+import json
 import re
 import urllib.error
 import urllib.request
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_PAGES = ("about.html", "setup.html")  # in the header
 LEGAL_PAGES = ("privacy.html", "terms.html")  # in the footer
 SITE_ONLY = (*PUBLIC_PAGES, *LEGAL_PAGES)
+VIEWER_PAGES = {"viewer.html": "index.html", "start.html": "start.html"}  # on the site: in viewer/
 REPO = "https://github.com/kovza/exalt-engine"
 DISCLAIMER = "Exalt Engine is unofficial and not affiliated with Grinding Gear Games."
 
@@ -71,21 +73,25 @@ def _parse(path: Path) -> _Refs:
 
 def test_site_has_the_viewer_and_the_public_pages_but_no_tests(site):
     files = {p.relative_to(site).as_posix() for p in site.rglob("*") if p.is_file()}
-    viewer = {p.relative_to(ROOT / "viewer").as_posix() for p in (ROOT / "viewer").rglob("*")
-              if p.is_file() and "tests" not in p.relative_to(ROOT / "viewer").parts}
+    viewer = {{"index.html": "viewer.html"}.get(f, f) for f in (p.relative_to(ROOT / "viewer").as_posix() for p in (ROOT / "viewer").rglob("*")
+              if p.is_file() and "tests" not in p.relative_to(ROOT / "viewer").parts)}
     assert viewer <= files
     assert {*SITE_ONLY, "css/site.css"} <= files
     assert not any(f.startswith("tests/") for f in files)
 
 
 def test_viewer_pages_link_to_the_public_pages_only_on_the_site(site):
-    for page in ("index.html", "start.html"):
+    for page, source in VIEWER_PAGES.items():
         built = _parse(site / page)
         assert {"about.html", "setup.html", REPO} <= set(built.nav), page
-        local = _parse(ROOT / "viewer" / page)
+        local = _parse(ROOT / "viewer" / source)
         assert not {"about.html", "setup.html", REPO} & set(local.nav), page
-        # the built page is the viewer's page plus the header and footer links, nothing else
-        assert set(built.refs) - set(local.refs) == {*SITE_ONLY, REPO}
+        # the built page is the viewer's page plus the header and footer links, the larger icon and its own address, with the
+        # viewer under its name on the site, nothing else. Only the logo goes to the front page
+        renamed = {ref.replace("index.html", "viewer.html") for ref in local.refs}
+        assert set(built.refs) - renamed == {*SITE_ONLY, REPO, "img/favicon-192.png", f"https://{SITE_ADDRESS}/{page}", "index.html"}
+        assert built.refs.count("index.html") == 1
+        assert '<a class="app-brand" href="index.html">' in (site / page).read_text(encoding="utf-8")
 
 
 def test_the_local_viewer_and_wheels_have_no_public_pages():
@@ -129,20 +135,85 @@ def test_public_pages_say_unofficial_and_carry_no_outside_art_or_scripts(site, p
     html = (site / page).read_text(encoding="utf-8")
     assert re.search(r'http-equiv="Content-Security-Policy" content="[^"]*script-src \'none\'', html)
     assert not re.search(r"url\(", (site / "css" / "site.css").read_text(encoding="utf-8"))
-    assert set(parsed.nav) == {"index.html", "start.html", "index.html?view=builds", "about.html", "setup.html", REPO}
+    assert set(parsed.nav) == {"viewer.html", "start.html", "viewer.html?view=builds", "about.html", "setup.html", REPO}
     if page in PUBLIC_PAGES:
         assert html.count('aria-current="page"') == 1 and f'href="{page}" aria-current="page"' in html
     else:  # Privacy and Terms aren't in the header: no tab is the current one
         assert 'aria-current' not in html
 
 
-@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+@pytest.mark.parametrize("page", ("index.html", *VIEWER_PAGES, *SITE_ONLY))
 def test_every_link_on_the_site_resolves(site, page):
     for ref in _parse(site / page).refs:
         if ref.startswith(("https://", "#")):
             continue
         assert not ref.startswith(("http:", "//", "/")), ref
         assert (site / ref.split("#")[0].split("?")[0]).is_file(), f"{page}: {ref}"
+
+
+def test_the_front_page_is_about_plus_the_script_for_old_links(site):
+    about = (site / "about.html").read_text(encoding="utf-8")
+    front = (site / "index.html").read_text(encoding="utf-8")
+    script = '  <script src="js/front.js"></script>\n'
+    assert front.count(script) == 1 and "script-src 'self'" in front
+    # and the site's name for search results, which is data
+    data = re.findall(r'  <script type="application/ld\+json">(.+?)</script>\n', front)
+    assert len(data) == 1 and front.count("<script") == 2
+    named = json.loads(data[0])
+    assert (named["@type"], named["name"], named["url"]) == ("WebSite", "Exalt Engine", f"https://{SITE_ADDRESS}/")
+    front = front.replace(f'  <script type="application/ld+json">{data[0]}</script>\n', "")
+    assert front.replace(script, "").replace("script-src 'self'", "script-src 'none'") == about
+    assert (site / "js" / "front.js").is_file() and not (ROOT / "viewer" / "js" / "front.js").exists()
+    assert 'id="code-input"' in (site / "viewer.html").read_text(encoding="utf-8")
+
+
+class _Metas(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.metas, self.canonical = [], []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("property") or a.get("name")):
+            self.metas.append((a.get("property") or a["name"], a["content"]))
+        if tag == "link" and a.get("rel") == "canonical":
+            self.canonical.append(a["href"])
+
+
+@pytest.mark.parametrize("page", ("index.html", *VIEWER_PAGES, *SITE_ONLY))
+def test_a_shared_link_shows_a_title_a_description_and_the_banner(site, page):
+    html = (site / page).read_text(encoding="utf-8")
+    parser = _Metas()
+    parser.feed(html)
+    metas = dict(parser.metas)
+    assert len(metas) == len(parser.metas)  # each tag once
+    assert metas["og:title"] == re.search(r"<title>([^<]+)</title>", html)[1]
+    assert metas["og:description"] == metas["description"]
+    # About is the front page, so both name the site's own address
+    url = f"https://{SITE_ADDRESS}/" + ("" if page in ("index.html", "about.html") else page)
+    assert metas["og:url"] == url and parser.canonical == [url]
+    assert metas["twitter:card"] == "summary_large_image"
+    base = f"https://{SITE_ADDRESS}/"  # these sites only take a whole address
+    assert metas["og:image"].startswith(base)
+    data = (site / metas["og:image"][len(base):]).read_bytes()
+    assert data[:3] == b"\xff\xd8\xff" and len(data) < 300_000
+    size = re.search(rb"\xff[\xc0\xc2]\x00\x11\x08(..)(..)", data, re.S)  # the JPEG's height, then width
+    assert [int.from_bytes(size[i], "big") for i in (2, 1)] == [int(metas["og:image:width"]), int(metas["og:image:height"])]
+
+
+@pytest.mark.parametrize("page", ("index.html", *VIEWER_PAGES, *SITE_ONLY))
+def test_every_site_page_has_an_icon_big_enough_for_search_results(site, page):
+    # Google asks for a square icon over 48x48 and showed a grey globe with only the 32x32 one
+    html = (site / page).read_text(encoding="utf-8")
+    assert html.count('<link rel="icon" type="image/png" sizes="192x192" href="img/favicon-192.png">') == 1
+    data = (site / "img" / "favicon-192.png").read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) < 100_000
+    assert [int.from_bytes(data[i:i + 4], "big") for i in (16, 20)] == [192, 192]
+
+
+def test_the_local_viewer_has_no_link_previews():
+    for page in VIEWER_PAGES.values():
+        assert "og:" not in (ROOT / "viewer" / page).read_text(encoding="utf-8")
 
 
 def _app_headings(text, start, end):
@@ -308,6 +379,10 @@ def test_build_refuses_clashes_and_unsafe_output(build_site, tmp_path, monkeypat
     with pytest.raises(SystemExit, match="overwrite"):
         build_site.build(tmp_path / "out", viewer, website)
     (website / "index.html").unlink()
+    (website / "viewer.html").write_text("clash")  # the viewer's name on the site
+    with pytest.raises(SystemExit, match="overwrite"):
+        build_site.build(tmp_path / "out", viewer, website)
+    (website / "viewer.html").unlink()
     for bad in (viewer, viewer / "out", website, checkout, tmp_path):
         with pytest.raises(SystemExit, match="refusing"):
             build_site.build(bad, viewer, website)
@@ -392,14 +467,15 @@ def test_setup_page_uses_the_apps_current_names(site):
 SITE_ADDRESS = "exaltengine.com"
 
 
-@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+@pytest.mark.parametrize("page", ("index.html", *VIEWER_PAGES, *SITE_ONLY))
 def test_every_footer_ends_with_a_link_to_the_sites_address(site, page):
     html = (site / page).read_text(encoding="utf-8")
     footer = html[html.index('<footer class="site-footer">') :]
     # the last thing in the disclaimer box: the live site (GitHub Pages, with HTTPS), and the page's only link to it
     link = f'<a href="https://{SITE_ADDRESS}/">{SITE_ADDRESS}</a>'
     assert re.search(rf'<p class="site-address">{re.escape(link)}</p>\s*</div>\s*</footer>', footer)
-    assert len(re.findall(r"https?://(www\.)?exaltengine\.com", html)) == 1
+    body = html[html.index("<body>"):]  # the head names the page's own address for link previews
+    assert len(re.findall(r"https?://(www\.)?exaltengine\.com", body)) == 1
 
 
 def test_the_share_image_names_the_same_address():
@@ -407,7 +483,7 @@ def test_the_share_image_names_the_same_address():
     assert f"export const SITE_ADDRESS = '{SITE_ADDRESS}';" in js
 
 
-@pytest.mark.parametrize("page", ("index.html", "start.html", *SITE_ONLY))
+@pytest.mark.parametrize("page", ("index.html", *VIEWER_PAGES, *SITE_ONLY))
 def test_every_site_page_has_the_same_public_links(build_site, site, page):
     # build_site.py adds them to the viewer's pages; website/'s pages have them written out
     html = (site / page).read_text(encoding="utf-8")

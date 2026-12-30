@@ -67,3 +67,7 @@ browser; there is no backend.
   header links to About, How to set up ("Get started") and GitHub, a "Not set up yet?" line on New
   Build, and footer links to GitHub, Privacy and Terms. Only the public site has those pages and
   links; the local viewer and release wheels don't. It is served at exaltengine.com.
+  The site's front page is the About page, and the viewer is `viewer.html`: links from when the viewer
+  was the front page (`/#build=...`, `/#compare=...`, `/?view=builds`) are sent on by
+  `website/js/front.js`. Every page also gets the tags that give a shared link its title, description
+  and picture (`website/img/share-banner.jpg`), and an icon large enough for Google's results.
