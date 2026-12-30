@@ -140,8 +140,8 @@
   font-size: 1.3rem;
 }
 
-/* the diagram's background is the page's. Its empty edges are cut off, so its boxes line up with the page's:
-   they span 922 of its 960 units, from 19 across and 31 down */
+/* the diagram's background is the page's. Its empty edges are cut off, so its outer edges line up with the page's:
+   the boxes span 922 of its 960 units, from 19 across and 31 down */
 .about-diagram {
   display: block;
   overflow: hidden;

@@ -5,6 +5,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -599,8 +600,40 @@ def test_about_shows_the_readme_diagram_with_a_phone_version_that_says_the_same(
         for svg, tag in ((wide, "img src"), (phone, r'source media="\(max-width: 860px\)" srcset')):
             size = re.search(r'width="\d+" height="\d+"', svg.read_text(encoding="utf-8"))[0]
             assert re.search(rf'<{tag}="img/{re.escape(svg.name)}" {size}', html), (page, svg.name)
+        assert re.search(r"[ ;\"]img-src 'self'[ ;]", html), page  # or the browser would block both
     # a new diagram alone publishes the site too
-    assert '"docs/img/how-it-works.svg"' in (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert re.search(r'^    paths: \[(?:[^\]#]|#[^\n]*\n)*"docs/img/how-it-works\.svg"', workflow, re.M)
+
+
+def test_the_diagram_is_cut_to_its_boxes_so_it_lines_up_with_the_page():
+    def drawing(svg: Path) -> tuple[list[float], list[tuple[float, ...]], float]:
+        """The view box, the boxes' (left, top, right, bottom) and the lowest line of text."""
+        root = ET.parse(svg).getroot()  # a browser draws nothing at all from a broken SVG
+        ns = "{http://www.w3.org/2000/svg}"
+        view = [float(n) for n in root.get("viewBox").split()]
+        assert view[2:] == [float(root.get("width")), float(root.get("height"))], svg.name
+        at = [[float(r.get(k)) for k in ("x", "y", "width", "height")] for r in root.iter(f"{ns}rect") if r.get("class")]
+        assert len(at) == 4, svg.name
+        return view, [(x, y, x + w, y + h) for x, y, w, h in at], max(float(t.get("y")) for t in root.iter(f"{ns}text"))
+
+    css = (ROOT / "website" / "css" / "site.css").read_text(encoding="utf-8")
+    assert re.search(r"\.about-diagram \{[^}]*overflow: hidden;", css)
+    rule = re.search(r"\.about-diagram img \{[^}]*width: calc\(100% \* (\d+) / (\d+)\);[^}]*margin: calc\(-100% \* (\d+) / \2\) 0 "
+                     r"calc\(-100% \* (\d+) / \2\) calc\(-100% \* (\d+) / \2\);", css)
+    full, shown, top, bottom, left = (int(n) for n in rule.groups())
+    view, boxes, last_line = drawing(ROOT / "docs" / "img" / "how-it-works.svg")
+    assert view[:3] == [0, 0, full]
+    # 1 unit is left around the boxes for their outlines
+    assert left == min(b[0] for b in boxes) - 1 and left + shown == max(b[2] for b in boxes) + 1
+    assert top == min(b[1] for b in boxes) - 1 and view[3] - bottom >= last_line + 6
+
+    # the phone version has no empty edges, so it is shown whole, from the same width as the page's <source>
+    narrow = css[css.index("@media (max-width: 860px)"):css.index("@media (max-width: 700px)")]
+    assert re.search(r"\.about-diagram img \{\s*width: 100%;\s*max-width: 400px;\s*margin: 0 auto;\s*\}", narrow)
+    view, boxes, last_line = drawing(ROOT / "website" / "img" / "how-it-works-phone.svg")
+    assert view[:2] == [min(b[0] for b in boxes) - 1, min(b[1] for b in boxes) - 1]
+    assert view[0] + view[2] > max(b[2] for b in boxes) and view[1] + view[3] >= last_line + 6
 
 
 def test_the_custom_domain_needs_no_cname_file():

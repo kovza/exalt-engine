@@ -3,11 +3,11 @@
 
     python3 scripts/build_site.py _site
 
-The site is viewer/ (without its browser tests) plus the pages in website/ (About, How to set
-up, Privacy, Terms). Only this copy gets those pages, the header links to About, How to set up ("Get
-started") and GitHub, the "Not set up yet?" line on New Build, and the footer links to GitHub, Privacy
-and Terms: viewer/ itself is what the MCP server serves on 127.0.0.1 and
-what release wheels carry, and the local viewer leaves them out.
+The site is viewer/ (without its browser tests) plus the pages in website/ (About, How to set up,
+Privacy, Terms) and the README's diagram, which About shows. Only this copy gets those pages, the
+header links to About, How to set up ("Get started") and GitHub, the "Not set up yet?" line on New
+Build, and the footer links to GitHub, Privacy and Terms: viewer/ itself is what the MCP server
+serves on 127.0.0.1 and what release wheels carry, and the local viewer leaves them out.
 
 The site's front page (index.html) is the About page, and the build viewer is viewer.html. Links to the
 viewer from when it was the front page still work: website/js/front.js sends them on. Every page gets
