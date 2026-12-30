@@ -368,7 +368,7 @@ class UniqueRolls(BaseModel):
     @field_validator("legacies")
     @classmethod
     def _names(cls, v: list[str] | None) -> list[str] | None:
-        if v and any(not re.fullmatch(r"Legacy of [A-Z][a-z]{1,20}", x) for x in v):
+        if v and any(not re.fullmatch(r"Legacy of [A-Za-z' -]{1,40}", x) for x in v):
             raise ValueError("a Legacy is named like 'Legacy of Silver'")
         return v
 
