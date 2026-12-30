@@ -41,6 +41,7 @@ MAX_JEWEL_LINES = 12
 MAX_MOD_CHARS = 200  # one line of an item
 MAX_ITEMS = 16
 MAX_UNIQUE_ROLLS = 16  # lines of one unique that roll
+BELT_LEGACIES = 4  # how many Legacies a Mageblood has
 
 # Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
 # "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
@@ -360,7 +361,24 @@ class UniqueRolls(BaseModel):
     model_config = ConfigDict(extra="forbid")
     unique: str = Field(min_length=1, max_length=80)
     slot: str | None = Field(None, max_length=40, description="The slot it was in.")
-    rolls: list[UniqueRoll] = Field(min_length=1, max_length=MAX_UNIQUE_ROLLS)
+    rolls: list[UniqueRoll] = Field(default_factory=list, max_length=MAX_UNIQUE_ROLLS)
+    legacies: list[str] | None = Field(None, min_length=BELT_LEGACIES, max_length=BELT_LEGACIES, description="A Mageblood's four "
+                                       "Legacies, by name; the same one can be there more than once.")
+
+    @field_validator("legacies")
+    @classmethod
+    def _names(cls, v: list[str] | None) -> list[str] | None:
+        if v and any(not re.fullmatch(r"Legacy of [A-Z][a-z]{1,20}", x) for x in v):
+            raise ValueError("a Legacy is named like 'Legacy of Silver'")
+        return v
+
+    @model_validator(mode="after")
+    def _something(self) -> "UniqueRolls":
+        if self.legacies and _unique_key(self.unique) != "mageblood":
+            raise ValueError("only a Mageblood has Legacies")
+        if not self.rolls and not self.legacies:
+            raise ValueError("a unique's rolls need at least one")
+        return self
 
     @field_validator("unique", "slot")
     @classmethod
@@ -520,8 +538,9 @@ class CandidateBuild(BaseModel):
         return v
 
     def _items_out(self) -> list[dict]:
-        return [{**item.to_driver(), **({"rolls": [r.model_dump() for r in rolls.rolls]} if rolls else {})}
-                for item, rolls in zip(self.items, rolls_by_item(self.items, self.unique_rolls))]
+        return [{**item.to_driver(), **({"rolls": [r.model_dump() for r in own.rolls]} if own and own.rolls else {}),
+                 **({"legacies": own.legacies} if own and own.legacies else {})}
+                for item, own in zip(self.items, rolls_by_item(self.items, self.unique_rolls))]
 
     def to_driver(self) -> dict:
         """Normalised payload for lua/driver.lua's 'score' op."""

@@ -34,6 +34,8 @@ TREE_JEWELS_SAID = re.compile(r"(Assumes: )?\d+ tree jewels? of the imported bui
 CATALYSTS_USED = "Assumes: an imported build's catalysts, "
 # starts the note about an imported build's uniques (unique_rolls_note), and the one about being Surrounded by the boss alone
 UNIQUE_ROLLS_USED = "Assumes: the imported build's own rolls on "
+LEGACIES_OWN = "Assumes: the imported build's own Legacies on Mageblood: "
+LEGACIES_DEFAULT = "Assumes: a Mageblood with the Legacies of "
 SURROUNDED_BY_ONE = "Assumes: the boss is within "
 PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
@@ -110,6 +112,18 @@ def unique_rolls_note(raw: Any) -> list[str]:
     """What a build with an imported build's own unique rolls assumes (lua/driver.lua applyRolls)."""
     names = list(dict.fromkeys(str(u.get("name"))[:60] for u in raw if isinstance(u, dict))) if isinstance(raw, list) else []
     return [f"{UNIQUE_ROLLS_USED}{', '.join(names)}; any other unique is at average rolls"] if names else []
+
+
+def legacies_note(raw: Any) -> list[str]:
+    """Which Legacies a build's Mageblood has (lua/driver.lua beltLegacies): the imported build's own, or the default four."""
+    names = [str(x)[:40].removeprefix("Legacy of ") for x in raw.get("names") or []] if isinstance(raw, dict) else []
+    if not names:
+        return []
+    times = {1: "", 2: " (twice)", 3: " (three times)"}
+    each = [x + times.get(names.count(x), " (four times)") for x in dict.fromkeys(names)]
+    if raw.get("own"):
+        return [LEGACIES_OWN + ", ".join(each)]
+    return [f"{LEGACIES_DEFAULT}{', '.join(each[:-1])} and {each[-1]} (Path of Building's default; a real belt has four at random)"]
 
 
 def surrounded_note(metres: Any) -> list[str]:

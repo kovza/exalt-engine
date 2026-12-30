@@ -199,11 +199,11 @@ def test_lines_of_another_version_are_said():
 
 def test_the_imports_own_version_is_said():
     legacies = [x for x in _uniques()["mageblood"]["mods"] if x.startswith("Legacy of")]
-    text = "\n".join(["Rarity: UNIQUE", "Mageblood", "Utility Belt", "Implicits: 0", "Legacy of Silver", *legacies[1:]])
+    text = "\n".join(["Rarity: UNIQUE", "Mageblood", "Utility Belt", "Implicits: 0", "Legacy of Copper", *legacies[1:]])
     got = _import(("Belt", text)).warnings
     counted, = (w for w in got if "they count as that version has them" in w)
     left_out, = (w for w in got if "are left out" in w)
-    assert legacies[0] in counted and not any(x in counted for x in legacies[1:]) and "Legacy of Silver" in left_out
+    assert legacies[0] in counted and not any(x in counted for x in legacies[1:]) and "Legacy of Copper" in left_out
 
 
 def test_only_the_chosen_bases_lines_count():

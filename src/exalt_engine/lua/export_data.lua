@@ -269,6 +269,8 @@ for _, item in pairs(main.uniqueDB.list) do
 		reqLevel = item.requirements and item.requirements.level or 1,
 		implicits = modLines(item, item.implicitModLines),
 		mods = modLines(item, item.explicitModLines),
+		-- Mageblood: the Legacies its four can be, the same one more than once too (its mods show the default four)
+		legacies = item.title == "Mageblood" and item.allowDuplicateVariants and item.variantList or nil,
 	}
 end
 table.sort(uniques, byName)
