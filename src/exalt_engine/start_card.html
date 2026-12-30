@@ -140,6 +140,7 @@ button.link { display: inline; padding: 0; border: 0; background: none; color: v
   </div>
   <p id="action-status" class="action-status" role="status" aria-live="polite"></p>
   <p id="start-page" class="hint hidden">Or <button id="start-page-btn" type="button" class="link">build your prompt here</button>, on the Start a build page.</p>
+  <p id="version" class="hint hidden"></p>
 </main>
 <script>
 (() => {
@@ -327,6 +328,9 @@ button.link { display: inline; padding: 0; border: 0; background: none; color: v
       starting: false, sent: false };
     $('status').classList.add('hidden');
     $('card').classList.remove('hidden');
+    const version = text(data.version_line, 120);  // (none from an older server)
+    $('version').textContent = version;
+    $('version').classList.toggle('hidden', !version);
     $('own').value = '';
     $('skill').value = '';
     say('');

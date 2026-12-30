@@ -224,7 +224,7 @@ Skip this if your app is already set up using one of the methods above.
 ### Updates
 
 Updates are automatic: each restart gets the newest version, with the newest
-Path of Building data.
+Path of Building data. To see which one you have, ask: "What version of Exalt Engine do I have?"
 
 Plugins and the Claude Desktop extension are the exception: they update when you turn them off
 and back on, or upgrade them:
