@@ -130,8 +130,8 @@ def test_the_local_viewer_server_does_not_serve_the_public_pages(tmp_path):
 def test_public_pages_say_unofficial_and_carry_no_outside_art_or_scripts(site, page):
     parsed = _parse(site / page)
     assert DISCLAIMER in parsed.text
-    logos = ["img/logo-96.jpg", "img/logo-400.jpg"] if page == "about.html" else ["img/logo-96.jpg"]
-    assert parsed.imgs == logos and not parsed.scripts  # our logo only: no GGG art, no code
+    pictures = ["img/logo-96.jpg"] + (["img/logo-400.jpg", "img/how-it-works.svg"] if page == "about.html" else [])
+    assert parsed.imgs == pictures and not parsed.scripts  # our logo and diagram only: no GGG art, no code
     html = (site / page).read_text(encoding="utf-8")
     assert re.search(r'http-equiv="Content-Security-Policy" content="[^"]*script-src \'none\'', html)
     assert not re.search(r"url\(", (site / "css" / "site.css").read_text(encoding="utf-8"))
@@ -576,6 +576,31 @@ def test_privacy_and_terms_say_what_was_agreed(site):
     terms = _parse(site / "terms.html").text
     assert "MIT License" in terms and "provided as is, without warranty of any kind" in terms
     assert "not affiliated with or endorsed by Grinding Gear Games" in terms
+
+
+def test_about_shows_the_readme_diagram_with_a_phone_version_that_says_the_same(site):
+    wide, phone = ROOT / "docs" / "img" / "how-it-works.svg", ROOT / "website" / "img" / "how-it-works-phone.svg"
+    assert (site / "img" / wide.name).read_bytes() == wide.read_bytes()
+    assert (site / "img" / phone.name).read_bytes() == phone.read_bytes()
+
+    def words(svg: Path) -> tuple[str, str]:
+        text = svg.read_text(encoding="utf-8")
+        shown = " ".join(re.sub(r"<[^>]+>", "", line) for line in re.findall(r"<text [^>]*>.*?</text>", text))
+        return " ".join(shown.split()), re.search(r"<desc[^>]*>(.+?)</desc>", text)[1]
+
+    assert words(wide) == words(phone) and "The winner comes back to you:" in words(phone)[0]
+    # the page's text for screen readers is the README's, and each picture's size in the page is its own
+    alt = r'how-it-works\.svg"[^>]* alt="([^"]+)"'
+    said = re.search(alt, (ROOT / "README.md").read_text(encoding="utf-8"))[1]
+    assert said == words(wide)[1]
+    for page in ("index.html", "about.html"):
+        html = (site / page).read_text(encoding="utf-8")
+        assert re.search(alt, html)[1] == said, page
+        for svg, tag in ((wide, "img src"), (phone, r'source media="\(max-width: 860px\)" srcset')):
+            size = re.search(r'width="\d+" height="\d+"', svg.read_text(encoding="utf-8"))[0]
+            assert re.search(rf'<{tag}="img/{re.escape(svg.name)}" {size}', html), (page, svg.name)
+    # a new diagram alone publishes the site too
+    assert '"docs/img/how-it-works.svg"' in (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
 
 
 def test_the_custom_domain_needs_no_cname_file():

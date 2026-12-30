@@ -140,6 +140,22 @@
   font-size: 1.3rem;
 }
 
+/* the diagram's background is the page's. Its empty edges are cut off, so its boxes line up with the page's:
+   they span 922 of its 960 units, from 19 across and 31 down */
+.about-diagram {
+  display: block;
+  overflow: hidden;
+  margin-bottom: var(--g-lg);
+}
+
+.about-diagram img {
+  display: block;
+  width: calc(100% * 960 / 922);
+  max-width: none;
+  height: auto;
+  margin: calc(-100% * 31 / 922) 0 calc(-100% * 30 / 922) calc(-100% * 19 / 922);
+}
+
 .about-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -205,6 +221,13 @@
   .prose .about-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--g-sm);
+  }
+
+  /* the narrow version, top to bottom, has no empty edges */
+  .about-diagram img {
+    width: 100%;
+    max-width: 400px;
+    margin: 0 auto;
   }
 
   .about-steps {

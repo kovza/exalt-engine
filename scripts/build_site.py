@@ -32,6 +32,9 @@ VIEWER = ROOT / "viewer"
 WEBSITE = ROOT / "website"
 SUPPORTS = ROOT / "src" / "exalt_engine" / "data" / "supports.json"
 ICONS_JSON = "data/icons.json"
+# the README's diagram, shown on the About page too (narrow screens get website/img/how-it-works-phone.svg)
+DIAGRAM = ROOT / "docs" / "img" / "how-it-works.svg"
+SITE_DIAGRAM = "img/how-it-works.svg"
 
 REPO = "https://github.com/kovza/exalt-engine"
 SITE_URL = "https://exaltengine.com/"
@@ -162,7 +165,7 @@ def build(out: Path, viewer: Path = VIEWER, website: Path = WEBSITE, supports: P
     if any(target.is_relative_to(src.resolve()) for src in (viewer, website)) or ROOT.is_relative_to(target):
         raise SystemExit(f"build_site: refusing to write into {out}")
     viewer_files = _files(viewer, {"tests"})
-    site_files = _files(website, set())
+    site_files = _files(website, set()) + [(DIAGRAM, Path(SITE_DIAGRAM))]
     clash = ({rel for _, rel in viewer_files} | {Path(SITE_VIEWER_PAGE)}) & {rel for _, rel in site_files}
     if clash:
         raise SystemExit(f"build_site: website/ would overwrite viewer files: {sorted(map(str, clash))}")
