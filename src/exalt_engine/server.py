@@ -52,7 +52,7 @@ To design a build for the user, use a tuning run (the server keeps score and enf
 start_tuning_run -> add_concept for 4-5 genuinely different concepts -> close_first_pass ->
 tune_concept rounds on the kept concepts until each verdict says stop -> tuning_report -> present the result.
 A full run is about 11 calls of 20-25 s each (roughly 4 minutes plus your thinking); one that starts from the user's
-own or a popular build, about 10 minutes (about a minute a call, up to 2 for the original). Say so before starting.
+own or a popular build, about 10 minutes (about a minute a call, at most 1.5; up to 2 for the original). Say so before starting.
 If the user names a skill, that skill is the one scored (start_tuning_run skill=...); don't ask about it. You may
 add one or two alternatives that use it only for clearing (clear_skill) with a stronger boss skill: the report
 offers them when they clearly beat the answer, so present an offer as an option, not as the answer. Ask the user
@@ -1593,7 +1593,7 @@ async def delete_saved_build(
 RUN_GUIDE = (
     "A full run is about 11 tool calls (up to 5 first passes, then up to 6 tuning rounds), "
     "each taking about 20-25 seconds, so roughly 4 minutes plus your thinking time. A run that starts from the "
-    "user's own or a popular build takes about 10 minutes: about a minute a call, and up to 2 for the original. "
+    "user's own or a popular build takes about 10 minutes: about a minute a call (at most 1.5), and up to 2 for the original. "
     "Tell the user this before you start."
 )
 _HEADLINE = ("combined_dps", "hit_dps", "dot_dps", "life", "energy_shield", "effective_hp",
@@ -3104,7 +3104,7 @@ def _clear_skill_present(build: CandidateBuild, clear_skill: str | None) -> str 
 @_tells_update
 async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
     """Optimize one build for maximum boss damage: realistic rares and support gems (about 20-25 s;
-    a build with a full imported tree, about a minute).
+    a build with a full imported tree, about a minute, at most 1.5).
 
     Rare mods are checked against Path of Building's mod pools (at most 3 prefixes and 3
     suffixes, item level 82, mid rolls); invalid ones are removed and listed. Free affixes and
@@ -3468,7 +3468,7 @@ async def add_concept(
     original: Annotated[bool, Field(description="refine-meta and improve only: this is the starter build (the popular one, or the user's own), unchanged (the yardstick; scored once, not tuned).")] = False,
 ) -> dict:
     """First pass for one concept: optimize it (rares, supports) and score it (about 20-25 s; a build with a
-    full imported tree about a minute, the user's own build up to 2 minutes)."""
+    full imported tree about a minute, at most 1.5, the user's own build up to 2 minutes)."""
     sent = build
     async with _run_lock(run_id):
         store = _runs()

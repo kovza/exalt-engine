@@ -77,7 +77,7 @@ would end with rounds left while its leading concept was never tuned, those roun
 When fewer than 3 concepts produce a playable build, closing the first pass first offers a
 top-up (more concepts); a run closed with fewer is marked thin, and the AI tells the user. A full run is about 11 tool calls of 20–25 seconds each
 (measured on an Apple Silicon Mac), so roughly 4 minutes plus the AI's thinking time. One that starts from your own
-or a popular build takes about 10 minutes: its bigger tree takes about a minute a call, and adding the original up to 2 minutes. The
+or a popular build takes about 10 minutes: its bigger tree takes about a minute a call (at most 1.5), and adding the original up to 2 minutes. The
 optimizer's search is a fixed number of evaluations, not a time limit, so a slower computer takes
 longer but finds the same builds. Only a computer about four times slower than that Mac, or a
 somewhat slower or busy one with an imported build, reaches the 90-second safety limit; the result then says it timed out, and may differ from a faster
