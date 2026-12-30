@@ -460,6 +460,17 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
 _ALT_VARIANTS = ("Selected Alt Variant", *(f"Selected Alt Variant {n}" for n in ("Two", "Three", "Four", "Five")))
 
 
+def _last(props: dict[str, list[str]], key: str) -> int:
+    return _int((props.get(key) or ["0"])[-1], 0)
+
+
+def _selections(props: dict[str, list[str]], el: ET.Element) -> list[int]:
+    """The numbers of the variants an item has, 0 for one it doesn't say: from its text, else from the item itself, as Path of
+    Building reads them (ItemsTab.lua Load; in the text the last line counts)."""
+    keys = [("Selected Variant", "variant"), *((key, f"variantAlt{i if i > 1 else ''}") for i, key in enumerate(_ALT_VARIANTS, start=1))]
+    return [_last(props, key) or _int(el.get(attribute), 0) for key, attribute in keys]
+
+
 def _chosen_lines(text: str, el: ET.Element) -> str:
     """An item's text with only the lines its chosen version, variants and base have. Path of Building's own copy of a unique
     lists every one it can have (Item.lua CheckModLineVariant)."""
@@ -473,12 +484,10 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
     bases = len(props.get("Base Variant", []))
     if not versions and not variants and not bases:
         return text
-    base = _int(_first(props, "Selected Base Variant"), 1)
-    version = _int(_first(props, "Selected Version"), versions) or versions
-    picked = {_int(el.get("variant"), 0) or _int(_first(props, "Selected Variant"), variants) or variants}
-    for i, key in enumerate(_ALT_VARIANTS, start=1):
-        if chosen := _int(el.get(f"variantAlt{i if i > 1 else ''}"), 0) or _int((props.get(key) or ["0"])[-1], 0):
-            picked.add(chosen)
+    base = _last(props, "Selected Base Variant") or 1
+    version = _last(props, "Selected Version") or versions
+    main, *others = _selections(props, el)
+    picked = {main or variants, *(n for n in others if n)}
     groups = dict(v.split("=", 1) for v in props.get("Selected Variant Group", []) if "=" in v)
 
     def active(line: str) -> bool:
@@ -499,19 +508,16 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
 
 def _belt_legacies(text: str, el: ET.Element, lines: list[_ModLine], choices: list[str]) -> list[str] | None:
     """A Mageblood's four Legacies, or None when they can't be told. Path of Building's own copy lists every one it can have and
-    has the four as numbers, on the item or in its text (a line shows one chosen twice only once); another code has them as lines."""
+    has the four as numbers (a line shows one chosen twice only once); another code has them as lines."""
     props: dict[str, list[str]] = {}
     for ln in (text or "").splitlines():
         key, colon, value = ln.strip().partition(":")
         if colon:
             props.setdefault(key, []).append(value.strip())
     if variants := props.get("Variant"):
-        numbers = [_int(el.get(attribute), 0) or _int(_first(props, key), 0) for attribute, key in (
-            ("variant", "Selected Variant"), *((f"variantAlt{i or ''}", key) for i, key in ((0, _ALT_VARIANTS[0]), (2, _ALT_VARIANTS[1]),
-                                                                                             (3, _ALT_VARIANTS[2]))))]
-        found = [variants[n - 1] for n in numbers if 1 <= n <= len(variants)]
-        if len(set(found)) < len(found) and _first(props, "Allow Duplicate Variants") != "true":
-            return None  # Path of Building counts one chosen twice only once there
+        found = [variants[n - 1] for n in _selections(props, el)[:BELT_LEGACIES] if 1 <= n <= len(variants)]
+        if len(set(found)) < len(found) and (props.get("Allow Duplicate Variants") or [""])[-1] != "true":
+            return None  # Path of Building counts one chosen twice only once there: three Legacies, which no belt has
     else:
         found = [m.raw for m in lines if m.raw.startswith("Legacy of ") and not m.flags & _NOT_ITS_ROLLS]
     return found if len(found) == BELT_LEGACIES and all(x in choices for x in found) else None

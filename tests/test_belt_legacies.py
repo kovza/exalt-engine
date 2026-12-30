@@ -78,7 +78,7 @@ def test_the_format_takes_four_legacies_on_a_mageblood_only(bad):
 # -- the engine
 
 
-def test_each_legacy_counts(engine):
+def test_the_belt_has_the_four_it_is_given(engine):
     plain = score(engine)
     assert plain["legacies"] == {"own": False, "names": of(DEFAULT)}
     for i in range(0, len(ALL), 4):
@@ -169,12 +169,17 @@ def test_an_import_keeps_the_belts_own(names):
     assert kept(got) == of(names) and about(got) == []
 
 
-def test_the_numbers_say_which_in_path_of_buildings_own_copy():
+def test_the_numbers_say_which_in_path_of_buildings_own_copy(engine):
     in_text = _import(listed())
     assert kept(in_text) == of(MINE) and about(in_text) == []
-    # the item's own numbers win, as in Path of Building
-    on_item = _import(listed((1, 2, 3, 4)), 'variant="11" variantAlt="8" variantAlt2="7" variantAlt3="11"')
-    assert kept(on_item) == of(MINE)
+    # the text's numbers win over the item's own, and its last line over one before it, as in Path of Building
+    xml = engine.score(build(owned(MINE, 1.0), items=[BELT, {"base": "Wooden Club", "slot": "Weapon 1"}]).to_driver())["xml"]
+    speed = engine.score_xml(xml)["stats"]["Speed"]
+    odd = xml.replace('variantAlt3="11"', 'variantAlt3="5"').replace("\nSelected Alt Variant Three: ", "\nSelected Alt Variant Three: 5\nSelected Alt Variant Three: ")
+    assert odd.count("Selected Alt Variant Three: ") == 2 and 'variantAlt3="5"' in odd
+    assert engine.score_xml(odd)["stats"]["Speed"] == speed
+    got = import_pob_xml(odd)
+    assert kept(got) == of(MINE) and about(got) == []
     assert kept(_import(listed(text_numbers=False), 'variant="6" variantAlt="6" variantAlt2="6" variantAlt3="6"')) == of(["Granite"] * 4)
 
 
