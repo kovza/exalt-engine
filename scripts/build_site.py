@@ -9,6 +9,10 @@ started") and GitHub, the "Not set up yet?" line on New Build, and the footer li
 and Terms: viewer/ itself is what the MCP server serves on 127.0.0.1 and
 what release wheels carry, and the local viewer leaves them out.
 
+The site's front page (index.html) is the About page, and the build viewer is viewer.html. Links to the
+viewer from when it was the front page still work: website/js/front.js sends them on. Every page gets
+the tags that give a shared link its title, description and picture.
+
 The site's data/icons.json has no skill icons (they are Grinding Gear Games' art, which only users'
 own computers download), but it has the support gems' colours, from src/exalt_engine/data/supports.json.
 """
@@ -16,7 +20,9 @@ own computers download), but it has the support gems' colours, from src/exalt_en
 from __future__ import annotations
 
 import argparse
+import html as html_lib
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -28,6 +34,7 @@ SUPPORTS = ROOT / "src" / "exalt_engine" / "data" / "supports.json"
 ICONS_JSON = "data/icons.json"
 
 REPO = "https://github.com/kovza/exalt-engine"
+SITE_URL = "https://exaltengine.com/"
 # GitHub's own mark, drawn in the text's colour
 GITHUB_MARK = (
     '<svg class="github-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="'
@@ -60,6 +67,27 @@ START_PAGE = "start.html"
 START_TAGLINE = '<p class="tagline">Pick a class, copy the prompt, paste it into your AI chat.</p>'
 START_SETUP = f'{START_TAGLINE}\n      <p class="start-setup">Not set up yet? <a href="setup.html">Get started</a></p>'
 
+# On the site the viewer is viewer.html, because index.html is the About page with one script (FRONT_SCRIPT)
+VIEWER_PAGE = "index.html"
+SITE_VIEWER_PAGE = "viewer.html"
+FRONT_SOURCE = "about.html"
+FRONT_PAGE = "index.html"
+FRONT_SCRIPT = "js/front.js"
+VIEWER_LINK = f'href="{VIEWER_PAGE}'
+BRAND_LINK = f'<a class="app-brand" {VIEWER_LINK}">'  # the logo: the front page, on every page
+NO_SCRIPTS = "script-src 'none'"
+
+# what a shared link shows on X, Reddit, Discord and the like
+SHARE_IMAGE = "img/share-banner.jpg"
+SHARE_IMAGE_SIZE = (1200, 630)
+SHARE_IMAGE_ALT = "Exalt Engine: an open-source AI theorycrafter for Path of Exile 2"
+# Google's results want an icon over 48x48 (the pages' own is 32x32), and take the site's name from this
+# block on the front page. It is data, not code: the CSP lets it through
+SITE_ICON = "img/favicon-192.png"
+SITE_ICON_LINK = f'<link rel="icon" type="image/png" sizes="192x192" href="{SITE_ICON}">'
+SITE_NAME_DATA = ('<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", '
+                  f'"name": "Exalt Engine", "alternateName": "exaltengine.com", "url": "{SITE_URL}"}}</script>')
+
 
 def _files(base: Path, skip_dirs: set[str]) -> list[tuple[Path, Path]]:
     """(source, path relative to base) for each regular file, leaving out skip_dirs and dot-files."""
@@ -77,6 +105,38 @@ def _add_once(html: str, marker: str, replacement: str, page: str) -> str:
     if html.count(marker) != 1:
         raise SystemExit(f"build_site: expected one {marker!r} in viewer/{page}, found {html.count(marker)}")
     return html.replace(marker, replacement)
+
+
+def _viewer_links(html: str) -> str:
+    """A viewer page's links to the viewer, by its name on the site. The logo's goes to the front page."""
+    return html.replace(VIEWER_LINK, f'href="{SITE_VIEWER_PAGE}').replace(
+        BRAND_LINK.replace(VIEWER_PAGE, SITE_VIEWER_PAGE), BRAND_LINK)
+
+
+def _share_tags(html: str, page: str) -> str:
+    """html with the site's larger icon and the link preview tags, from the page's own title and description."""
+    title = re.findall(r"<title>([^<]+)</title>", html)
+    description = re.findall(r'<meta name="description" content="([^"]+)">', html)
+    if len(title) != 1 or len(description) != 1:
+        raise SystemExit(f"build_site: {page} needs one title and one description")
+    # the front page and About are the same page: its address is the site's own
+    url = SITE_URL if page in (FRONT_PAGE, FRONT_SOURCE) else SITE_URL + page
+    width, height = SHARE_IMAGE_SIZE
+    text = [html_lib.escape(html_lib.unescape(t)) for t in (title[0], description[0], SHARE_IMAGE_ALT)]
+    tags = [SITE_ICON_LINK, f'<link rel="canonical" href="{url}">']
+    tags += [f'<meta property="og:{name}" content="{value}">' for name, value in (
+        ("type", "website"), ("site_name", "Exalt Engine"), ("url", url), ("title", text[0]),
+        ("description", text[1]), ("image", SITE_URL + SHARE_IMAGE), ("image:width", width),
+        ("image:height", height), ("image:alt", text[2]))]
+    tags.append('<meta name="twitter:card" content="summary_large_image">')  # X reads the og: tags for the rest
+    return _add_once(html, "</head>", "".join(f"  {tag}\n" for tag in tags) + "</head>", page)
+
+
+def _front_page(html: str) -> str:
+    """The About page as the front page: the same, plus the script that sends old viewer links on and the
+    site's name for search results."""
+    html = _add_once(html, NO_SCRIPTS, "script-src 'self'", FRONT_SOURCE)
+    return _add_once(html, "</head>", f'  <script src="{FRONT_SCRIPT}"></script>\n  {SITE_NAME_DATA}\n</head>', FRONT_SOURCE)
 
 
 def support_colours(supports: Path = SUPPORTS) -> dict:
@@ -103,23 +163,36 @@ def build(out: Path, viewer: Path = VIEWER, website: Path = WEBSITE, supports: P
         raise SystemExit(f"build_site: refusing to write into {out}")
     viewer_files = _files(viewer, {"tests"})
     site_files = _files(website, set())
-    clash = {rel for _, rel in viewer_files} & {rel for _, rel in site_files}
+    clash = ({rel for _, rel in viewer_files} | {Path(SITE_VIEWER_PAGE)}) & {rel for _, rel in site_files}
     if clash:
         raise SystemExit(f"build_site: website/ would overwrite viewer files: {sorted(map(str, clash))}")
     if out.exists():
         shutil.rmtree(out)
     written = []
+
+    def write_page(html: str, page: str) -> None:
+        (out / page).write_text(_share_tags(html, page), encoding="utf-8", newline="\n")
+        written.append(page)
+
     for src, rel in viewer_files + site_files:
         dest = out / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         if src.parent == viewer and rel.name in PAGES_WITH_LINKS:
             html = src.read_text(encoding="utf-8")
+            html = _viewer_links(html)
             html = _add_once(html, "</nav>", NAV_LINKS, rel.name)
             html = _add_once(html, ADDRESS, FOOTER_LINKS, rel.name)
             if rel.name == START_PAGE:
                 html = _add_once(html, START_TAGLINE, START_SETUP, rel.name)
-            dest.write_text(html, encoding="utf-8", newline="\n")
-        elif src.is_relative_to(viewer) and rel.as_posix() == ICONS_JSON:
+            write_page(html, SITE_VIEWER_PAGE if rel.name == VIEWER_PAGE else rel.name)
+            continue
+        if src.parent == website and rel.suffix == ".html":
+            html = src.read_text(encoding="utf-8")
+            write_page(html, rel.name)
+            if rel.name == FRONT_SOURCE:
+                write_page(_front_page(html), FRONT_PAGE)
+            continue
+        if src.is_relative_to(viewer) and rel.as_posix() == ICONS_JSON:
             # no icons (the public site never has the art), but the support colours
             manifest = json.loads(src.read_text(encoding="utf-8"))
             manifest.update(skills={}, names={}, **support_colours(supports))
