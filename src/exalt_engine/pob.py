@@ -100,16 +100,6 @@ def _default_luajit() -> str:
     return "luajit"
 
 
-# What to tell someone whose engine runs translated (translated_engine): `check` and the server's log
-TRANSLATED = (
-    "Exalt Engine runs on a Python made for Intel Macs, but this Mac has an Apple chip. It works, but scoring is several "
-    "times slower (about 8 times in our test). To fix it, run this in Terminal, then restart your AI app:\n"
-    "    uv python install cpython-3.13-macos-aarch64\n"
-    "If this message stays, your uv is the Intel one too: install uv again from https://docs.astral.sh/uv/ in a Terminal "
-    "that doesn't use Rosetta."
-)
-
-
 def _intel_program(path: str) -> bool:
     """Whether a Mac program is for Intel only (a universal one has another header, and runs as it should)."""
     found = shutil.which(path)
@@ -130,10 +120,22 @@ def _apple_chip() -> bool:
     return out.stdout.strip() == "1"  # (an Intel Mac doesn't have it)
 
 
-def translated_engine(luajit: str | None = None) -> bool:
-    """Whether the engine's LuaJIT is an Intel program on an Apple chip, which macOS translates (Rosetta). The wheel uv
-    installs, and the LuaJIT in it, follow the Python it picked, which can be an Intel one left from earlier."""
-    return sys.platform == "darwin" and _intel_program(luajit or _default_luajit()) and _apple_chip()
+def translated_note(luajit: str) -> str | None:
+    """What to tell someone whose engine is an Intel program on an Apple chip, which macOS translates (Rosetta); None when it
+    isn't. The wheel uv installs, and the LuaJIT in it, follow the Python it picked, which can be an Intel one left from earlier:
+    uv takes the newest it has, and of two equally new ones the Apple chip's."""
+    if sys.platform != "darwin" or not _intel_program(luajit) or not _apple_chip():
+        return None
+    slow = "but this Mac has an Apple chip. It works, but scoring is several times slower (about 8 times in our test)."
+    if luajit != str(BUNDLED_LUAJIT):
+        return f"The LuaJIT that Exalt Engine uses ({luajit}) is made for Intel Macs, {slow} Use one made for Apple chips."
+    python = f"cpython-{sys.version_info[0]}.{sys.version_info[1]}-macos"
+    return (f"Exalt Engine runs on a Python made for Intel Macs, {slow} To fix it, run this in Terminal, then restart your AI app:\n"
+            f"    uv python install {python}-aarch64\n"
+            f"If this message stays, remove the Intel Python too (other programs may use it):\n"
+            f"    uv python uninstall {python}-x86_64\n"
+            "If that doesn't help either, uv itself may be the Intel one: install it again from https://docs.astral.sh/uv/ in a "
+            "Terminal that isn't set to open with Rosetta (in Finder, select Terminal, File > Get Info).")
 
 
 class PobEngine:
