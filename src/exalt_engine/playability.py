@@ -108,7 +108,7 @@ def catalyst_note(raw: Any) -> list[str]:
 
 def unique_rolls_note(raw: Any) -> list[str]:
     """What a build with an imported build's own unique rolls assumes (lua/driver.lua applyRolls)."""
-    names = [str(u.get("name"))[:60] for u in raw if isinstance(u, dict)] if isinstance(raw, list) else []
+    names = list(dict.fromkeys(str(u.get("name"))[:60] for u in raw if isinstance(u, dict))) if isinstance(raw, list) else []
     return [f"{UNIQUE_ROLLS_USED}{', '.join(names)}; any other unique is at average rolls"] if names else []
 
 

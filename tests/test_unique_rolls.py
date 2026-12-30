@@ -123,6 +123,8 @@ def test_the_result_says_both_kinds_of_rolls(engine):
     summary = server._summarise(score(engine, [AMULET], [astramentis(1, 1)]))
     note, = (w for w in summary["warnings"] if w.startswith(playability.UNIQUE_ROLLS_USED))
     assert "Astramentis" in note and "any other unique is at average rolls" in note
+    two = playability.unique_rolls_note([{"name": "Greentusk"}, {"name": "Greentusk"}])  # one on each hand
+    assert two[0].count("Greentusk") == 1
     assert not any(w.startswith(playability.UNIQUE_ROLLS_USED) for w in server._summarise(score(engine, [AMULET]))["warnings"])
 
 
