@@ -220,7 +220,8 @@ def test_a_catalysts_raised_number_isnt_read_as_a_roll():
 @pytest.mark.parametrize("line, text, roll", [
     ("Has (1-2) Charm Slot", "Has 2 Charm Slots", 1.0),
     ("Has (1-2) Charm Slot", "Has 1 Charm Slot", 0.0),
-    ("Adds (10-20) to (30-50) Fire Damage", "Adds 15 to 50 Fire Damage", 0.75),  # one roll a line: the mean
+    ("Adds (10-20) to (30-50) Fire Damage", "Adds 15 to 50 Fire Damage", 0.833333),  # one roll a line: 65 in all
+    ("Adds (0-5) to (6-18) Physical Damage", "Adds 1 to 10 Physical Damage", 0.294118),
     ("(30-20)% reduced Duration", "25% reduced Duration", 0.5),
 ])
 def test_numbers_written_out(line, text, roll):

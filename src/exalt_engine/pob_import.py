@@ -588,25 +588,29 @@ def _written_out(line: str) -> tuple[re.Pattern[str], tuple[tuple[float, float],
 def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> list[tuple[float, float, list[int]]]:
     """Where `line` of a unique (with its ranges) can be on the item whose `lines` these are: how far outside its range the
     number is (0: inside; 1: a whole range away), the roll, 0 to 1, and which of the lines it takes (a long one can be on more
-    than one). With a range tag the number is the tag's; `plain`: written out, it's worked out from the numbers (their mean, as
-    Path of Building has one for the line). `raised`: the item has a catalyst, so a number written out without the line's tags
+    than one). With a range tag the number is the tag's; `plain`: written out, it's worked out from the numbers. Path of Building
+    has one roll for the line, so with two ranges each counts by its width: the sum of the numbers stays, and with it the
+    average hit of "Adds 1 to 10". `raised`: the item has a catalyst, so a number written out without the line's tags
     can be raised already: not used."""
     out = []
     for i in range(len(lines)):
         for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
             part = lines[i:i + n]
             text = " ".join(" ".join(m.raw for m in part).split())
+            widths = [1.0]
             if text == line:
                 if plain or part[0].range is None or not math.isfinite(part[0].range):
                     continue
                 rolls = [part[0].range]
             elif plain and not (raised and "tags" not in part[0].flags) and (found := _written_out(line)[0].fullmatch(_singular(text))):
-                rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found.groups(), _written_out(line)[1])]
+                ranges = _written_out(line)[1]
+                rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found.groups(), ranges)]
+                widths = [abs(hi - lo) for lo, hi in ranges] if any(hi != lo for lo, hi in ranges) else [1.0] * len(ranges)
             else:
                 continue
             kept = [min(1.0, max(0.0, r)) for r in rolls]
             outside = max(abs(a - b) for a, b in zip(kept, rolls))
-            out.append((outside if outside > 1e-6 else 0.0, round(sum(kept) / len(kept), 6), list(range(i, i + n))))
+            out.append((outside if outside > 1e-6 else 0.0, round(sum(r * w for r, w in zip(kept, widths)) / sum(widths), 6), list(range(i, i + n))))
     return out
 
 
