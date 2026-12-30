@@ -82,3 +82,15 @@ def test_an_attribute_passive_a_jewel_frees_goes_back_to_giving_no_attribute():
     got = trials(build)
     assert gives(got[2], freed) == "+5 to Dexterity"
     assert gives(got[0], freed) == gives(got[-1], freed) == "+5 to any Attribute"
+
+
+@needs_pob
+def test_the_optimizer_picks_the_same_with_quick_trials_as_with_every_one_assembled():
+    data = {**json.loads((EXAMPLES / "candidate-build-deadeye.json").read_text()), "attribute_preference": "intelligence"}
+    payload = get_goal().apply(CandidateBuild.model_validate(data).to_driver())
+    options = {**get_goal().optimizer_options(), "top_n": 2, "max_evaluations": 200, "sustain_evaluations": 0}
+    quick, full = (engine.optimize(payload, {**options, "assemble_every_trial": every}) for every in (False, True))
+    assert quick["evaluations"] == full["evaluations"]
+    kept = ("attribute_preference", "attribute_split", "objective", "secondary", "changes")
+    assert [[v.get(k) for k in kept] for v in quick["variants"]] == [[v.get(k) for k in kept] for v in full["variants"]]
+    assert quick["variants"][0]["attribute_split"]  # it did pick another setting than the one asked for

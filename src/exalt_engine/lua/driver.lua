@@ -685,10 +685,7 @@ end
 -- setting left on them can't stay, then set the way assemble sets them. `asBuilt` is rememberAttributes' for this build.
 local function switchAttributes(spec, asBuilt, pref, split)
 	for id, override in pairs(asBuilt) do
-		spec.hashOverrides[id] = override or nil
-		if not override then
-			spec:ReplaceNode(spec.nodes[id], spec.tree.nodes[id])
-		end
+		spec.hashOverrides[id] = override or nil -- (the rebuild below puts one without an override back to the tree's own)
 	end
 	if not applyAttributePreference(spec, pref, split) then
 		spec:BuildAllDependsAndPaths()

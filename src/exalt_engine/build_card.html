@@ -1176,7 +1176,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     if (!views || views.kind !== 'report') return;
     const btn = $('sturdy-btn');
     btn.disabled = true;
-    say('Re-optimizing for capped resistances and a life or energy-shield floor (about 15 seconds)...');
+    say('Re-optimizing for capped resistances and a life or energy-shield floor (about half a minute)...');
     try {
       const args = { run_id: views.runId };
       if (views.conceptId) args.concept_id = views.conceptId;

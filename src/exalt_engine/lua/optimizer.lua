@@ -834,6 +834,8 @@ local function readOptions(o)
 	-- The largest share of the damage that paying for mana may cost: past it, the most damaging build comes first
 	-- and the one that sustains beside it.
 	opts.sustain_max_loss = m_max(0, m_min(1, tonumber(o.sustain_max_loss) or M.SUSTAIN_MAX_LOSS))
+	-- For the tests: assemble the build again for every attribute trial too (pickAttributes); the same result, slower.
+	opts.assemble_every_trial = o.assemble_every_trial == true
 	local c = type(o.constraints) == "table" and o.constraints or {}
 	opts.constraints = {
 		cap_elemental_res = c.cap_elemental_res == true,
@@ -2341,7 +2343,7 @@ local function pickAttributes(ctx, payload, opts, deadline, tick)
 		if done[id] then
 			return done[id]
 		end
-		if nodes then
+		if nodes and not opts.assemble_every_trial then
 			ctx.switchAttributes(pref, split)
 		else
 			local trial = shallowCopy(payload)
