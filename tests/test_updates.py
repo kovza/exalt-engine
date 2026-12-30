@@ -340,6 +340,9 @@ def test_up_to_date_is_said_only_when_pypi_answered_lately(monkeypatch):
     # PyPI answered, but with no release to compare with
     updates.refresh(now=5 * day, fetch=Fetch({updates.PYPI_URL: pypi()}))
     assert state(5 * day) == "unknown"
+    # this version was pulled back: the newest there is an older one
+    updates.refresh(now=6 * day, fetch=Fetch({updates.PYPI_URL: pypi("0.0.1", __version__, yanked=(__version__,))}))
+    assert updates.read_cache()["latest"] == "0.0.1" and state(6 * day) == "unknown"
     # an answer kept by a version before this one doesn't say when PyPI answered
     updates._write_cache({"latest": __version__, "checked": 6 * day})
     assert state(6 * day) == "unknown"
@@ -372,6 +375,8 @@ def test_the_wizard_and_the_chat_say_the_version(monkeypatch):
     first = _call("start_wizard", {})[0]
     assert first["version_line"] == _call("get_version", {})[0]["line"] and NEWER in first["version_line"]
     assert "call get_version" in server.INSTRUCTIONS
+    monkeypatch.setattr(server, "_client_name", lambda ctx: "claude-code")  # the steps are that app's
+    assert "/mcp" in _call("get_version", {})[0]["how"]
 
     def broken(*_args):
         raise OSError("no data folder")

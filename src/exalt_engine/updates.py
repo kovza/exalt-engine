@@ -311,7 +311,7 @@ def notice(client_name: str | None = None) -> dict[str, str] | None:
 def status(client_name: str | None = None, now: float | None = None) -> dict[str, str]:
     """The version running, for the Start wizard and for a player who asks: {"version", "state", "line"}, with "latest"
     and "how" (how to get it) when a newer one is out. Reads only the kept answer: "newest" is said only when PyPI
-    answered lately, so with the check off, offline or not done yet the state is "unknown" and the line has only
+    named this very version lately, so with the check off, offline or not done yet the state is "unknown" and the line has only
     the version."""
     out = {"version": __version__, "state": "unknown", "line": f"Exalt Engine {__version__}"}
     if setting() == "off" or from_source():
@@ -326,6 +326,8 @@ def status(client_name: str | None = None, now: float | None = None) -> dict[str
     cache = read_cache()
     answered = cache.get("answered")
     now = time.time() if now is None else now
-    if parse(cache.get("latest")) and isinstance(answered, (int, float)) and 0 <= now - answered < KNOWN_FOR_S:
+    # (the newest there is older than this one: this one was pulled back, or isn't out yet)
+    same = parse(__version__) is not None and parse(cache.get("latest")) == parse(__version__)
+    if same and isinstance(answered, (int, float)) and 0 <= now - answered < KNOWN_FOR_S:
         return {**out, "state": "newest", "line": f"Exalt Engine {__version__}, up to date"}
     return out
