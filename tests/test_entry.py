@@ -1,8 +1,10 @@
 """The exalt-engine command and how the engine finds Path of Building and LuaJIT."""
 
+import io
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -156,3 +158,70 @@ def test_symlinked_pob_dir_points_lua_path_at_this_package(tmp_path):
     assert first.endswith(os.sep + "?.lua")
     seen_from_src = Path(os.path.realpath(real / "src")) / first[: -len(os.sep + "?.lua")]
     assert Path(os.path.realpath(seen_from_src)) == pob.LUA_DIR
+
+
+INTEL, APPLE = b"\xcf\xfa\xed\xfe\x07\x00\x00\x01", b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
+
+
+@pytest.mark.parametrize("platform,program,chip,slow", [
+    ("darwin", INTEL, "1\n", True),  # an Intel LuaJIT on an Apple chip
+    ("darwin", APPLE, "1\n", False),
+    ("darwin", b"\xca\xfe\xba\xbe\x00\x00\x00\x02", "1\n", False),  # for both
+    ("darwin", INTEL, "", False),  # an Intel Mac doesn't know hw.optional.arm64
+    ("darwin", b"", "1\n", False),
+    ("linux", INTEL, "1\n", False),
+])
+def test_an_intel_engine_on_an_apple_chip(monkeypatch, tmp_path, platform, program, chip, slow):
+    luajit = tmp_path / "luajit"
+    luajit.write_bytes(program + b"...")
+    monkeypatch.setattr(pob.sys, "platform", platform)
+    monkeypatch.setattr(pob.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=chip))
+    # not the wheel's: installing another Python wouldn't help
+    note = pob.translated_note(str(luajit))
+    assert bool(note) is slow and (not slow or (str(luajit) in note and "uv python" not in note))
+    assert pob.translated_note(str(tmp_path / "none")) is None
+    # the wheel's: the same Python for this chip (uv takes the newest it has, so an older one wouldn't be picked)
+    monkeypatch.setattr(pob, "BUNDLED_LUAJIT", luajit)
+    monkeypatch.setattr(pob.sys, "version_info", (3, 14, 2))
+    note = pob.translated_note(str(luajit))
+    assert bool(note) is slow and (not slow or "uv python install cpython-3.14-macos-aarch64\n" in note)
+
+
+def test_no_sysctl_is_no_warning(monkeypatch):
+    def missing(*a, **k):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(pob.subprocess, "run", missing)
+    assert pob._apple_chip() is False
+
+
+@pytest.mark.parametrize("slow", [True, False])
+def test_check_and_the_servers_log_say_the_engine_is_slow(monkeypatch, caplog, slow):
+    from exalt_engine import server
+
+    class Engine:
+        luajit = "the engine's own"
+        request = staticmethod(lambda op: {"classes": [1, 2]})
+        close = staticmethod(lambda: None)
+
+    monkeypatch.setattr(pob, "PobEngine", Engine)
+
+    def note(path):
+        assert path == where_it_is
+        return "made for Intel Macs" if slow else None
+
+    where_it_is = Engine.luajit
+    monkeypatch.setattr(pob, "translated_note", note)
+    out = io.StringIO()
+    assert entry.check(out) == 0  # it works, so setup and check still succeed
+    assert ("made for Intel Macs" in out.getvalue()) is slow
+
+    where_it_is = server._engine.luajit
+    monkeypatch.setattr(server, "translated_note", note)
+    for where, name in ((server.portraits, "ensure_in_background"), (server.icons, "ensure_in_background"),
+                        (server.updates, "ensure_in_background"), (server, "_start_viewer"), (server.mcp, "run")):
+        monkeypatch.setattr(where, name, lambda *a, **k: None)
+    monkeypatch.setattr(server.logging, "basicConfig", lambda **k: None)
+    with caplog.at_level("WARNING", logger="exalt_engine"):
+        server.serve()
+    assert any("made for Intel Macs" in r.message for r in caplog.records) is slow

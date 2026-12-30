@@ -100,6 +100,45 @@ def _default_luajit() -> str:
     return "luajit"
 
 
+def _intel_program(path: str) -> bool:
+    """Whether a Mac program is for Intel only (a universal one has another header, and runs as it should)."""
+    found = shutil.which(path)
+    try:
+        with open(found or path, "rb") as f:
+            head = f.read(8)
+    except OSError:
+        return False
+    return head == b"\xcf\xfa\xed\xfe\x07\x00\x00\x01"  # 64-bit Mach-O, x86_64
+
+
+def _apple_chip() -> bool:
+    """Whether this Mac has an Apple chip, also when asked from a translated Python (platform.machine() says Intel there)."""
+    try:
+        out = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.strip() == "1"  # (an Intel Mac doesn't have it)
+
+
+def translated_note(luajit: str) -> str | None:
+    """What to tell someone whose engine is an Intel program on an Apple chip, which macOS translates (Rosetta); None when it
+    isn't. The wheel uv installs, and the LuaJIT in it, follow the Python it picked, which can be an Intel one left from earlier:
+    uv takes the newest it has, and of two equally new ones the Apple chip's."""
+    if sys.platform != "darwin" or not _intel_program(luajit) or not _apple_chip():
+        return None
+    slow = "but this Mac has an Apple chip. It works, but scoring is several times slower (about 8 times in our test)."
+    if luajit != str(BUNDLED_LUAJIT):
+        return f"The LuaJIT that Exalt Engine uses ({luajit}) is made for Intel Macs, {slow} Use one made for Apple chips."
+    python = f"cpython-{sys.version_info[0]}.{sys.version_info[1]}-macos"
+    return (f"Exalt Engine runs on a Python made for Intel Macs, {slow} To fix it, run this in Terminal, then restart your AI app:\n"
+            f"    uv python install {python}-aarch64\n"
+            "(If Terminal doesn't know uv, install it first from https://docs.astral.sh/uv/)\n"
+            f"If this message stays, remove the Intel Python too (other programs may use it):\n"
+            f"    uv python uninstall {python}-x86_64\n"
+            "If that doesn't help either, uv itself may be the Intel one: in Finder, select Terminal, File > Get Info, and "
+            "untick Open using Rosetta if it's ticked. Then install uv again from the page above and run `uvx exalt-engine setup` again.")
+
+
 class PobEngine:
     def __init__(
         self,
