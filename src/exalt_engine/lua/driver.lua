@@ -881,7 +881,64 @@ local function collectSockets()
 	return out
 end
 
+-- How an imported build's uniques rolled (build_format.py: unique_rolls), put on the uniques this build has. Only the numbers
+-- are used: `line` picks which of the unique's own lines gets one. For the result, those worn: { { name, lines = how many got
+-- theirs } }.
+local uniqueRolls = {}
+
+-- A line as the data export has it (export_data.lua): no colour codes, single spaces.
+local function plainLine(s)
+	s = s:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""):gsub("%s+", " ")
+	return (s:gsub("^ ", ""):gsub(" $", ""))
+end
+
+local function applyRolls(item, rolls, warnings)
+	-- the lines the unique has, a wrapped one joined as the data export joins it
+	local lines = {}
+	for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
+		local first = #lines + 1
+		for _, modLine in ipairs(list) do
+			local text = item:CheckModLineVariant(modLine) and modLine.line and plainLine(modLine.line) or ""
+			if text ~= "" then
+				if #lines >= first and modLine.extra and text:match("^%l") then
+					local last = lines[#lines]
+					last.text = last.text .. " " .. text
+					last.modLines[#last.modLines + 1] = modLine
+				else
+					lines[#lines + 1] = { text = text, modLines = { modLine } }
+				end
+			end
+		end
+	end
+	local set = 0
+	for _, roll in ipairs(rolls) do
+		local range = tonumber(roll.roll)
+		local found
+		for _, line in ipairs(lines) do
+			if not line.taken and line.text == roll.line and range and range >= 0 and range <= 1 then
+				found = line
+				break
+			end
+		end
+		if found then
+			found.taken = true
+			for _, modLine in ipairs(found.modLines) do
+				modLine.range = range
+			end
+			set = set + 1
+		else
+			table.insert(warnings, "item '" .. (item.title or item.name) .. "': it has no line '" .. tostring(roll.line)
+				.. "' here, so its roll isn't used")
+		end
+	end
+	if set > 0 then
+		item:BuildAndParseRaw()
+		uniqueRolls[#uniqueRolls + 1] = { name = item.title or item.name, lines = set, item = item }
+	end
+end
+
 local function addItems(items, warnings)
+	uniqueRolls = {}
 	local added = {}
 	local addedIndex = {}
 	local claimed = {} -- slot name -> item name, for explicitly slotted items
@@ -896,6 +953,9 @@ local function addItems(items, warnings)
 				table.insert(warnings, "unknown unique '" .. spec.unique .. "'")
 			else
 				item = new("Item"):Item(base.raw, "UNIQUE", true)
+				if spec.rolls then
+					applyRolls(item, spec.rolls, warnings)
+				end
 			end
 		elseif spec.raw then
 			item = new("Item"):Item(spec.raw)
@@ -956,6 +1016,7 @@ local function placeItems(warnings)
 	local added, addedIndex = pending.added, pending.index
 	-- Work out where each item ended up only after every item is placed.
 	local report = {}
+	local counts = {}
 	lastItems = {}
 	for n, item in ipairs(added) do
 		local equippedIn
@@ -975,7 +1036,15 @@ local function placeItems(warnings)
 		end
 		report[#report + 1] = { name = item.name, slot = equippedIn }
 		lastItems[#lastItems + 1] = { index = addedIndex[n], item = item, slot = equippedIn }
+		counts[item] = equippedIn and not equippedIn:match("Swap")
 	end
+	local used = {}
+	for _, unique in ipairs(uniqueRolls) do
+		if counts[unique.item] then
+			used[#used + 1] = { name = unique.name, lines = unique.lines }
+		end
+	end
+	uniqueRolls = used
 	return report
 end
 
@@ -1903,6 +1972,17 @@ local function minionDamage(out)
 	}
 end
 
+-- How near, in metres, one enemy has to be for the character to be Surrounded by it alone (Constricting Command), when
+-- Path of Building counts that; nil when it takes more enemies, it's too far, or the build's own setting says so.
+local function surroundedByOne(out)
+	local env = build.calcsTab.mainEnv
+	local modDB = env and env.player and env.player.modDB
+	if not modDB or not modDB.conditions.Surrounded or build.configTab.input.conditionSurrounded then
+		return nil
+	end
+	return math.max(modDB:Sum("BASE", nil, "SurroundedMinimum"), 1) == 1 and num(out.SurroundedRadiusMetres) or nil
+end
+
 local function collectStats()
 	local out = build.calcsTab.mainOutput or {}
 	local stats = {}
@@ -1995,6 +2075,7 @@ local function collectStats()
 		minionDamage = okMinion and minion or nil,
 		weaponMastery = okMastery and mastery or nil, -- Master at Arms' free one for the scored set (weapon_mastery.lua)
 		barrage = type(out.ExaltBarrage) == "table" and out.ExaltBarrage or nil, -- its repeats, left out (barrage.lua)
+		surroundedByOne = surroundedByOne(out), -- the radius, when the boss alone is enough
 		conditionalBuffs = okBuffs and buffs or nil, -- buffs left out of Boss DPS (conditional_buffs.lua)
 		limitedSupports = okLimited and limited or nil,
 		uncountedSupports = okUncounted and uncounted or nil,
@@ -2118,6 +2199,7 @@ local function assemble(b)
 	end
 	result.treeJewels = countTreeJewels(spec)
 	result.catalysts = catalysts
+	result.uniqueRolls = #uniqueRolls > 0 and uniqueRolls or nil
 	return result
 end
 
