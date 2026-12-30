@@ -205,6 +205,7 @@ def test_check_and_the_servers_log_say_the_engine_is_slow(monkeypatch, caplog, s
         close = staticmethod(lambda: None)
 
     monkeypatch.setattr(pob, "PobEngine", Engine)
+
     def note(path):
         assert path == where_it_is
         return "made for Intel Macs" if slow else None

@@ -132,10 +132,11 @@ def translated_note(luajit: str) -> str | None:
     python = f"cpython-{sys.version_info[0]}.{sys.version_info[1]}-macos"
     return (f"Exalt Engine runs on a Python made for Intel Macs, {slow} To fix it, run this in Terminal, then restart your AI app:\n"
             f"    uv python install {python}-aarch64\n"
+            "(If Terminal doesn't know uv, install it first from https://docs.astral.sh/uv/)\n"
             f"If this message stays, remove the Intel Python too (other programs may use it):\n"
             f"    uv python uninstall {python}-x86_64\n"
-            "If that doesn't help either, uv itself may be the Intel one: install it again from https://docs.astral.sh/uv/ in a "
-            "Terminal that isn't set to open with Rosetta (in Finder, select Terminal, File > Get Info).")
+            "If that doesn't help either, uv itself may be the Intel one: in Finder, select Terminal, File > Get Info, and "
+            "untick Open using Rosetta if it's ticked. Then install uv again from the page above and run `uvx exalt-engine setup` again.")
 
 
 class PobEngine:
