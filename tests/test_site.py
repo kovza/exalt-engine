@@ -5,6 +5,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -130,8 +131,8 @@ def test_the_local_viewer_server_does_not_serve_the_public_pages(tmp_path):
 def test_public_pages_say_unofficial_and_carry_no_outside_art_or_scripts(site, page):
     parsed = _parse(site / page)
     assert DISCLAIMER in parsed.text
-    logos = ["img/logo-96.jpg", "img/logo-400.jpg"] if page == "about.html" else ["img/logo-96.jpg"]
-    assert parsed.imgs == logos and not parsed.scripts  # our logo only: no GGG art, no code
+    pictures = ["img/logo-96.jpg"] + (["img/logo-400.jpg", "img/how-it-works.svg"] if page == "about.html" else [])
+    assert parsed.imgs == pictures and not parsed.scripts  # our logo and diagram only: no GGG art, no code
     html = (site / page).read_text(encoding="utf-8")
     assert re.search(r'http-equiv="Content-Security-Policy" content="[^"]*script-src \'none\'', html)
     assert not re.search(r"url\(", (site / "css" / "site.css").read_text(encoding="utf-8"))
@@ -576,6 +577,63 @@ def test_privacy_and_terms_say_what_was_agreed(site):
     terms = _parse(site / "terms.html").text
     assert "MIT License" in terms and "provided as is, without warranty of any kind" in terms
     assert "not affiliated with or endorsed by Grinding Gear Games" in terms
+
+
+def test_about_shows_the_readme_diagram_with_a_phone_version_that_says_the_same(site):
+    wide, phone = ROOT / "docs" / "img" / "how-it-works.svg", ROOT / "website" / "img" / "how-it-works-phone.svg"
+    assert (site / "img" / wide.name).read_bytes() == wide.read_bytes()
+    assert (site / "img" / phone.name).read_bytes() == phone.read_bytes()
+
+    def words(svg: Path) -> tuple[str, str]:
+        text = svg.read_text(encoding="utf-8")
+        shown = " ".join(re.sub(r"<[^>]+>", "", line) for line in re.findall(r"<text [^>]*>.*?</text>", text))
+        return " ".join(shown.split()), re.search(r"<desc[^>]*>(.+?)</desc>", text)[1]
+
+    assert words(wide) == words(phone) and "The winner comes back to you:" in words(phone)[0]
+    # the page's text for screen readers is the README's, and each picture's size in the page is its own
+    alt = r'how-it-works\.svg"[^>]* alt="([^"]+)"'
+    said = re.search(alt, (ROOT / "README.md").read_text(encoding="utf-8"))[1]
+    assert said == words(wide)[1]
+    for page in ("index.html", "about.html"):
+        html = (site / page).read_text(encoding="utf-8")
+        assert re.search(alt, html)[1] == said, page
+        for svg, tag in ((wide, "img src"), (phone, r'source media="\(max-width: 860px\)" srcset')):
+            size = re.search(r'width="\d+" height="\d+"', svg.read_text(encoding="utf-8"))[0]
+            assert re.search(rf'<{tag}="img/{re.escape(svg.name)}" {size}', html), (page, svg.name)
+        assert re.search(r"[ ;\"]img-src 'self'[ ;]", html), page  # or the browser would block both
+    # a new diagram alone publishes the site too
+    workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert re.search(r'^    paths: \[(?:[^\]#]|#[^\n]*\n)*"docs/img/how-it-works\.svg"', workflow, re.M)
+
+
+def test_the_diagram_is_cut_to_its_boxes_so_it_lines_up_with_the_page():
+    def drawing(svg: Path) -> tuple[list[float], list[tuple[float, ...]], float]:
+        """The view box, the boxes' (left, top, right, bottom) and the lowest line of text."""
+        root = ET.parse(svg).getroot()  # a browser draws nothing at all from a broken SVG
+        ns = "{http://www.w3.org/2000/svg}"
+        view = [float(n) for n in root.get("viewBox").split()]
+        assert view[2:] == [float(root.get("width")), float(root.get("height"))], svg.name
+        at = [[float(r.get(k)) for k in ("x", "y", "width", "height")] for r in root.iter(f"{ns}rect") if r.get("class")]
+        assert len(at) == 4, svg.name
+        return view, [(x, y, x + w, y + h) for x, y, w, h in at], max(float(t.get("y")) for t in root.iter(f"{ns}text"))
+
+    css = (ROOT / "website" / "css" / "site.css").read_text(encoding="utf-8")
+    assert re.search(r"\.about-diagram \{[^}]*overflow: hidden;", css)
+    rule = re.search(r"\.about-diagram img \{[^}]*width: calc\(100% \* (\d+) / (\d+)\);[^}]*margin: calc\(-100% \* (\d+) / \2\) 0 "
+                     r"calc\(-100% \* (\d+) / \2\) calc\(-100% \* (\d+) / \2\);", css)
+    full, shown, top, bottom, left = (int(n) for n in rule.groups())
+    view, boxes, last_line = drawing(ROOT / "docs" / "img" / "how-it-works.svg")
+    assert view[:3] == [0, 0, full]
+    # 1 unit is left around the boxes for their outlines
+    assert left == min(b[0] for b in boxes) - 1 and left + shown == max(b[2] for b in boxes) + 1
+    assert top == min(b[1] for b in boxes) - 1 and view[3] - bottom >= last_line + 6
+
+    # the phone version has no empty edges, so it is shown whole, from the same width as the page's <source>
+    narrow = css[css.index("@media (max-width: 860px)"):css.index("@media (max-width: 700px)")]
+    assert re.search(r"\.about-diagram img \{\s*width: 100%;\s*max-width: 400px;\s*margin: 0 auto;\s*\}", narrow)
+    view, boxes, last_line = drawing(ROOT / "website" / "img" / "how-it-works-phone.svg")
+    assert view[:2] == [min(b[0] for b in boxes) - 1, min(b[1] for b in boxes) - 1]
+    assert view[0] + view[2] > max(b[2] for b in boxes) and view[1] + view[3] >= last_line + 6
 
 
 def test_the_custom_domain_needs_no_cname_file():

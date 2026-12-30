@@ -6,7 +6,8 @@ on:
   push:
     branches: [main]
     paths: ["viewer/**", "website/**", "scripts/build_site.py", ".github/workflows/pages.yml",
-            "src/exalt_engine/data/supports.json"]  # the site's support gem colours
+            "src/exalt_engine/data/supports.json",  # the site's support gem colours
+            "docs/img/how-it-works.svg"]  # the About page shows it too
   workflow_dispatch:
 
 permissions:

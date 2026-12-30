@@ -3,11 +3,11 @@
 
     python3 scripts/build_site.py _site
 
-The site is viewer/ (without its browser tests) plus the pages in website/ (About, How to set
-up, Privacy, Terms). Only this copy gets those pages, the header links to About, How to set up ("Get
-started") and GitHub, the "Not set up yet?" line on New Build, and the footer links to GitHub, Privacy
-and Terms: viewer/ itself is what the MCP server serves on 127.0.0.1 and
-what release wheels carry, and the local viewer leaves them out.
+The site is viewer/ (without its browser tests) plus the pages in website/ (About, How to set up,
+Privacy, Terms) and the README's diagram, which About shows. Only this copy gets those pages, the
+header links to About, How to set up ("Get started") and GitHub, the "Not set up yet?" line on New
+Build, and the footer links to GitHub, Privacy and Terms: viewer/ itself is what the MCP server
+serves on 127.0.0.1 and what release wheels carry, and the local viewer leaves them out.
 
 The site's front page (index.html) is the About page, and the build viewer is viewer.html. Links to the
 viewer from when it was the front page still work: website/js/front.js sends them on. Every page gets
@@ -32,6 +32,9 @@ VIEWER = ROOT / "viewer"
 WEBSITE = ROOT / "website"
 SUPPORTS = ROOT / "src" / "exalt_engine" / "data" / "supports.json"
 ICONS_JSON = "data/icons.json"
+# the README's diagram, shown on the About page too (narrow screens get website/img/how-it-works-phone.svg)
+DIAGRAM = ROOT / "docs" / "img" / "how-it-works.svg"
+SITE_DIAGRAM = "img/how-it-works.svg"
 
 REPO = "https://github.com/kovza/exalt-engine"
 SITE_URL = "https://exaltengine.com/"
@@ -162,7 +165,7 @@ def build(out: Path, viewer: Path = VIEWER, website: Path = WEBSITE, supports: P
     if any(target.is_relative_to(src.resolve()) for src in (viewer, website)) or ROOT.is_relative_to(target):
         raise SystemExit(f"build_site: refusing to write into {out}")
     viewer_files = _files(viewer, {"tests"})
-    site_files = _files(website, set())
+    site_files = _files(website, set()) + [(DIAGRAM, Path(SITE_DIAGRAM))]
     clash = ({rel for _, rel in viewer_files} | {Path(SITE_VIEWER_PAGE)}) & {rel for _, rel in site_files}
     if clash:
         raise SystemExit(f"build_site: website/ would overwrite viewer files: {sorted(map(str, clash))}")

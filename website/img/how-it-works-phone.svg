@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="13 13 333 724" width="333" height="724" role="img" aria-labelledby="t d">
+  <!-- docs/img/how-it-works.svg for narrow screens: the same words, top to bottom. Change both together. -->
+  <title id="t">How Exalt Engine works</title>
+  <desc id="d">You ask your AI app, such as ChatGPT or Claude, for a build. It reads the latest patch notes when it can, then suggests 4 or 5 build ideas. Exalt Engine, on your computer, scores every idea, then tests up to 200,000 passive, gear and gem variations a run to tune the best two, with the numbers worked out by Path of Building. The winner comes back to you as a build card and its Path of Building code, with the runners-up, to open in the interactive build viewer and keep in My Saved Builds.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#dfb366"/>
+    </marker>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6b748a"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+    .title { font-size: 19px; font-weight: 700; fill: #e5e9f0; }
+    .sub { font-size: 14px; font-weight: 600; fill: #dfb366; }
+    .body { font-size: 15px; fill: #9ca4b8; }
+    .quote { font-size: 15.5px; font-style: italic; fill: #e5e9f0; }
+    .gold { fill: #dfb366; }
+    .card { fill: #1a1e29; stroke: #2d3343; stroke-width: 1.5; }
+    .hero { fill: #222736; stroke: #dfb366; stroke-width: 2; }
+    .line { stroke: #6b748a; stroke-width: 2; fill: none; }
+    .back { stroke: #dfb366; stroke-width: 2; fill: none; }
+    .result { font-size: 15px; fill: #e5e9f0; }
+    .muted { font-size: 14px; font-weight: 600; fill: #7f889c; }
+  </style>
+
+  <rect x="13" y="13" width="333" height="724" fill="#0f1117"/>
+
+  <!-- 1. You -->
+  <rect class="card" x="14" y="14" width="308" height="92" rx="12"/>
+  <circle cx="46" cy="44" r="16" fill="#2a3042"/>
+  <circle cx="46" cy="39" r="5" fill="#c3c9d6"/>
+  <path d="M37 53a9 8 0 0 1 18 0z" fill="#c3c9d6"/>
+  <text class="title" x="72" y="51">You</text>
+  <text class="quote" x="30" y="86">“Make me a strong Spark build”</text>
+
+  <!-- 2. Your AI app -->
+  <rect class="card" x="14" y="142" width="308" height="136" rx="12"/>
+  <text class="title" x="30" y="172">Your AI app</text>
+  <text class="muted" x="30" y="193">ChatGPT, Claude and more</text>
+  <text class="body" x="30" y="221">Reads the latest patch notes</text>
+  <text class="body" x="30" y="241">when it can, then suggests</text>
+  <text class="body" x="30" y="261">4 or 5 build ideas.</text>
+
+  <!-- 3. Exalt Engine -->
+  <rect class="hero" x="14" y="314" width="308" height="156" rx="12"/>
+  <text class="title gold" x="30" y="344">Exalt Engine</text>
+  <text class="sub" x="30" y="365">on your computer</text>
+  <text class="body" x="30" y="393">Scores every idea, then tests up</text>
+  <text class="body" x="30" y="413">to 200,000 passive, gear and gem</text>
+  <text class="body" x="30" y="433">variations a run to tune the</text>
+  <text class="body" x="30" y="453">best two.</text>
+
+  <!-- 4. Path of Building -->
+  <rect class="card" x="14" y="506" width="308" height="96" rx="12"/>
+  <text class="title" x="30" y="536">Path of Building</text>
+  <text class="body" x="30" y="564">The community's build calculator,</text>
+  <text class="body" x="30" y="584">which works out the numbers.</text>
+
+  <!-- arrows between the boxes -->
+  <path class="line" d="M168 108V138" marker-end="url(#m)"/>
+  <path class="line" d="M159 280V310" marker-end="url(#m)"/>
+  <path class="line" d="M177 310V282" marker-end="url(#m)"/>
+  <path class="line" d="M159 472V502" marker-end="url(#m)"/>
+  <path class="line" d="M177 502V474" marker-end="url(#m)"/>
+
+  <!-- the result comes back -->
+  <path class="back" d="M324 392H345V60H328" marker-end="url(#a)"/>
+  <text class="result" x="179" y="640" text-anchor="middle"><tspan class="gold" font-weight="700">The winner comes back to you:</tspan></text>
+  <text class="result" x="179" y="664" text-anchor="middle">a build card and its Path of Building</text>
+  <text class="result" x="179" y="686" text-anchor="middle">code, with the runners-up, to open in</text>
+  <text class="result" x="179" y="708" text-anchor="middle">the interactive build viewer and keep</text>
+  <text class="result" x="179" y="730" text-anchor="middle">in My Saved Builds.</text>
+</svg>

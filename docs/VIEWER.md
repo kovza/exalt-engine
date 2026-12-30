@@ -71,3 +71,5 @@ browser; there is no backend.
   was the front page (`/#build=...`, `/#compare=...`, `/?view=builds`) are sent on by
   `website/js/front.js`. Every page also gets the tags that give a shared link its title, description
   and picture (`website/img/share-banner.jpg`), and an icon large enough for Google's results.
+  The About page shows the README's diagram, `docs/img/how-it-works.svg`; narrow screens get
+  `website/img/how-it-works-phone.svg`, the same words from top to bottom. Change both together.
