@@ -23,6 +23,7 @@ steps or keep a worse build.
    gem; the result says which are used. The engine never picks or re-rolls a jewel. The
    kinds of catalyst on its amulet and rings stay too: a re-rolled piece, or a version's, gets the kind its slot had.
    Its uniques keep how they rolled, on every build of the run that uses the same ones; any other unique has average rolls.
+   A Mageblood keeps its own Legacies the same way.
 2. **Cut.** Concepts scoring under half of the best are dropped, with the numbers. The best two are
    tuned; the rest wait in reserve. A concept whose main skill has damage Path of Building doesn't
    count (likely understated) goes to reserve instead of being dropped, unless the leader uses the

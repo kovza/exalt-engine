@@ -24,7 +24,7 @@ from . import pobcode
 from .build_format import (CATALYST_KINDS, CATALYST_QUALITY, CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY,
                            GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_CATALYST_QUALITY, MAX_JEWEL_LINES, MAX_PASSIVES,
                            MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SHOWN_LINES,
-                           MAX_UNIQUE_ROLLS, SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
+                           BELT_LEGACIES, MAX_UNIQUE_ROLLS, SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -291,6 +291,7 @@ class _Item:
     variants: list[str]
     selected_variant: int | None
     has_versions: bool
+    legacies: list[str] | None = field(default=None, kw_only=True)  # a Mageblood's own four (_belt_legacies)
 
 
 def _first(props: dict[str, list[str]], key: str) -> str | None:
@@ -459,6 +460,17 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
 _ALT_VARIANTS = ("Selected Alt Variant", *(f"Selected Alt Variant {n}" for n in ("Two", "Three", "Four", "Five")))
 
 
+def _last(props: dict[str, list[str]], key: str) -> int:
+    return _int((props.get(key) or ["0"])[-1], 0)
+
+
+def _selections(props: dict[str, list[str]], el: ET.Element) -> list[int]:
+    """The numbers of the variants an item has, 0 for one it doesn't say: from its text, else from the item itself, as Path of
+    Building reads them (ItemsTab.lua Load; in the text the last line counts)."""
+    keys = [("Selected Variant", "variant"), *((key, f"variantAlt{i if i > 1 else ''}") for i, key in enumerate(_ALT_VARIANTS, start=1))]
+    return [_last(props, key) or _int(el.get(attribute), 0) for key, attribute in keys]
+
+
 def _chosen_lines(text: str, el: ET.Element) -> str:
     """An item's text with only the lines its chosen version, variants and base have. Path of Building's own copy of a unique
     lists every one it can have (Item.lua CheckModLineVariant)."""
@@ -472,12 +484,10 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
     bases = len(props.get("Base Variant", []))
     if not versions and not variants and not bases:
         return text
-    base = _int(_first(props, "Selected Base Variant"), 1)
-    version = _int(_first(props, "Selected Version"), versions) or versions
-    picked = {_int(el.get("variant"), 0) or _int(_first(props, "Selected Variant"), variants) or variants}
-    for i, key in enumerate(_ALT_VARIANTS, start=1):
-        if chosen := _int(el.get(f"variantAlt{i if i > 1 else ''}"), 0) or _int((props.get(key) or ["0"])[-1], 0):
-            picked.add(chosen)
+    base = _last(props, "Selected Base Variant") or 1
+    version = _last(props, "Selected Version") or versions
+    main, *others = _selections(props, el)
+    picked = {main or variants, *(n for n in others if n)}
     groups = dict(v.split("=", 1) for v in props.get("Selected Variant Group", []) if "=" in v)
 
     def active(line: str) -> bool:
@@ -494,6 +504,23 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
     drop = ("Variant:", "Version:", "Selected V", "Selected Alt V", "Has Alt V")
     kept = [re.sub(r"\{(?:variant|version|group|base):[^}]*\}", "", ln) for ln in lines if not ln.startswith(drop) and active(ln)]
     return "\n".join(kept)
+
+
+def _belt_legacies(text: str, el: ET.Element, lines: list[_ModLine], choices: list[str]) -> list[str] | None:
+    """A Mageblood's four Legacies, or None when they can't be told. Path of Building's own copy lists every one it can have and
+    has the four as numbers (a line shows one chosen twice only once); another code has them as lines."""
+    props: dict[str, list[str]] = {}
+    for ln in (text or "").splitlines():
+        key, colon, value = ln.strip().partition(":")
+        if colon:
+            props.setdefault(key, []).append(value.strip())
+    if variants := props.get("Variant"):
+        found = [variants[n - 1] for n in _selections(props, el)[:BELT_LEGACIES] if 1 <= n <= len(variants)]
+        if len(set(found)) < len(found) and (props.get("Allow Duplicate Variants") or [""])[-1] != "true":
+            return None  # Path of Building counts one chosen twice only once there: three Legacies, which no belt has
+    else:
+        found = [m.raw for m in lines if m.raw.startswith("Legacy of ") and not m.flags & _NOT_ITS_ROLLS]
+    return found if len(found) == BELT_LEGACIES and all(x in choices for x in found) else None
 
 
 def _corrupted_values(line: _ModLine) -> str:
@@ -1160,6 +1187,9 @@ class _Importer:
                 continue
             if slot_el is not None and slot_el.get("active") == "true" and slot.startswith(("Flask", "Charm")):
                 active_flasks.append(label)
+            chosen = _parse_item(_chosen_lines(el.text or "", el), None) or parsed
+            if choices := _uniques().get(_loose(parsed.name), {}).get("legacies") if parsed.rarity in ("UNIQUE", "RELIC") else None:
+                parsed.legacies = chosen.legacies = _belt_legacies(el.text or "", el, chosen.lines, choices)
             spec = self._item_spec(parsed, slot)
             if spec is None:
                 continue
@@ -1169,7 +1199,7 @@ class _Importer:
             out.append(spec)
             self._slot_catalyst(parsed, spec, slot)
             if "unique" in spec:
-                self._take_rolls(_parse_item(_chosen_lines(el.text or "", el), None) or parsed, spec["unique"], slot)
+                self._take_rolls(chosen, spec["unique"], slot)
         if active_flasks:
             self.warn(f"flasks/charms switched on in PoB are not applied: {', '.join(active_flasks)}")
         return out
@@ -1284,7 +1314,7 @@ class _Importer:
             self.warn(f"item '{label}': versioned or grouped variants are read as written, without choosing a version")
 
     def _unique_notes(self, item: _Item, name: str, slot: str) -> None:
-        if item.variants and item.selected_variant and item.selected_variant != len(item.variants):
+        if item.variants and item.selected_variant and item.selected_variant != len(item.variants) and not item.legacies:
             chosen = item.variants[item.selected_variant - 1]
             self.warn(f"unique '{name}': the code uses variant '{chosen}'; the import uses PoB's default variant")
         # (its runes are kept by name: self.runes)
@@ -1299,14 +1329,17 @@ class _Importer:
 
     def _take_rolls(self, item: _Item, name: str, slot: str) -> None:
         """Keep how a unique rolled (CandidateBuild.unique_rolls), for the lines the import gives it: those of Exalt Engine's
-        data. A line with a range tag is matched by its exact text; one with plain numbers by its words. What isn't found
+        data, and for a Mageblood its own Legacies. A line with a range tag is matched by its exact text; one with plain numbers by its words. What isn't found
         stays at the average."""
         known = _uniques()[_loose(name)]
         self.unique_rolls.pop(slot, None)  # (a code with a slot twice: the last piece is worn)
-        rolling = [x for x in (*known.get("implicits", []), *known.get("mods", [])) if _RANGE.search(x) and len(x) <= MAX_MOD_CHARS]
+        its_lines = [*known.get("implicits", []), *known.get("mods", [])]
+        if item.legacies:  # its own instead of the default four
+            its_lines = [x for x in its_lines if x not in known["legacies"]] + item.legacies
+        rolling = [x for x in its_lines if _RANGE.search(x) and len(x) <= MAX_MOD_CHARS]
         lines = [m for m in item.lines if not m.flags & _NOT_ITS_ROLLS][:_MAX_LINES]
         taken: set[int] = set()
-        for fixed in (*known.get("implicits", []), *known.get("mods", [])):  # one that doesn't roll can have the same words
+        for fixed in its_lines:  # one that doesn't roll can have the same words
             if not _RANGE.search(fixed):
                 taken.update([k for k, m in enumerate(lines) if k not in taken and m.raw == fixed][:1])
         found: dict[int, float] = {}
@@ -1324,14 +1357,14 @@ class _Importer:
         said = lambda xs: "; ".join(f"'{x[:80]}'" for x in xs[:4]) + (f" and {len(xs) - 4} more" if len(xs) > 4 else "")  # noqa: E731
         if moved:
             self.warn(f"unique '{name}': a roll outside its range counts as the nearest end of it: {said(moved)}")
-        words = {_words(x) for x in (*known.get("implicits", []), *known.get("mods", []))}
+        words = {_words(x) for x in its_lines}
         there = set()  # the import's lines the code has too, whatever their numbers
         for i in range(len(lines)):
             for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
                 if (text := _words(" ".join(m.raw for m in lines[i:i + n]))) in words:
                     there.add(text)
                     taken.update(range(i, i + n))
-        missing = [x for x in (*known.get("implicits", []), *known.get("mods", [])) if not _RANGE.search(x) and _words(x) not in there
+        missing = [x for x in its_lines if not _RANGE.search(x) and _words(x) not in there
                    and not x.startswith("Grants Skill:")]  # (codes can leave out what the base grants)
         if missing := missing + [x for i, x in enumerate(rolling) if i not in found]:
             self.warn(f"unique '{name}': the import's version of it has these lines, which the code's doesn't have like this (another "
@@ -1339,8 +1372,8 @@ class _Importer:
                       f"they roll: {said(missing)}")
         if extra := [m.text for k, m in enumerate(lines) if k not in taken and not _is_zero_line(m.text)]:
             self.warn(f"unique '{name}': these lines of the code's aren't in the import's version of it and are left out: {said(extra)}")
-        if found:
-            self.unique_rolls[slot] = {"unique": name, "slot": slot, "rolls": [
+        if found or item.legacies:
+            self.unique_rolls[slot] = {"unique": name, "slot": slot, "legacies": item.legacies, "rolls": [
                 {"line": rolling[i], "roll": found[i]} for i in sorted(found)][:MAX_UNIQUE_ROLLS]}
 
     # -- skills ------------------------------------------------------------------

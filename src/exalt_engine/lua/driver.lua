@@ -937,8 +937,44 @@ local function applyRolls(item, rolls, warnings)
 	end
 end
 
+-- A Mageblood's four Legacies (build_format.py: unique_rolls), as Path of Building chooses them: one chosen twice counts twice.
+-- All four or none: with a name it doesn't have, the belt keeps the default four.
+local function applyLegacies(item, names, warnings)
+	local index, chosen = {}, {}
+	if item.title == "Mageblood" and item.allowDuplicateVariants and #names == 4 then
+		for i, name in ipairs(item.variantList) do
+			index[name] = i
+		end
+	end
+	for i, name in ipairs(names) do
+		chosen[i] = index[name]
+	end
+	for i = 1, 4 do
+		if not chosen[i] then
+			table.insert(warnings, "item '" .. (item.title or item.name) .. "': it can't have these four Legacies, so it keeps the default ones")
+			return false
+		end
+	end
+	item.variant, item.variantAlt, item.variantAlt2, item.variantAlt3 = chosen[1], chosen[2], chosen[3], chosen[4]
+	item:BuildAndParseRaw()
+	return true
+end
+
+-- The Legacies of the Mageblood the character wears, for the result: { own = are they the imported build's, names }, or nil.
+local beltLegacies
+
+local function legaciesOf(item)
+	local names = {}
+	for _, n in ipairs({ item.variant or 0, item.variantAlt or 0, item.variantAlt2 or 0, item.variantAlt3 or 0 }) do
+		names[#names + 1] = item.variantList[n]
+	end
+	return names
+end
+
 local function addItems(items, warnings)
 	uniqueRolls = {}
+	beltLegacies = nil
+	local ownLegacies = {}
 	local added = {}
 	local addedIndex = {}
 	local claimed = {} -- slot name -> item name, for explicitly slotted items
@@ -953,6 +989,9 @@ local function addItems(items, warnings)
 				table.insert(warnings, "unknown unique '" .. spec.unique .. "'")
 			else
 				item = new("Item"):Item(base.raw, "UNIQUE", true)
+				if spec.legacies then -- before the rolls: they go on the lines it has then
+					ownLegacies[item] = applyLegacies(item, spec.legacies, warnings)
+				end
 				if spec.rolls then
 					applyRolls(item, spec.rolls, warnings)
 				end
@@ -991,7 +1030,7 @@ local function addItems(items, warnings)
 	build.itemsTab:PopulateSlots()
 	build.itemsTab:AddUndoState()
 	build.buildFlag = true
-	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed }
+	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed, ownLegacies = ownLegacies }
 end
 
 -- After the passives: place the items a slot refused before (now that Giant's Blood and the like count),
@@ -1037,6 +1076,9 @@ local function placeItems(warnings)
 		report[#report + 1] = { name = item.name, slot = equippedIn }
 		lastItems[#lastItems + 1] = { index = addedIndex[n], item = item, slot = equippedIn }
 		counts[item] = equippedIn and not equippedIn:match("Swap")
+		if counts[item] and item.title == "Mageblood" and item.variantList then
+			beltLegacies = { own = (pending.ownLegacies or {})[item] or false, names = legaciesOf(item) }
+		end
 	end
 	local used = {}
 	for _, unique in ipairs(uniqueRolls) do
@@ -2200,6 +2242,7 @@ local function assemble(b)
 	result.treeJewels = countTreeJewels(spec)
 	result.catalysts = catalysts
 	result.uniqueRolls = #uniqueRolls > 0 and uniqueRolls or nil
+	result.legacies = beltLegacies
 	return result
 end
 
