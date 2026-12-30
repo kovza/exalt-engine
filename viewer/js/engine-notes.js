@@ -210,8 +210,11 @@ export function notesElement(notes) {
   for (const v of list(notes.verify).map((x) => text(x)).filter(Boolean)) {
     box.append(el('p', 'engine-warn', `Verify: ${v}`));
   }
+  // what each chosen option of a choice passive is and does; only the names in a link from before that was sent
+  const explained = list(notes.choice_notes).map((x) => text(x)).filter(Boolean).slice(0, 6);
+  for (const c of explained) box.append(el('p', '', `Passive option: ${c}`));
   const chosen = list(notes.choices).map((x) => text(x)).filter(Boolean).slice(0, 6);
-  if (chosen.length) box.append(el('p', '', `Options chosen: ${chosen.join('; ')}`));
+  if (chosen.length && !explained.length) box.append(el('p', '', `Options chosen: ${chosen.join('; ')}`));
   for (const c of list(notes.choice_passives).map((x) => text(x)).filter(Boolean).slice(0, 6)) {
     box.append(el('p', 'engine-warn', `Choice passive: ${c}`));
   }

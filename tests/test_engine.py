@@ -689,6 +689,8 @@ def test_an_option_of_a_choice_passive_can_be_asked_for_by_name():
                          r["xml"])
         summary = server._summarise(r)
         assert "Defensive Styles: Bait and Switch" in summary["choices"]
+        assert any(n.startswith("Bait and Switch is one of the 3 options of Defensive Styles, a Master at Arms")
+                   for n in summary["choice_notes"]) and len(summary["choice_notes"]) == len(summary["choices"])
         # Formative Years lies on the path and gets PoB's first option: one warning, the details beside it
         assert summary["choice_passives"] == [
             "Formative Years has Path of Building's first option, Blackguard Training, as no option was asked for "

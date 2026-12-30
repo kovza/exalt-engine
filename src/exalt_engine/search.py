@@ -131,6 +131,32 @@ def _load(file: str) -> tuple[tuple[dict[str, Any], str, str], ...]:
     return tuple((entry, _norm(entry["name"]), _haystack(entry)) for entry in entries)
 
 
+@cache
+def _choice_options() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """Each choice passive's options, by "<passive>: <option>": (the passive, the option)."""
+    return {option["ask_as"]: (entry, option) for entry, _n, _h in _load("passives")
+            for option in entry.get("options") or ()}
+
+
+def explain_choice(chosen: str) -> str:
+    """What an option set on a choice passive ("Defensive Styles: Bait and Switch") is: whose passive it belongs
+    to, and what it gives in the game's own words. Just the name for one the data doesn't have."""
+    entry, option = _choice_options().get(chosen, (None, None))
+    if entry is None or option is None:
+        return chosen
+    lines: list[str] = []
+    for line in option.get("stats") or ():
+        if lines and line[:1].islower():
+            lines[-1] += f" {line}"  # the game wraps a long line in two
+        else:
+            lines.append(line)
+    owner = f"{entry['ascendancy']} ascendancy" if entry.get("ascendancy") else "tree"
+    article = "an" if owner[0] in "AEIOU" else "a"
+    gives = f" What it does: {'; '.join(lines)}." if lines else ""
+    return (f"{option['name']} is one of the {len(entry['options'])} options of {entry['name']}, {article} {owner} "
+            f"passive.{gives}")
+
+
 def _clamp(limit: int) -> int:
     return max(0, min(int(limit), MAX_LIMIT))
 

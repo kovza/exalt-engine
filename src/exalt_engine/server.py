@@ -104,6 +104,7 @@ choice: a gem added for what it does that shows about +0% (it may still help), o
 A choice passive has options to pick from (Master at Arms' Defensive Styles: Restraint, Abundance or Bait and
 Switch); search_passives lists them. Ask for an option by name ("Bait and Switch", or "Defensive Styles: Bait and
 Switch" in ascendancy_nodes or passives): it takes the choice passive and sets it; the result lists it in choices.
+choice_notes says what each option is and does: tell the user that, not only its name.
 A passive that needs an option (Lightning Strikes needs Lessons in War set to Brinerot) sets it too. A choice
 passive with no option asked for has Path of Building's first one (choice_passives says so): pick one when it
 matters. The optimizer doesn't try options itself.
@@ -886,6 +887,7 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     chosen = _chosen(result.get("choices"))
     if chosen:
         summary["choices"] = chosen
+        summary["choice_notes"] = _choice_notes(chosen)
     defaults = _choice_passives(result.get("choicesNotPicked"))
     if defaults:
         summary["choice_passives"] = defaults
@@ -914,6 +916,15 @@ def _chosen(raw: Any) -> list[str]:
     """The options the build's choice passives were set to, as "<passive>: <option>"."""
     return [f"{c['choice'][:80]}: {c['option'][:80]}" for c in (raw if isinstance(raw, list) else [])
             if isinstance(c, dict) and isinstance(c.get("choice"), str) and isinstance(c.get("option"), str)][:12]
+
+
+def _choice_notes(choices: Any) -> list[str]:
+    """What each chosen option is and does, in plain words (its name alone says little)."""
+    chosen = [c for c in (choices if isinstance(choices, list) else []) if isinstance(c, str)]
+    try:
+        return [_search().explain_choice(c) for c in chosen]
+    except (ImportError, OSError, ValueError):  # no data index: the names alone
+        return chosen
 
 
 def _not_modelled(raw: Any) -> list[dict[str, Any]]:
@@ -1588,6 +1599,9 @@ async def load_saved_build(
     record["saved_id"] = build_id
     if not isinstance(record.get("score_version"), int) or record["score_version"] < SCORE_VERSION:
         record["score_note"] = _OLD_SCORE
+    summary = record.get("summary")
+    if isinstance(summary, dict) and summary.get("choices"):
+        summary["choice_notes"] = _choice_notes(summary["choices"])  # one saved before 0.1.5 has only the names
     _share(record, code if isinstance(code, str) else None, ctx, card=True, notes=_saved_notes(record.get("summary")),
            replace_notes=False)
     return record
@@ -4306,6 +4320,7 @@ async def tuning_report(
             result["choice_passives"] = a.choice_passives
         if a.choices:
             result["choices"] = a.choices
+            result["choice_notes"] = _choice_notes(a.choices)
         if a.damage_split:
             result["damage_split"] = a.damage_split
         if getattr(a, "full_dps", None):
@@ -4605,6 +4620,7 @@ def _attempt_notes(a: Any, unverified: str | None = None, **extra: Any) -> dict[
                           paid=tuning.counted(a) if a.unverified else None,
                           not_modelled=a.not_modelled, choice_passives=getattr(a, "choice_passives", None),
                           choices=getattr(a, "choices", None),
+                          choice_notes=_choice_notes(getattr(a, "choices", None)),
                           cannot_sustain=getattr(a, "cannot_sustain", None), warnings=getattr(a, "warnings", None),
                           sustain_fix=(getattr(a, "sustain_fix", None) or {}).get("summary"),
                           runes_note=RUNES_NOTE if (getattr(a, "build", None) or {}).get("runes") else None,
@@ -4621,7 +4637,8 @@ def _summary_notes(summary: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return _viewer_notes(unverified=summary.get("unverified"), main=summary.get("main_skill_not_modelled"),
                          resource_note=summary.get("resource_note"), damage_split=summary.get("damage_split"),
                          not_modelled=summary.get("not_modelled"), choice_passives=summary.get("choice_passives"),
-                         choices=summary.get("choices"), cannot_sustain=summary.get("cannot_sustain"),
+                         choices=summary.get("choices"), choice_notes=_choice_notes(summary.get("choices")),
+                         cannot_sustain=summary.get("cannot_sustain"),
                          full_dps=summary.get("full_dps"), problems=problems, warnings=summary.get("warnings"),
                          not_supported=_not_supported(summary), **extra)
 

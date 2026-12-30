@@ -1494,6 +1494,12 @@ def test_the_options_chosen_and_defaulted_are_said_in_the_report():
     notes = server._builds().get_notes(result["build_id"])
     assert notes["choice_passives"] == result["choice_passives"]  # the local viewer says it too
     assert notes["choices"] == result["choices"]
+    # not only its name: whose passive it is, and what it does
+    assert notes["choice_notes"] == result["choice_notes"] == [
+        "Bait and Switch is one of the 3 options of Defensive Styles, a Master at Arms ascendancy passive. What it "
+        "does: Deflect Hits you take if you haven't Deflected Recently; Deflecting grants a Frenzy Charge if you "
+        "haven't Deflected Recently."]
+    assert "choice_notes says what each option is" in server.INSTRUCTIONS
 
 
 def test_a_concept_that_isnt_a_fair_test_is_refused_for_free():
