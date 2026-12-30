@@ -371,6 +371,24 @@ await test('a refused start says why and can be tried again; a refused message t
   }
 });
 
+await test('the version line shows on every step, as text, and only when the server sends one', async () => {
+  const h = await open();
+  try {
+    await until(() => h.visible('version'), 'the version line');
+    eq(h.$('version').textContent, 'Exalt Engine 0.1.4, up to date', 'wording');
+    h.option('what-options', 'Make a new build').click();
+    h.$('next-btn').click();
+    ok(h.visible('version'), 'still there on step 2');
+    h.sendResult({ ...STEPS, version_line: undefined });
+    await until(() => !h.visible('version'), 'no line from an older server');
+    h.sendResult({ ...STEPS, version_line: '<b>x</b>' });
+    await until(() => h.visible('version'), 'the line again');
+    eq([h.$('version').textContent, h.$('version').children.length], ['<b>x</b>', 0], 'text only');
+  } finally {
+    h.close();
+  }
+});
+
 await test('a link opens the Start a build page on this computer\'s viewer', async () => {
   const h = await open({ 'tools/call:start_card_data': (p) => asResult(p.arguments.class_name ? { portraits: {} }
     : { ...DATA, start_url: 'http://127.0.0.1:47615/start.html' }) });

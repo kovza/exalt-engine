@@ -34,6 +34,7 @@ CHECK_EVERY_S = 24 * 3600
 RETRY_MISSING_S = 7 * 24 * 3600  # a version whose meta.json wasn't there (the repository private)
 TIMEOUT_S = 5
 START_DELAY_S = 5
+KNOWN_FOR_S = 2 * CHECK_EVERY_S  # how long PyPI's last answer can say that this is the newest version
 MAX_BYTES = 2_000_000  # PyPI's answer lists every release; a little meta.json is far smaller
 
 _VERSION_RE = re.compile(r"\d{1,6}(?:\.\d{1,6}){0,3}")  # plain releases only (no pre-releases)
@@ -207,7 +208,7 @@ def refresh(now: float | None = None, fetch=None) -> bool:
     again = read_cache().get("news")
     if latest and latest not in news and isinstance(again, dict) and isinstance(again.get(latest), dict):
         news = {latest: again[latest]}
-    _save({"latest": latest, "news": {k: v for k, v in news.items() if k == latest}}, checked=now)
+    _save({"latest": latest, "news": {k: v for k, v in news.items() if k == latest}, "answered": now}, checked=now)
     return True
 
 
@@ -305,3 +306,26 @@ def notice(client_name: str | None = None) -> dict[str, str] | None:
     else:
         tail = f" Restart Exalt Engine to get it: {RESTART_STEPS.get(app_kind(client_name) or '', GENERIC_STEP)}."
     return {"version": latest, "text": head + tail}
+
+
+def status(client_name: str | None = None, now: float | None = None) -> dict[str, str]:
+    """The version running, for the Start wizard and for a player who asks: {"version", "state", "line"}, with "latest"
+    and "how" (how to get it) when a newer one is out. Reads only the kept answer: "newest" is said only when PyPI
+    answered lately, so with the check off, offline or not done yet the state is "unknown" and the line has only
+    the version."""
+    out = {"version": __version__, "state": "unknown", "line": f"Exalt Engine {__version__}"}
+    if setting() == "off" or from_source():
+        return out
+    found = notice(client_name)
+    if found:
+        latest = found["version"]
+        get_it = {"plugin": "the plugin's next update brings it", "pinned": f"this copy is pinned to {__version__}"}.get(
+            setting(), "restart Exalt Engine to get it")
+        return {**out, "state": "newer_out", "latest": latest, "how": found["text"],
+                "line": f"Exalt Engine {__version__}. {latest} is out: {get_it}"}
+    cache = read_cache()
+    answered = cache.get("answered")
+    now = time.time() if now is None else now
+    if parse(cache.get("latest")) and isinstance(answered, (int, float)) and 0 <= now - answered < KNOWN_FOR_S:
+        return {**out, "state": "newest", "line": f"Exalt Engine {__version__}, up to date"}
+    return out

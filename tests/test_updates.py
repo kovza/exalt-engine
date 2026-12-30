@@ -82,7 +82,7 @@ def test_it_asks_at_most_once_a_day_and_keeps_the_answer():
     assert fetch.urls == [updates.PYPI_URL, meta_url()]
     cache = updates.read_cache()
     assert cache == {"latest": NEWER, "news": {NEWER: {"pob_commit": "a" * 40, "pob_version": "0.27.0"}},
-                     "checked": 1000}
+                     "answered": 1000, "checked": 1000}
     # not again the same day; the next day PyPI again, but what that version brings is known
     assert not updates.refresh(now=1000 + updates.CHECK_EVERY_S - 1, fetch=fetch)
     assert updates.refresh(now=1000 + updates.CHECK_EVERY_S, fetch=fetch)
@@ -315,6 +315,69 @@ def test_a_plugin_install_is_told_to_update_the_plugin(monkeypatch):
     assert updates.setting() == "plugin"
     monkeypatch.setenv(updates.SETTING, "off")
     assert updates.notice() is None  # off still wins
+
+
+# --- which version this is ---------------------------------------------------------------------------------------
+
+
+def test_up_to_date_is_said_only_when_pypi_answered_lately(monkeypatch):
+    day, only = updates.CHECK_EVERY_S, f"Exalt Engine {__version__}"
+
+    def state(now):
+        got = updates.status(now=now)
+        assert got["version"] == __version__ and (got["state"] == "newest") == (got["line"] == f"{only}, up to date")
+        assert got["state"] == "newest" or got == {"version": __version__, "state": "unknown", "line": only}
+        return got["state"]
+
+    assert state(0) == "unknown"  # not asked yet
+    updates.refresh(now=day, fetch=Fetch({updates.PYPI_URL: OSError("offline")}))
+    assert state(day) == "unknown"
+    updates.refresh(now=2 * day, fetch=Fetch({updates.PYPI_URL: pypi(__version__)}))
+    assert state(2 * day) == state(4 * day - 1) == "newest"
+    # a failed check keeps the old answer, which gets too old to say it; so does a clock set back
+    updates.refresh(now=3 * day, fetch=Fetch({updates.PYPI_URL: OSError("offline")}))
+    assert state(3 * day) == "newest" and state(4 * day) == state(day) == "unknown"
+    # PyPI answered, but with no release to compare with
+    updates.refresh(now=5 * day, fetch=Fetch({updates.PYPI_URL: pypi()}))
+    assert state(5 * day) == "unknown"
+    # an answer kept by a version before this one doesn't say when PyPI answered
+    updates._write_cache({"latest": __version__, "checked": 6 * day})
+    assert state(6 * day) == "unknown"
+    updates._write_cache({"latest": __version__, "answered": 6 * day, "checked": 6 * day})
+    assert state(6 * day) == "newest"
+    monkeypatch.setenv(updates.SETTING, "off")
+    assert state(6 * day) == "unknown"
+    monkeypatch.delenv(updates.SETTING)
+    monkeypatch.setattr(updates, "from_source", lambda: True)
+    assert state(6 * day) == "unknown"
+
+
+def test_a_newer_one_is_named_with_how_to_get_it(monkeypatch):
+    known("a" * 40)
+    head = f"Exalt Engine {__version__}. {NEWER} is out: "
+    got = updates.status("claude-code")
+    assert got == {"version": __version__, "state": "newer_out", "latest": NEWER, "line": head + "restart Exalt Engine to get it",
+                   "how": updates.notice("claude-code")["text"]}
+    monkeypatch.setenv(updates.SETTING, "pinned")
+    assert updates.status()["line"] == head + f"this copy is pinned to {__version__}"
+    monkeypatch.setenv(updates.SETTING, "plugin")
+    assert updates.status()["line"] == head + "the plugin's next update brings it"
+
+
+def test_the_wizard_and_the_chat_say_the_version(monkeypatch):
+    for apps in (True, False):
+        assert _call("start_wizard", {}, apps=apps)[0]["version_line"] == f"Exalt Engine {__version__}"
+        assert _call("get_version", {}, apps=apps)[0] == updates.status()
+    known("a" * 40)
+    first = _call("start_wizard", {})[0]
+    assert first["version_line"] == _call("get_version", {})[0]["line"] and NEWER in first["version_line"]
+    assert "call get_version" in server.INSTRUCTIONS
+
+    def broken(*_args):
+        raise OSError("no data folder")
+
+    monkeypatch.setattr(updates, "status", broken)  # the version is still said, and the wizard still works
+    assert _call("get_version", {})[0]["line"] == _call("start_wizard", {})[0]["version_line"] == f"Exalt Engine {__version__}"
 
 
 # --- in the tools' results ------------------------------------------------------------------------------------
