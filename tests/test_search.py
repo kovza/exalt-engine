@@ -87,6 +87,35 @@ def test_choice_passive_options_are_found_with_how_to_ask_for_them():
     assert options["Bait and Switch"]["stats"]
 
 
+def test_a_chosen_option_is_explained_with_whose_passive_it_is_and_what_it_does():
+    assert search.explain_choice("Defensive Styles: Bait and Switch") == (
+        "Bait and Switch is one of the 3 options of Defensive Styles, a Master at Arms ascendancy passive. What it "
+        "does: Deflect Hits you take if you haven't Deflected Recently; Deflecting grants a Frenzy Charge if you "
+        "haven't Deflected Recently.")
+    # a line the game wraps in two is one line again
+    assert ("up to a maximum of 50%, then lose that much Life over 4 seconds; 30% less"
+            in search.explain_choice("Defensive Styles: Restraint"))
+    assert ", an Assassin ascendancy passive." in search.explain_choice("Into the Shadows: Veil of Night")
+    # what the passive gives with any option is said apart from what the pick does
+    assert search.explain_choice("Lead the Crusade: Crusade of Justice") == (
+        "Crusade of Justice is one of the 2 options of Lead the Crusade, a Knight ascendancy passive. What it does: "
+        "15% more Damage while a single Rare or Unique enemy is in your Presence; 15% less Damage taken while "
+        "Surrounded. Whichever option is picked, the passive gives: Skills which require Glory generate 3 Glory "
+        "every 2 seconds.")
+    # and Lessons in War's pick opens passives, which only the passive's own text says
+    assert search.explain_choice("Lessons in War: Brinerot").endswith(
+        "What it does: Grants Skill: Conduit of the Stormy Seas. Whichever option is picked, the passive gives: "
+        "Enables a set of passives associated with the selected Skill.")
+    # an option with no lines, and one the data doesn't have (a build saved before a patch took it away)
+    assert search.explain_choice("The Grand Heist: Maligaro's Perfection").endswith(
+        "Infiltrator ascendancy passive. Path of Building's data doesn't say what this option gives.")
+    assert search.explain_choice("Old Passive: Gone") == "Old Passive: Gone"
+    # every option in the data has whose it is, and is found by the name results use
+    for chosen, (entry, option) in search._choice_options().items():
+        assert chosen == f"{entry['name']}: {option['name']}"
+        assert f"options of {entry['name']}, a" in search.explain_choice(chosen)
+
+
 def test_empty_query_with_node_type_lists_keystones():
     keystones = search.search_passives(node_type="keystone", limit=100)
     assert len(keystones) > 20

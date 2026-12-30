@@ -146,6 +146,12 @@ await test('notes carry the card\'s other warnings, and a build that can\'t be p
   eq(box.querySelectorAll('.engine-tags').length, 0, 'the Mana fix tag would repeat its line');
 });
 
+await test('a chosen option says what it is and does, in place of only its name', () => {
+  const why = 'Bait and Switch is one of the 3 options of Defensive Styles, a Master at Arms ascendancy passive.';
+  const box = notesElement({ choices: ['Defensive Styles: Bait and Switch'], choice_notes: [why, '', 7] });
+  eq([...box.querySelectorAll('p')].map((p) => p.textContent), [`Passive option: ${why}`]);
+});
+
 await test('notes are text, never markup, and empty notes show nothing', () => {
   const box = notesElement({ tags: [{ label: '<img src=x onerror=alert(1)>', kind: 'warn', text: '<b>x</b>' }] });
   eq(box.querySelector('img'), null);

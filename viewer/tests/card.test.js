@@ -609,6 +609,10 @@ await test('the attribute passives\' split and the choice passives\' options are
     const chosen = notes.find((n) => n.textContent === 'Options: Defensive Styles: Restraint');
     ok(chosen && !chosen.classList.contains('note-warn'), 'the options asked for, plainly');
     const note = notes.find((n) => n.textContent.startsWith('Choice passive: Formative Years has'));
+    const why = 'Restraint is one of the 3 options of Defensive Styles, a Master at Arms ascendancy passive.';
+    h.sendResult({ ...data, result: { ...data.result, choice_notes: [why] } });
+    await until(() => [...h.$('notes').children].some((n) => n.textContent === `Passive option: ${why}`), 'explained');
+    ok(![...h.$('notes').children].some((n) => n.textContent.startsWith('Options:')), 'in place of only its name');
     ok(note && note.classList.contains('note-warn'), 'a default option, as a warning');
     h.sendResult(report({ build: { ...BUILD, attribute_preference: 'intelligence',
       attribute_split: { strength: 4, dexterity: 2, intelligence: 9, bogus: 3 } } }));

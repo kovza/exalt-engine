@@ -473,11 +473,15 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
     return { assumptions, gaps };
   }
 
-  /** Choice passives: the options set ("Defensive Styles: Bait and Switch"), and those left on PoB's first. */
-  function choiceNotes(chosen, defaults) {
+  /**
+   * Choice passives: the options set, each with whose passive it is and what it does (only its name, "Defensive
+   * Styles: Bait and Switch", on a result from before that was sent), and those left on PoB's first.
+   */
+  function choiceNotes(chosen, explained, defaults) {
     const list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x)).filter(Boolean).slice(0, 6);
     const notes = [];
-    if (list(chosen).length) notes.push(note('plain', 'Options', list(chosen).join('; ')));
+    if (list(explained).length) for (const c of list(explained)) notes.push(note('plain', 'Passive option', c));
+    else if (list(chosen).length) notes.push(note('plain', 'Options', list(chosen).join('; ')));
     for (const c of list(defaults)) notes.push(note('warn', 'Choice passive', c));
     return notes;
   }
@@ -549,7 +553,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
         if (u && u.concept) notes.push(note('info', 'One totem', `${text(u.concept, 300)} (${fmt(u.score)}). ${text(u.note)}`));
       }
       if (data.thin && data.thin.note) notes.push(note('warn', 'Data', text(data.thin.note)));
-      notes.push(...choiceNotes(r.choices, r.choice_passives));
+      notes.push(...choiceNotes(r.choices, r.choice_notes, r.choice_passives));
       notes.push(...split.gaps);
       for (const u of Array.isArray(r.not_modelled) ? r.not_modelled : []) {
         const lines = (u && Array.isArray(u.lines) ? u.lines : []).map((l) => text(l)).filter(Boolean);
@@ -605,7 +609,7 @@ textarea.code { width: 100%; margin: 8px 0 0; font: 12px/1.3 var(--mono); height
       notes.push(note('info', 'Saved', 'The numbers are from when it was saved.'));
       const full = fullDpsNote(data.summary.full_dps);
       if (full) notes.push(full);
-      notes.push(...choiceNotes(data.summary.choices, data.summary.choice_passives));
+      notes.push(...choiceNotes(data.summary.choices, data.summary.choice_notes, data.summary.choice_passives));
       const warnings = data.score_note ? [text(data.score_note)] : [];
       // why there is no Boss DPS (a minion's or companion's damage isn't counted)
       if (data.summary.damage_not_supported) {
