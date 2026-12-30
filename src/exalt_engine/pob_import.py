@@ -24,7 +24,7 @@ from . import pobcode
 from .build_format import (CATALYST_KINDS, CATALYST_QUALITY, CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY,
                            GEM_QUALITY_IN_PLAY, ITEM_SLOTS, MAX_CATALYST_QUALITY, MAX_JEWEL_LINES, MAX_PASSIVES,
                            MAX_RUNES_PER_ITEM, MAX_SET_PASSIVES, MAX_TREE_JEWELS, PATH_JEWEL_LOST, PATH_JEWELS, RUNE_SLOTS, SHOWN_LINES,
-                           SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
+                           MAX_UNIQUE_ROLLS, SPLIT_PERSONALITY_CLASSES, TOTEM_GEMS, CandidateBuild, _gem_name)
 from .goal import ENEMY_STAT_KEYS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -277,6 +277,7 @@ class _ModLine:
     range: float | None
     implicit: bool
     scale: float = 1.0  # what corruption multiplied its rolled values by
+    raw: str = ""  # as the code has it, tags stripped: "(80-120)" when it has a range tag
 
 
 @dataclass
@@ -447,6 +448,7 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
             custom_rolls = True
         if mod.range is None and _RANGE.search(mod.text):
             mod.range = 0.5
+        mod.raw = mod.text
         if mod.range is not None:
             mod.text = _apply_range(mod.text, mod.range)
         mods.append(mod)
@@ -560,6 +562,53 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
     return _ModLine(text=text, flags=flags, range=rng, implicit=False, scale=scale)
 
 
+# Lines of a unique that aren't its own rolls
+_NOT_ITS_ROLLS = {"enchant", "rune", "disabled", "crafted", "custom", "fractured", "desecrated", "mutated"}
+_WRAPPED = 3  # lines of a code one line of a unique can take
+
+
+def _singular(text: str) -> str:
+    """Words without a plural's "s": the game writes "2 Charm Slots" for "(1-2) Charm Slot"."""
+    return re.sub(r"\b([A-Za-z]{3,})s\b", r"\1", text)
+
+
+@cache
+def _written_out(line: str) -> tuple[re.Pattern[str], tuple[tuple[float, float], ...]]:
+    """What a unique's line looks like with plain numbers in place of its ranges, and those ranges (as the number shown:
+    "-(5-10)" shows -5 to -10)."""
+    line, pattern, ranges, end = _singular(line), "", [], 0
+    for m in _RANGE.finditer(line):
+        sign, lo, hi = m.group(1), _num(m.group(2)), _num(m.group(3))
+        pattern += re.escape(line[end:m.start()]) + r"([+-]?\d+(?:\.\d+)?)"
+        ranges.append((-lo, -hi) if sign == "-" else (lo, hi))
+        end = m.end()
+    return re.compile(pattern + re.escape(line[end:])), tuple(ranges)
+
+
+def _how_it_rolled(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> tuple[float, bool, list[int]] | None:
+    """How `line` of a unique (with its ranges) rolled on the item whose `lines` these are: 0 to 1, whether it had to be brought
+    back into the range, and which of them it took (a long line can be on more than one). With a range tag the number is the
+    tag's; `plain`: written out, it's worked out from the numbers (their mean, as Path of Building has one for the line).
+    `raised`: the item has a catalyst, so a number written out without the line's tags can be raised already: not used."""
+    for i in range(len(lines)):
+        for n in range(1, _WRAPPED + 1):
+            part = lines[i:i + n]
+            if len(part) < n:
+                break
+            text = " ".join(" ".join(m.raw for m in part).split())
+            if text == line:
+                if plain or part[0].range is None or not math.isfinite(part[0].range):
+                    continue
+                rolls = [part[0].range]
+            elif plain and not (raised and "tags" not in part[0].flags) and (found := _written_out(line)[0].fullmatch(_singular(text))):
+                rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found.groups(), _written_out(line)[1])]
+            else:
+                continue
+            kept = [min(1.0, max(0.0, r)) for r in rolls]
+            return round(sum(kept) / len(kept), 6), any(abs(a - b) > 1e-6 for a, b in zip(kept, rolls)), list(range(i, i + n))
+    return None
+
+
 def _resolve_magic_base(name: str) -> str | None:
     """The base type inside a magic/normal item's name ('Hale Sapphire Ring of the Whale')."""
     bases = _item_bases()
@@ -614,6 +663,7 @@ class _Importer:
         self.dropped_items: list[str] = []
         self.runes: dict[str, list[str]] = {}  # the build's own runes and soul cores, by slot
         self.catalysts: list[dict[str, Any]] = []  # its amulet's and rings' catalysts (CandidateBuild.catalysts)
+        self.unique_rolls: dict[str, dict[str, Any]] = {}  # how its uniques rolled, by slot (CandidateBuild.unique_rolls)
         self._main_elsewhere = False  # the main skill is used only in the build's other weapon set
 
     @cached_property
@@ -688,6 +738,7 @@ class _Importer:
             "path_jewels": tree_info["path_jewels"],
             "tree_jewels": tree_info["tree_jewels"],
             "catalysts": self.catalysts,
+            "unique_rolls": list(self.unique_rolls.values())[:MAX_ITEMS],
         }
         try:
             candidate = CandidateBuild.model_validate(data)
@@ -1112,6 +1163,8 @@ class _Importer:
                 continue
             out.append(spec)
             self._slot_catalyst(parsed, spec, slot)
+            if "unique" in spec:
+                self._take_rolls(_parse_item(_chosen_lines(el.text or "", el), None) or parsed, spec["unique"], slot)
         if active_flasks:
             self.warn(f"flasks/charms switched on in PoB are not applied: {', '.join(active_flasks)}")
         return out
@@ -1229,16 +1282,42 @@ class _Importer:
         if item.variants and item.selected_variant and item.selected_variant != len(item.variants):
             chosen = item.variants[item.selected_variant - 1]
             self.warn(f"unique '{name}': the code uses variant '{chosen}'; the import uses PoB's default variant")
-        if item.custom_rolls:
-            self.warn(f"unique '{name}': its mod rolls are reset to PoB's average rolls")
         # (its runes are kept by name: self.runes)
         extra = sorted({f for m in item.lines for f in m.flags} & {"enchant", "crafted", "fractured", "desecrated", "mutated", "custom"})
-        if extra or "Corrupted" in item.markers or "Twice Corrupted" in item.markers:
-            what = ", ".join(extra + (["corruption"] if "Corrupted" in item.markers or "Twice Corrupted" in item.markers else []))
+        corrupted = bool(item.markers & {"Corrupted", "Twice Corrupted"}) or any(m.scale != 1 for m in item.lines)
+        if extra or corrupted:
+            what = ", ".join(extra + (["corruption"] if corrupted else []))
             self.warn(f"unique '{name}': its {what} lines are not kept (a unique is imported by name)")
         quality = _int(_first(item.props, "Quality"), 20)
         if quality != 20:
             self.warn(f"unique '{name}': quality {quality}% becomes 20% (PoB's default for uniques)")
+
+    def _take_rolls(self, item: _Item, name: str, slot: str) -> None:
+        """Keep how a unique rolled (CandidateBuild.unique_rolls), for the lines the import gives it: those of Exalt Engine's
+        data. A line with a range tag is matched by its exact text; one with plain numbers by its words. What isn't found
+        stays at the average."""
+        known = _uniques()[_loose(name)]
+        self.unique_rolls.pop(slot, None)  # (a code with a slot twice: the last piece is worn)
+        rolling = [x for x in (*known.get("implicits", []), *known.get("mods", [])) if _RANGE.search(x) and len(x) <= MAX_MOD_CHARS]
+        lines = [m for m in item.lines if not m.flags & _NOT_ITS_ROLLS]
+        found: dict[int, float] = {}
+        moved = []
+        for plain in (False, True):
+            for i, line in enumerate(rolling):
+                if i in found or (got := _how_it_rolled(line, lines, plain, "Catalyst" in item.props)) is None:
+                    continue
+                found[i], outside, used = got
+                lines = [m for k, m in enumerate(lines) if k not in used]
+                if outside:
+                    moved.append(line)
+        said = lambda xs: "; ".join(f"'{x[:80]}'" for x in xs[:3]) + (f" and {len(xs) - 3} more" if len(xs) > 3 else "")  # noqa: E731
+        if moved:
+            self.warn(f"unique '{name}': a roll outside its range counts as the nearest end of it: {said(moved)}")
+        if missing := [x for i, x in enumerate(rolling) if i not in found]:
+            self.warn(f"unique '{name}': these lines have average rolls, as the code doesn't have them like this: {said(missing)}")
+        if found:
+            self.unique_rolls[slot] = {"unique": name, "slot": slot, "rolls": [
+                {"line": rolling[i], "roll": found[i]} for i in sorted(found)][:MAX_UNIQUE_ROLLS]}
 
     # -- skills ------------------------------------------------------------------
 

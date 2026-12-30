@@ -39,11 +39,13 @@ MAX_SET_PASSIVES = 60
 MAX_TREE_JEWELS = 24
 MAX_JEWEL_LINES = 12
 MAX_MOD_CHARS = 200  # one line of an item
+MAX_ITEMS = 16
+MAX_UNIQUE_ROLLS = 16  # lines of one unique that roll
 
 # Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
 # "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
 # them from builds written by hand.
-IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels", "tree_jewels", "catalysts")
+IMPORT_ONLY_FIELDS = ("weapon_set", "set1_passives", "set2_passives", "path_jewels", "tree_jewels", "catalysts", "unique_rolls")
 IMPORT_ONLY_SKILL_FIELDS = ("full_dps", "weapon_sets", "totem")
 # The kinds of catalyst (lua/catalyst.lua), and the most quality each item that takes one can have: tree jewels, and rings and amulets
 # (20, 25 of a base's own, 20 of an essence and 10 of an infuser; lua/catalyst.lua works out what a piece can have).
@@ -338,6 +340,53 @@ class TreeJewel(BaseModel):
         return self
 
 
+class UniqueRoll(BaseModel):
+    """How one line of a unique rolled."""
+
+    model_config = ConfigDict(extra="forbid")
+    line: str = Field(min_length=1, max_length=MAX_MOD_CHARS, description="The line with its range, as Path of Building's data has it.")
+    roll: float = Field(ge=0, le=1, allow_inf_nan=False, description="Where in the range it rolled: 0 its first number, 1 its second.")
+
+    @field_validator("line")
+    @classmethod
+    def _text(cls, v: str) -> str:
+        return _single_line(v, "item line")
+
+
+class UniqueRolls(BaseModel):
+    """How a unique of an imported build rolled. Only the numbers count: the line picks which of the unique's own lines
+    (Path of Building's data) gets one."""
+
+    model_config = ConfigDict(extra="forbid")
+    unique: str = Field(min_length=1, max_length=80)
+    slot: str | None = Field(None, max_length=40, description="The slot it was in.")
+    rolls: list[UniqueRoll] = Field(min_length=1, max_length=MAX_UNIQUE_ROLLS)
+
+    @field_validator("unique", "slot")
+    @classmethod
+    def _text(cls, v: str | None) -> str | None:
+        return None if v is None else _single_line(v, "unique's rolls")
+
+
+def _unique_key(name: str | None) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower())
+
+
+def rolls_by_item(items: list["ItemSpec"], owned: list[UniqueRolls]) -> list[UniqueRolls | None]:
+    """The rolls each item gets: those of the same unique, each used once, the one from the same slot first."""
+    out: list[UniqueRolls | None] = [None] * len(items)
+    left = list(owned)
+    for same_slot in (True, False):
+        for i, item in enumerate(items):
+            if item.unique and out[i] is None:
+                found = next((r for r in left if _unique_key(r.unique) == _unique_key(item.unique)
+                              and (r.slot == item.slot or not same_slot)), None)
+                if found is not None:
+                    left.remove(found)
+                    out[i] = found
+    return out
+
+
 class CandidateBuild(BaseModel):
     """A build idea to test. Names must match PoB/game names exactly (use the search tools)."""
 
@@ -400,6 +449,9 @@ class CandidateBuild(BaseModel):
     catalysts: list[Catalyst] = Field(
         default_factory=list, max_length=len(CATALYST_SLOTS),
         description="Set by the importer only: the catalysts on the build's amulet and rings, by slot.")
+    unique_rolls: list[UniqueRolls] = Field(
+        default_factory=list, max_length=MAX_ITEMS,
+        description="Set by the importer only: how the build's own uniques rolled. A unique without them has average rolls.")
 
     @field_validator("catalysts")
     @classmethod
@@ -467,6 +519,10 @@ class CandidateBuild(BaseModel):
                 raise ValueError(f"bad config value for '{key}'")
         return v
 
+    def _items_out(self) -> list[dict]:
+        return [{**item.to_driver(), **({"rolls": [r.model_dump() for r in rolls.rolls]} if rolls else {})}
+                for item, rolls in zip(self.items, rolls_by_item(self.items, self.unique_rolls))]
+
     def to_driver(self) -> dict:
         """Normalised payload for lua/driver.lua's 'score' op."""
         main = self.main_skill
@@ -495,7 +551,7 @@ class CandidateBuild(BaseModel):
             "passives": list(self.ascendancy_nodes) + list(self.passives),
             "attribute_preference": self.attribute_preference,
             "attribute_split": dict(self.attribute_split) if self.attribute_split else None,
-            "items": [item.to_driver() for item in self.items],
+            "items": self._items_out(),
             "config": self.config,
             **({"runes": {k: list(v) for k, v in self.runes.items()}} if self.runes else {}),
             **({"weapon_set": self.weapon_set} if self.weapon_set else {}),
@@ -514,10 +570,10 @@ class CandidateBuild(BaseModel):
     def without_import_only(self, only_sets: bool = False) -> "CandidateBuild":
         """The build without the fields only the importer sets (a build written by hand never has them). only_sets:
         only the weapon-set data goes (an imported build's tree still needs its jewels, its totem its skill, and its other
-        jewels, catalysts and corrupted gems are its own)."""
+        jewels, catalysts, corrupted gems and uniques' rolls are its own)."""
         data = self.model_dump(by_alias=True, mode="json", exclude_none=True)
         for key in IMPORT_ONLY_FIELDS:
-            if not (only_sets and key in ("path_jewels", "tree_jewels", "catalysts", "weapon_set")):
+            if not (only_sets and key in ("path_jewels", "tree_jewels", "catalysts", "unique_rolls", "weapon_set")):
                 data.pop(key, None)
         for group in [data["main_skill"], *data.get("other_skills", [])]:
             for key in IMPORT_ONLY_SKILL_FIELDS:

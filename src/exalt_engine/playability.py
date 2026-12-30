@@ -32,6 +32,9 @@ TREE_JEWELS_SAID = re.compile(r"(Assumes: )?\d+ tree jewels? of the imported bui
                               r"|Time-Lost jewel: '")  # (the last: lua/jewels.lua wordsNotes)
 # starts the note about catalysts (catalyst_note); only an imported build has them, but a build sent for a score is taken at its word
 CATALYSTS_USED = "Assumes: an imported build's catalysts, "
+# starts the note about an imported build's uniques (unique_rolls_note), and the one about being Surrounded by the boss alone
+UNIQUE_ROLLS_USED = "Assumes: the imported build's own rolls on "
+SURROUNDED_BY_ONE = "Assumes: the boss is within "
 PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
 
@@ -101,6 +104,18 @@ def catalyst_note(raw: Any) -> list[str]:
     """What a build with an imported build's catalysts assumes (lua/driver.lua applyCatalysts)."""
     used = [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
     return [CATALYSTS_USED + ", ".join(f"{c.get('kind')} {_n(c.get('quality'))}% ({c.get('slot')})" for c in used)] if used else []
+
+
+def unique_rolls_note(raw: Any) -> list[str]:
+    """What a build with an imported build's own unique rolls assumes (lua/driver.lua applyRolls)."""
+    names = [str(u.get("name"))[:60] for u in raw if isinstance(u, dict)] if isinstance(raw, list) else []
+    return [f"{UNIQUE_ROLLS_USED}{', '.join(names)}; any other unique is at average rolls"] if names else []
+
+
+def surrounded_note(metres: Any) -> list[str]:
+    """When one enemy is enough for the character to be Surrounded, so the boss alone counts (lua/driver.lua surroundedByOne)."""
+    return [f"{SURROUNDED_BY_ONE}{n:g} metres, which is what makes this character Surrounded in a fight against it alone"] if (
+        n := _n(metres)) else []
 
 
 def needed_jewels(warnings: list[str] | None) -> list[str]:

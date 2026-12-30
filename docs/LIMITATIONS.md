@@ -53,6 +53,14 @@ calculations, so check a build in Path of Building before you spend currency on 
   on a Breach Ring. The essence mod "+20% to Maximum Quality" and the 10% of a Vaal Catalysing Infuser stay
   with the piece that has them. The engine never picks a catalyst, so a build that isn't
   imported has none. (Scoring or saving a build outside a tuning run takes it as it is sent.)
+- An imported build's uniques keep their own rolls, and so does any build of a tuning run started from it that
+  uses the same unique; every other unique has average rolls (the result says which is which). A line of a
+  unique counts with its roll when the code has that line as Path of Building's data has it, range included;
+  one that isn't there, such as an older version's, stays at the average, and a number outside the range counts
+  as the nearest end of it. Not kept: what corruption and enchantments gave a unique, its own quality, and
+  the variant of one that has several (Path of Building's default is used). The import says each of these.
+- With gear that lowers how many enemies it takes to be Surrounded (Constricting Command), Path of
+  Building can count the boss alone as enough. The result then says how near the boss has to be.
 - An imported build's own runes are replaced by the engine's socket rule when it is tuned, so its number then
   differs from Path of Building's for the same code.
 - Choice passives: the optimizer doesn't try their options. One with no option asked for (often one

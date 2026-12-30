@@ -334,7 +334,7 @@ def test_features_warnings(features):
     assert (dropped.candidate().attribute_preference, dropped.candidate().attribute_split) == ("intelligence", None)
     assert warned(features, "tree jewels are kept as they rolled: a rare Sapphire")
     assert warned(features, "Third Loop", "Ring 3")
-    assert warned(features, "Adonia's Ego", "average rolls")
+    assert not warned(features, "reset to PoB's average rolls")
     assert not warned(features, "Storm Shroud", "quality")  # 20%, as every rare armour piece has here
     assert warned(features, "runes and soul cores count in the build as imported")
     assert not warned(features, "Storm Shroud", "rune/enchant")
