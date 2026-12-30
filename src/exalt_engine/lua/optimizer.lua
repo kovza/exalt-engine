@@ -834,6 +834,8 @@ local function readOptions(o)
 	-- The largest share of the damage that paying for mana may cost: past it, the most damaging build comes first
 	-- and the one that sustains beside it.
 	opts.sustain_max_loss = m_max(0, m_min(1, tonumber(o.sustain_max_loss) or M.SUSTAIN_MAX_LOSS))
+	-- For the tests: assemble the build again for every attribute trial too (pickAttributes); the same result, slower.
+	opts.assemble_every_trial = o.assemble_every_trial == true
 	local c = type(o.constraints) == "table" and o.constraints or {}
 	opts.constraints = {
 		cap_elemental_res = c.cap_elemental_res == true,
@@ -2329,9 +2331,10 @@ local function pickAttributes(ctx, payload, opts, deadline, tick)
 		return payload.attribute_preference, payload.attribute_split, 0, false
 	end
 	local best, nodes, cut
-	local done = {} -- trials already made, by setting: the same setting isn't assembled twice
+	local done = {} -- trials already made, by setting: the same setting isn't tried twice
 	-- one trial; returns the attributes and requirements it came out with (copied: the next trial
-	-- rebuilds PoB's output)
+	-- rebuilds PoB's output). The first assembles the build; the others change only its attribute passives. What a
+	-- caller reports is always assembled again after the pick, never one of these.
 	local function try(pref, split)
 		local id = pref or "strength" -- PoB's own default
 		for _, a in ipairs(ATTRIBUTES) do
@@ -2340,9 +2343,13 @@ local function pickAttributes(ctx, payload, opts, deadline, tick)
 		if done[id] then
 			return done[id]
 		end
-		local trial = shallowCopy(payload)
-		trial.attribute_preference, trial.attribute_split = pref, split
-		ctx.assemble(trial)
+		if nodes and not opts.assemble_every_trial then
+			ctx.switchAttributes(pref, split)
+		else
+			local trial = shallowCopy(payload)
+			trial.attribute_preference, trial.attribute_split = pref, split
+			ctx.assemble(trial)
+		end
 		if tick then
 			tick()
 		end
@@ -2474,12 +2481,12 @@ function M.optimize(b, options, ctx)
 	-- follow it), and checked again for every variant at the end.
 	local askedPref, askedSplit = b.attribute_preference, b.attribute_split
 	-- (a quarter of the time budget at most: the search needs the rest)
-	local trials = 0
+	local pickStart = tracker.elapsed()
 	local pref, split, _, cut = pickAttributes(ctx, b, opts, tracker.start + opts.time_budget_s / 4, function()
-		trials = trials + 1
 		tracker.progress(0, 1, "picking attribute passives")
 	end)
 	tracker.timedOut = tracker.timedOut or cut
+	local pickTime = tracker.elapsed() - pickStart
 	if pref ~= askedPref or split ~= askedSplit then
 		b = shallowCopy(b)
 		b.attribute_preference, b.attribute_split = pref, split
@@ -2487,10 +2494,9 @@ function M.optimize(b, options, ctx)
 	if ctx.pickAttributes then
 		ctx.assemble(b) -- the live build is the input again, with that pick
 	end
-	-- each variant is assembled once, plus the trials that pick its attribute passives: the build as it
-	-- is, each attribute alone, and up to two splits for each (a repeat isn't assembled again), then the
-	-- pick itself. The first pick shows how many trials this build takes (unless the clock cut it short).
-	local perVariant = ctx.pickAttributes and (cut and 11 or trials + 1) or 1
+	-- each variant is assembled once, after the trials that pick its attribute passives, which take about as long as
+	-- the first pick did (one the clock cut short had already taken a quarter of the time)
+	local perVariant = 1 + (ctx.pickAttributes and assembleTime > 0 and pickTime / assembleTime or 0)
 	-- (with the sustain fix on, one more variant and the assembly before the fix: off, the search keeps its time)
 	local fixOn = opts.sustain_evaluations > 0 and 1 or 0
 	local function reserveFor(each)
