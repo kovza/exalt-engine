@@ -176,7 +176,7 @@ def test_an_import_keeps_tagged_and_written_out_rolls():
     assert _kept(got) == {("Amulet", ALL): 0.5, ("Amulet", MANY): 0.92}
     got = _import(_amulet("+7 to all Attributes", "+60 to all Attributes"))
     assert _kept(got) == {("Amulet", ALL): 1.0, ("Amulet", MANY): 0.2}
-    assert not any("average rolls" in w or "nearest end" in w for w in got.warnings)
+    assert not any(ALL in w or MANY in w for w in got.warnings)
 
 
 def test_a_roll_outside_the_range_is_the_nearest_end_and_said():
@@ -195,6 +195,15 @@ def test_lines_of_another_version_are_said():
     got = _import(_amulet("+7 to all Attributes", "+60 to all Attributes", "+90 to Spirit", "{enchant}+5 to Strength"))
     said, = (w for w in got.warnings if "are left out" in w)
     assert "'+90 to Spirit'" in said and "Attributes" not in said and "Strength" not in said
+
+
+def test_the_imports_own_version_is_said():
+    legacies = [x for x in _uniques()["mageblood"]["mods"] if x.startswith("Legacy of")]
+    text = "\n".join(["Rarity: UNIQUE", "Mageblood", "Utility Belt", "Implicits: 0", "Legacy of Silver", *legacies[1:]])
+    got = _import(("Belt", text)).warnings
+    counted, = (w for w in got if "they count as that version has them" in w)
+    left_out, = (w for w in got if "are left out" in w)
+    assert legacies[0] in counted and not any(x in counted for x in legacies[1:]) and "Legacy of Silver" in left_out
 
 
 def test_only_the_chosen_bases_lines_count():
