@@ -614,7 +614,7 @@ end
 
 -- What the +attribute travel nodes give: `split` ({strength = 4} ...) nodes give those attributes, the
 -- rest give `pref`; without a pref the rest keep PoB's default (Strength). Every node gives +5, so which
--- node gives what doesn't change the numbers: they're taken in id order.
+-- node gives what doesn't change the numbers: they're taken in id order. True when it rebuilt the tree.
 local SPLIT_ORDER = { "strength", "dexterity", "intelligence" }
 
 local function applyAttributePreference(spec, pref, split)
@@ -639,7 +639,7 @@ local function applyAttributePreference(spec, pref, split)
 		if changed then
 			spec:BuildAllDependsAndPaths()
 		end
-		return
+		return changed
 	end
 	table.sort(ids)
 	local plan, next = {}, 1
@@ -667,6 +667,34 @@ local function applyAttributePreference(spec, pref, split)
 	if changed then
 		spec:BuildAllDependsAndPaths()
 	end
+	return changed
+end
+
+-- What each allocated +attribute passive gave before applyAttributePreference: { [id] = its override, or false }.
+local function rememberAttributes(spec)
+	local asBuilt = {}
+	for id, node in pairs(spec.allocNodes) do
+		if node.isAttribute then
+			asBuilt[id] = spec.hashOverrides[id] or false
+		end
+	end
+	return asBuilt
+end
+
+-- The live build with only its attribute passives changed: put back as they were built first, so what the last
+-- setting left on them can't stay, then set the way assemble sets them. `asBuilt` is rememberAttributes' for this build.
+local function switchAttributes(spec, asBuilt, pref, split)
+	for id, override in pairs(asBuilt) do
+		spec.hashOverrides[id] = override or nil
+		if not override then
+			spec:ReplaceNode(spec.nodes[id], spec.tree.nodes[id])
+		end
+	end
+	if not applyAttributePreference(spec, pref, split) then
+		spec:BuildAllDependsAndPaths()
+	end
+	build.buildFlag = true
+	frame()
 end
 
 -- How many +attribute travel nodes give each attribute: { strength = 4, intelligence = 6 }, or nil.
@@ -2035,6 +2063,8 @@ function ops.classes()
 	return { treeVersion = build.spec.treeVersion, classes = list }
 end
 
+local attributesAsBuilt = {} -- rememberAttributes' for the last build assemble made
+
 -- Assemble a fresh build from a driver payload (see build_format.py) and summarise it.
 local function assemble(b)
 	local warnings = {}
@@ -2062,6 +2092,7 @@ local function assemble(b)
 	applyRunes(b.runes, warnings, false)
 	local catalysts = applyCatalysts(b.catalysts, warnings)
 	noteDefaultChoices(spec, warnings)
+	attributesAsBuilt = rememberAttributes(spec)
 	applyAttributePreference(spec, b.attribute_preference, b.attribute_split)
 	spec:AddUndoState()
 	applyConfig(b.config, warnings)
@@ -2096,6 +2127,10 @@ end
 -- What the optimizer needs from the driver.
 local ctx = {
 	assemble = assemble,
+	-- the build assemble just made, with another attribute setting: the same numbers as assembling it again, far sooner
+	switchAttributes = function(pref, split)
+		switchAttributes(build.spec, attributesAsBuilt, pref, split)
+	end,
 	pickAttributes = true, -- the optimizer picks what the +attribute nodes give (not for an imported build)
 	frame = frame,
 	num = num,
@@ -2531,6 +2566,76 @@ local function makeXmlAssemble(req, state)
 		result.items = report
 		return result
 	end
+end
+
+-- For the tests: the optimizer's quick attribute trials against assembling each setting from scratch.
+-- req: {build, settings = {{preference?, split?}, ...}}. The settings are tried in turn on one live build, as the
+-- optimizer does. Per setting: how many of Path of Building's numbers were compared (and what each attribute passive
+-- gives, as "passive <id>"), the ones that differ, each attribute passive's text, and the damage.
+function ops.attribute_trials(req)
+	local function numbers(t, prefix, out, depth)
+		for k, v in pairs(t) do
+			if type(k) ~= "table" then
+				local name = prefix .. tostring(k)
+				if type(v) == "table" then
+					if depth < 3 then
+						numbers(v, name .. ".", out, depth + 1)
+					end
+				elseif type(v) == "number" then
+					out[name] = string.format("%.17g", v)
+				elseif type(v) ~= "function" then
+					out[name] = tostring(v)
+				end
+			end
+		end
+		return out
+	end
+	local function read()
+		local out, passives = numbers(build.calcsTab.mainOutput or {}, "", {}, 0), {}
+		for id, node in pairs(build.spec.allocNodes) do
+			if node.isAttribute then
+				passives[tostring(id)] = table.concat(node.sd or {}, " / ")
+				out["passive " .. id] = passives[tostring(id)]
+			end
+		end
+		return { out = out, passives = passives,
+			dps = num((build.calcsTab.mainOutput or {}).CombinedDPS) }
+	end
+	local function with(setting)
+		local b = {}
+		for k, v in pairs(req.build) do
+			b[k] = v
+		end
+		b.attribute_preference, b.attribute_split = setting.preference, setting.split
+		return b
+	end
+	local fresh, quick, list = {}, {}, {}
+	for i, setting in ipairs(req.settings) do
+		assemble(with(setting))
+		fresh[i] = read()
+	end
+	assemble(with(req.settings[1]))
+	for i, setting in ipairs(req.settings) do
+		switchAttributes(build.spec, attributesAsBuilt, setting.preference, setting.split)
+		quick[i] = read()
+	end
+	for i in ipairs(req.settings) do
+		local a, b, compared, differ = fresh[i].out, quick[i].out, 0, {}
+		for name, v in pairs(a) do
+			compared = compared + 1
+			if b[name] ~= v then
+				differ[#differ + 1] = name
+			end
+		end
+		for name in pairs(b) do
+			if a[name] == nil then
+				differ[#differ + 1] = name
+			end
+		end
+		table.sort(differ)
+		list[i] = { compared = compared, differ = differ, dps = fresh[i].dps, passives = fresh[i].passives }
+	end
+	return { trials = list }
 end
 
 -- Optimize an imported build: the same optimizer entry as "optimize", on the XML view above.
