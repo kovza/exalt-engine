@@ -37,7 +37,8 @@
     "set2_passives": [],
     "path_jewels": [],
     "tree_jewels": [],
-    "catalysts": []
+    "catalysts": [],
+    "unique_rolls": []
   },
   "summary": {
     "class": "Sorceress",
@@ -60,11 +61,11 @@
     }
   },
   "note": "league starter",
-  "exalt_engine_version": "0.1.3",
-  "score_version": 7,
-  "id": "storm-spark-20261228t162902z",
-  "saved_at": "2026-12-28T16:29:02+00:00",
-  "saved_id": "storm-spark-20261228t162902z",
+  "exalt_engine_version": "0.1.4",
+  "score_version": 8,
+  "id": "storm-spark-20261230t164953z",
+  "saved_at": "2026-12-30T16:49:53+00:00",
+  "saved_id": "storm-spark-20261230t164953z",
   "build_id": "b29cc7db7cbe0",
   "open_from": "the build card's Open in viewer button"
 }
