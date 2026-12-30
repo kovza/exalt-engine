@@ -36,7 +36,8 @@ from . import __version__, build_links, icons, loading, metagame, patch_notes, p
 from .build_format import (CATALYST_SLOTS, CORRUPTED_GEM_QUALITY, GEM_LEVEL_IN_PLAY, GEM_QUALITY_IN_PLAY, PATH_JEWEL_LOST, SHOWN_LINES, TOTEM_GEMS,
                            CandidateBuild, Catalyst, Gem, ItemSpec, MainSkill, rolls_by_item)
 from .goal import SCORE_VERSION, get_goal
-from .pob import MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, PobCrash, PobEngine, PobError
+from .pob import (MAX_EVALUATIONS, SUSTAIN_EVALUATIONS, SUSTAIN_TOLERANCE, TRANSLATED, PobCrash, PobEngine, PobError,
+                  translated_engine)
 from .saved_builds import SavedBuildError, SavedBuilds
 from .tuning import Attempt, Run, RunError, RunStore
 
@@ -5591,6 +5592,8 @@ async def _complete(
 def serve() -> None:
     """Run the MCP server over stdio. `exalt-engine` (entry.py) calls this."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+    if translated_engine(_engine.luajit):
+        log.warning(TRANSLATED)
     portraits.ensure_in_background()  # first start: fetch the class pictures quietly; never waits
     icons.ensure_in_background()  # and the skill icons
     _start_viewer()

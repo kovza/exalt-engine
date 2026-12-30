@@ -55,7 +55,7 @@ def version_text() -> str:
 
 def check(out=None) -> int:
     """Boot headless Path of Building once and report whether it works."""
-    from .pob import PobEngine, PobError
+    from .pob import TRANSLATED, PobEngine, PobError, translated_engine
 
     out = out or sys.stdout
     print("Checking the game engine (Path of Building) ...", file=out, flush=True)
@@ -72,6 +72,8 @@ def check(out=None) -> int:
         engine.close()
     n = len(classes.get("classes", classes)) if isinstance(classes, dict) else len(classes)
     print(f"  OK: engine started in {time.monotonic() - start:.1f}s and knows {n} classes.", file=out)
+    if translated_engine(engine.luajit):
+        print("  Slow: " + TRANSLATED.replace("\n", "\n  "), file=out)
     return 0
 
 

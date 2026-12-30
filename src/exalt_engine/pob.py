@@ -100,6 +100,42 @@ def _default_luajit() -> str:
     return "luajit"
 
 
+# What to tell someone whose engine runs translated (translated_engine): `check` and the server's log
+TRANSLATED = (
+    "Exalt Engine runs on a Python made for Intel Macs, but this Mac has an Apple chip. It works, but scoring is several "
+    "times slower (about 8 times in our test). To fix it, run this in Terminal, then restart your AI app:\n"
+    "    uv python install cpython-3.13-macos-aarch64\n"
+    "If this message stays, your uv is the Intel one too: install uv again from https://docs.astral.sh/uv/ in a Terminal "
+    "that doesn't use Rosetta."
+)
+
+
+def _intel_program(path: str) -> bool:
+    """Whether a Mac program is for Intel only (a universal one has another header, and runs as it should)."""
+    found = shutil.which(path)
+    try:
+        with open(found or path, "rb") as f:
+            head = f.read(8)
+    except OSError:
+        return False
+    return head == b"\xcf\xfa\xed\xfe\x07\x00\x00\x01"  # 64-bit Mach-O, x86_64
+
+
+def _apple_chip() -> bool:
+    """Whether this Mac has an Apple chip, also when asked from a translated Python (platform.machine() says Intel there)."""
+    try:
+        out = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.strip() == "1"  # (an Intel Mac doesn't have it)
+
+
+def translated_engine(luajit: str | None = None) -> bool:
+    """Whether the engine's LuaJIT is an Intel program on an Apple chip, which macOS translates (Rosetta). The wheel uv
+    installs, and the LuaJIT in it, follow the Python it picked, which can be an Intel one left from earlier."""
+    return sys.platform == "darwin" and _intel_program(luajit or _default_luajit()) and _apple_chip()
+
+
 class PobEngine:
     def __init__(
         self,
