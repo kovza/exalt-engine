@@ -1321,17 +1321,22 @@ class _Importer:
                     taken.update(used)
                     if outside:
                         moved.append(rolling[i])
-        said = lambda xs: "; ".join(f"'{x[:80]}'" for x in xs[:3]) + (f" and {len(xs) - 3} more" if len(xs) > 3 else "")  # noqa: E731
+        said = lambda xs: "; ".join(f"'{x[:80]}'" for x in xs[:4]) + (f" and {len(xs) - 4} more" if len(xs) > 4 else "")  # noqa: E731
         if moved:
             self.warn(f"unique '{name}': a roll outside its range counts as the nearest end of it: {said(moved)}")
-        if missing := [x for i, x in enumerate(rolling) if i not in found]:
-            self.warn(f"unique '{name}': the import's version of it has these lines, which the code's doesn't have like this (another "
-                      f"version of the unique, or another range), so they count at average rolls: {said(missing)}")
         words = {_words(x) for x in (*known.get("implicits", []), *known.get("mods", []))}
+        there = set()  # the import's lines the code has too, whatever their numbers
         for i in range(len(lines)):
             for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
-                if _words(" ".join(m.raw for m in lines[i:i + n])) in words:
+                if (text := _words(" ".join(m.raw for m in lines[i:i + n]))) in words:
+                    there.add(text)
                     taken.update(range(i, i + n))
+        missing = [x for x in (*known.get("implicits", []), *known.get("mods", [])) if not _RANGE.search(x) and _words(x) not in there
+                   and not x.startswith("Grants Skill:")]  # (codes can leave out what the base grants)
+        if missing := missing + [x for i, x in enumerate(rolling) if i not in found]:
+            self.warn(f"unique '{name}': the import's version of it has these lines, which the code's doesn't have like this (another "
+                      f"version of the unique, or another range), so they count as that version has them, at average rolls where "
+                      f"they roll: {said(missing)}")
         if extra := [m.text for k, m in enumerate(lines) if k not in taken and not _is_zero_line(m.text)]:
             self.warn(f"unique '{name}': these lines of the code's aren't in the import's version of it and are left out: {said(extra)}")
         if found:

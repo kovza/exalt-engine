@@ -59,7 +59,7 @@ calculations, so check a build in Path of Building before you spend currency on 
   one that isn't there, such as an older version's, stays at the average, and a number outside the range counts
   as the nearest end of it. Not kept: what corruption and enchantments gave a unique, its own quality, and
   the version of one that comes in several, such as Morior Invictus (Path of Building's default is used:
-  lines it has that yours doesn't count at average rolls, and lines only yours has are left out). The import says each of these. (Scoring or saving a build outside a tuning run takes the rolls it is sent.)
+  lines it has that yours doesn't still count, at average rolls where they roll, and lines only yours has are left out). The import says each of these. (Scoring or saving a build outside a tuning run takes the rolls it is sent.)
 - With gear that lowers how many enemies it takes to be Surrounded (Constricting Command), Path of
   Building can count the boss alone as enough. The result then says how near the boss has to be.
 - An imported build's own runes are replaced by the engine's socket rule when it is tuned, so its number then
