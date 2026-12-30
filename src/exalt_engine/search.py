@@ -138,23 +138,39 @@ def _choice_options() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             for option in entry.get("options") or ()}
 
 
+def _whole_lines(stats: Any) -> list[str]:
+    """Stat lines, with a long one the game wraps in two (the second starts with a small letter) in one again."""
+    lines: list[str] = []
+    for line in stats or ():
+        if lines and line[:1].islower():
+            lines[-1] += f" {line}"
+        else:
+            lines.append(line)
+    return lines
+
+
 def explain_choice(chosen: str) -> str:
     """What an option set on a choice passive ("Defensive Styles: Bait and Switch") is: whose passive it belongs
-    to, and what it gives in the game's own words. Just the name for one the data doesn't have."""
+    to, what it does in the game's own words, and apart from that what the passive gives with any option. Just
+    the name for one the data doesn't have."""
     entry, option = _choice_options().get(chosen, (None, None))
     if entry is None or option is None:
         return chosen
-    lines: list[str] = []
-    for line in option.get("stats") or ():
-        if lines and line[:1].islower():
-            lines[-1] += f" {line}"  # the game wraps a long line in two
-        else:
-            lines.append(line)
+    others = [_whole_lines(o.get("stats")) for o in entry["options"]]
+    lines = _whole_lines(option.get("stats"))
+    # the data repeats the passive's own lines in each of its options
+    always = [line for line in lines if all(line in other for other in others)]
+    own = [line for line in lines if line not in always]
+    # Lessons in War's own line, which its options leave out: the pick opens a set of passives
+    always += [line for line in _whole_lines(entry.get("stats")) if line.startswith("Enables ") and line not in lines]
     owner = f"{entry['ascendancy']} ascendancy" if entry.get("ascendancy") else "tree"
     article = "an" if owner[0] in "AEIOU" else "a"
-    gives = f" What it does: {'; '.join(lines)}." if lines else ""
-    return (f"{option['name']} is one of the {len(entry['options'])} options of {entry['name']}, {article} {owner} "
-            f"passive.{gives}")
+    text = f"{option['name']} is one of the {len(entry['options'])} options of {entry['name']}, {article} {owner} passive."
+    text += (f" What it does: {'; '.join(own)}." if own
+             else " Path of Building's data doesn't say what this option gives.")
+    if always:
+        text += f" Whichever option is picked, the passive gives: {'; '.join(always)}."
+    return text
 
 
 def _clamp(limit: int) -> int:

@@ -667,7 +667,8 @@ def test_a_build_saved_with_only_its_options_names_has_them_explained():
     loaded = call("load_saved_build", {"build_id": server._saved().save(record)["id"]})
     assert loaded["summary"]["choice_notes"] == [
         "Mutewind is one of the 3 options of Lessons in War, a Master at Arms ascendancy passive. What it does: "
-        "Grants Skill: Tempest of the Snowy Peaks."]
+        "Grants Skill: Tempest of the Snowy Peaks. Whichever option is picked, the passive gives: Enables a set of "
+        "passives associated with the selected Skill."]
 
 
 def test_a_build_saved_before_per_second_scoring_says_so():

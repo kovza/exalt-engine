@@ -96,8 +96,19 @@ def test_a_chosen_option_is_explained_with_whose_passive_it_is_and_what_it_does(
     assert ("up to a maximum of 50%, then lose that much Life over 4 seconds; 30% less"
             in search.explain_choice("Defensive Styles: Restraint"))
     assert ", an Assassin ascendancy passive." in search.explain_choice("Into the Shadows: Veil of Night")
+    # what the passive gives with any option is said apart from what the pick does
+    assert search.explain_choice("Lead the Crusade: Crusade of Justice") == (
+        "Crusade of Justice is one of the 2 options of Lead the Crusade, a Knight ascendancy passive. What it does: "
+        "15% more Damage while a single Rare or Unique enemy is in your Presence; 15% less Damage taken while "
+        "Surrounded. Whichever option is picked, the passive gives: Skills which require Glory generate 3 Glory "
+        "every 2 seconds.")
+    # and Lessons in War's pick opens passives, which only the passive's own text says
+    assert search.explain_choice("Lessons in War: Brinerot").endswith(
+        "What it does: Grants Skill: Conduit of the Stormy Seas. Whichever option is picked, the passive gives: "
+        "Enables a set of passives associated with the selected Skill.")
     # an option with no lines, and one the data doesn't have (a build saved before a patch took it away)
-    assert search.explain_choice("The Grand Heist: Maligaro's Perfection").endswith("Infiltrator ascendancy passive.")
+    assert search.explain_choice("The Grand Heist: Maligaro's Perfection").endswith(
+        "Infiltrator ascendancy passive. Path of Building's data doesn't say what this option gives.")
     assert search.explain_choice("Old Passive: Gone") == "Old Passive: Gone"
     # every option in the data has whose it is, and is found by the name results use
     for chosen, (entry, option) in search._choice_options().items():
