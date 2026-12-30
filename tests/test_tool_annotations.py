@@ -10,7 +10,7 @@ READ_ONLY = {
     "list_classes", "search_skills", "search_supports", "search_passives", "search_uniques",
     "get_patch_notes", "list_patch_notes", "score_build", "export_pob_code", "score_pob_code",
     "import_pob_code", "list_saved_builds", "load_saved_build", "optimize_build", "tuning_report",
-    "get_pob_code", "card_build_links", "list_weapon_bases", "start_card_data",
+    "get_pob_code", "card_build_links", "list_weapon_bases", "start_card_data", "get_version",
 }
 # These reach the internet (the official patch-notes forum).
 OPEN_WORLD = {"get_patch_notes", "list_patch_notes"}
@@ -31,7 +31,7 @@ def _tools():
 
 def test_every_tool_has_a_title_and_complete_hints():
     tools = _tools()
-    assert len(tools) == 29
+    assert len(tools) == 30
     for name, tool in tools.items():
         assert tool.title and len(tool.title) <= 40 and not tool.title.endswith("."), name
         a = tool.annotations

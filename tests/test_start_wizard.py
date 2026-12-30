@@ -384,6 +384,7 @@ def test_the_ai_is_told_when_to_open_it_and_players_have_a_prompt():
 
 
 def test_card_fixtures_match_the_servers_results(monkeypatch):
+    monkeypatch.setattr(server.updates, "status", lambda name: {"line": "Exalt Engine 0.1.4, up to date"})  # any version
     monkeypatch.setattr(server.secrets, "token_hex", lambda n: "0123456789ab"[:2 * n])  # a fixed plan_id
     choose = _client(lambda c: c.call_tool("start_card_choose", {
         "what": "new", "class_name": "Sorceress", "ascendancy": "Stormweaver", "skill": "Spark"}), apps=True)

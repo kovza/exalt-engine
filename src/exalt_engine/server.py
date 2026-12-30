@@ -107,6 +107,7 @@ Switch" in ascendancy_nodes or passives): it takes the choice passive and sets i
 A passive that needs an option (Lightning Strikes needs Lessons in War set to Brinerot) sets it too. A choice
 passive with no option asked for has Path of Building's first one (choice_passives says so): pick one when it
 matters. The optimizer doesn't try options itself.
+If the user asks which Exalt Engine version they have, or whether it is the newest, call get_version.
 If the user wants help getting started, call start_wizard with no answers: it asks what they want in four short
 steps (on a card in apps that show one, where only their choices count, else you ask its questions; if the user says
 the card isn't showing, ask its questions in the chat and pass no_card=true; to show the card again, call it again).
@@ -1154,6 +1155,16 @@ def _add_update(out: dict[str, Any], ctx: Context | None) -> None:
                               "reply: " + found["text"])
 
 
+def _version_status(ctx: Context | None) -> dict[str, str]:
+    """Which Exalt Engine this is, and whether it's the newest (updates.status)."""
+    global _app_name
+    _app_name = _client_name(ctx) or _app_name
+    try:
+        return updates.status(_app_name)
+    except Exception:  # noqa: BLE001 - the version itself is always known
+        return {"version": __version__, "state": "unknown", "line": f"Exalt Engine {__version__}"}
+
+
 def _tells_update(fn: Any) -> Any:
     """For a tool whose dict result the build card (or the AI) shows: add the update notice to it (the card
     tools, and the tools a conversation usually starts with)."""
@@ -1201,6 +1212,15 @@ async def _run(fn, *args):
 # ---------------------------------------------------------------------------
 # Data tools
 # ---------------------------------------------------------------------------
+
+
+@mcp.tool(title="Exalt Engine version", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+async def get_version(ctx: Context) -> dict:
+    """Which version of Exalt Engine is running, and whether a newer one is out ("what version of Exalt Engine do I
+    have?", "is Exalt Engine up to date?"). Scores nothing. Tell the user `line`, and `how` when there is one. With
+    state "unknown" (the daily update check is off, offline or not done yet), say that you can't tell whether
+    it is the newest."""
+    return _version_status(ctx)
 
 
 @mcp.tool(title="List classes and ascendancies", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -5493,7 +5513,7 @@ async def start_wizard(
                    + _WIZARD_NO_FILL)
         else:
             how = _WIZARD_ASK
-        return {"wizard": "steps", "steps": _wizard_steps(avail), "how": how}
+        return {"wizard": "steps", "steps": _wizard_steps(avail), "how": how, "version_line": _version_status(ctx)["line"]}
     if _card_shown(ctx) and not no_card:
         raise ToolError("the user picks on the card: call start_wizard with no answers and wait for their message "
                         "(it names a plan_id). If they already told you what they want, skip the wizard and start "

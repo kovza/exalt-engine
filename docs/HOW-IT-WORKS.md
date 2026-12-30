@@ -99,6 +99,9 @@ Not sure what to ask for? Say so, or ask for "a strong build" and nothing more, 
 4. **Kind of build**: the strongest, meta or not (the default), something few people play, or an
    improved popular build. Then **Start**.
 
+The card's last line says which Exalt Engine is running, and whether it is up to date when the daily update
+check knows. You can also ask in the chat: "What version of Exalt Engine do I have?"
+
 In apps that show cards, the steps are buttons on a card, with the class portraits; **Start** sends
 a short message in your name, such as "Start my build with the Exalt Engine wizard: a new Sorceress
 build (Stormweaver), around Spark, ...", and the AI starts the run. Only your choices on the card start
