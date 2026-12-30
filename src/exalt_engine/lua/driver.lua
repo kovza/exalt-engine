@@ -882,7 +882,8 @@ local function collectSockets()
 end
 
 -- How an imported build's uniques rolled (build_format.py: unique_rolls), put on the uniques this build has. Only the numbers
--- are used: `line` picks which of the unique's own lines gets one. { { name, lines = how many got theirs } }, for the result.
+-- are used: `line` picks which of the unique's own lines gets one. For the result, those worn: { { name, lines = how many got
+-- theirs } }.
 local uniqueRolls = {}
 
 -- A line as the data export has it (export_data.lua): no colour codes, single spaces.
@@ -932,7 +933,7 @@ local function applyRolls(item, rolls, warnings)
 	end
 	if set > 0 then
 		item:BuildAndParseRaw()
-		uniqueRolls[#uniqueRolls + 1] = { name = item.title or item.name, lines = set }
+		uniqueRolls[#uniqueRolls + 1] = { name = item.title or item.name, lines = set, item = item }
 	end
 end
 
@@ -1015,6 +1016,7 @@ local function placeItems(warnings)
 	local added, addedIndex = pending.added, pending.index
 	-- Work out where each item ended up only after every item is placed.
 	local report = {}
+	local counts = {}
 	lastItems = {}
 	for n, item in ipairs(added) do
 		local equippedIn
@@ -1034,7 +1036,15 @@ local function placeItems(warnings)
 		end
 		report[#report + 1] = { name = item.name, slot = equippedIn }
 		lastItems[#lastItems + 1] = { index = addedIndex[n], item = item, slot = equippedIn }
+		counts[item] = equippedIn and not equippedIn:match("Swap")
 	end
+	local used = {}
+	for _, unique in ipairs(uniqueRolls) do
+		if counts[unique.item] then
+			used[#used + 1] = { name = unique.name, lines = unique.lines }
+		end
+	end
+	uniqueRolls = used
 	return report
 end
 

@@ -4752,8 +4752,8 @@ _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Build
               "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
               "runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, Voltaic Mark, "
               "Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls), so its Boss DPS may be damage per use, "
-              "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty, leave out quality or count "
-              "those buffs, and can't be "
+              "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty, leave out quality, count "
+              "those buffs or have an imported build's uniques at average rolls, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
@@ -4761,7 +4761,8 @@ _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path
             "common runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, "
             "Voltaic Mark, Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have, leave "
-            "sockets empty, leave out quality or count those buffs; start a new run to compare them with new builds")
+            "sockets empty, leave out quality, count those buffs or have an imported build's uniques at average "
+            "rolls; start a new run to compare them with new builds")
 
 
 def _untuned_note(run: Run, c: Any, a: Any) -> str:

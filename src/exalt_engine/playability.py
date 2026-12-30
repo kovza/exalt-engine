@@ -114,8 +114,9 @@ def unique_rolls_note(raw: Any) -> list[str]:
 
 def surrounded_note(metres: Any) -> list[str]:
     """When one enemy is enough for the character to be Surrounded, so the boss alone counts (lua/driver.lua surroundedByOne)."""
-    return [f"{SURROUNDED_BY_ONE}{n:g} metres, which is what makes this character Surrounded in a fight against it alone"] if (
-        n := _n(metres)) else []
+    if not isinstance(metres, (int, float)) or isinstance(metres, bool) or metres <= 0:
+        return []
+    return [f"{SURROUNDED_BY_ONE}{metres:g} metres, which is what makes this character Surrounded in a fight against it alone"]
 
 
 def needed_jewels(warnings: list[str] | None) -> list[str]:

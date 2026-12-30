@@ -291,7 +291,6 @@ class _Item:
     variants: list[str]
     selected_variant: int | None
     has_versions: bool
-    custom_rolls: bool
 
 
 def _first(props: dict[str, list[str]], key: str) -> str | None:
@@ -346,13 +345,8 @@ def _is_zero_line(line: str) -> bool:
 def _id_list(spec: str) -> set[int]:
     out: set[int] = set()
     for part in spec.split(","):
-        part = part.strip()
-        if "-" in part:
-            lo, _, hi = part.partition("-")
-            if lo.isdigit() and hi.isdigit():
-                out.update(range(int(lo), int(hi) + 1))
-        elif part.isdigit():
-            out.add(int(part))
+        if m := re.fullmatch(r"\s*([0-9]{1,4})(?:-([0-9]{1,4}))?\s*", part):  # (a real item has under 100)
+            out.update(range(int(m[1]), int(m[2] or m[1]) + 1))
     return out
 
 
@@ -411,7 +405,6 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
     saved_layout = any(_TAG.sub("", ln).startswith("Implicits:") for ln in lines[i:])
     markers: set[str] = set()
     implicit_count: int | None = None
-    custom_rolls = False
     mod_index = 0
     in_mods = False
     for ln in lines[i:]:
@@ -444,8 +437,6 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
         if mod is None:
             continue
         mod.implicit = implicit_count is not None and index < implicit_count or "implicit" in mod.flags
-        if mod.range is not None and abs(mod.range - 0.5) > 1e-6 and _RANGE.search(mod.text):
-            custom_rolls = True
         if mod.range is None and _RANGE.search(mod.text):
             mod.range = 0.5
         mod.raw = mod.text
@@ -462,7 +453,6 @@ def _parse_item(text: str, attrib_variant: str | None) -> _Item | None:
         variants=variants,
         selected_variant=selected if variants else None,
         has_versions=has_versions,
-        custom_rolls=custom_rolls,
     )
 
 
@@ -470,7 +460,7 @@ _ALT_VARIANTS = ("Selected Alt Variant", *(f"Selected Alt Variant {n}" for n in 
 
 
 def _chosen_lines(text: str, el: ET.Element) -> str:
-    """An item's text with only the lines its chosen version and variants have. Path of Building's own copy of a unique
+    """An item's text with only the lines its chosen version, variants and base have. Path of Building's own copy of a unique
     lists every one it can have (Item.lua CheckModLineVariant)."""
     lines = [ln.strip() for ln in (text or "").splitlines()]
     props: dict[str, list[str]] = {}
@@ -479,8 +469,10 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
         if colon and not ln.startswith("{"):
             props.setdefault(key.strip(), []).append(value.strip())
     versions, variants = len(props.get("Version", [])), len(props.get("Variant", []))
-    if not versions and not variants:
+    bases = len(props.get("Base Variant", []))
+    if not versions and not variants and not bases:
         return text
+    base = _int(_first(props, "Selected Base Variant"), 1)
     version = _int(_first(props, "Selected Version"), versions) or versions
     picked = {_int(el.get("variant"), 0) or _int(_first(props, "Selected Variant"), variants) or variants}
     for i, key in enumerate(_ALT_VARIANTS, start=1):
@@ -491,6 +483,8 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
     def active(line: str) -> bool:
         tags = dict(_TAG.findall(line)) if line.startswith("{") else {}
         own = _id_list(tags["variant"]) if "variant" in tags else None
+        if bases and "base" in tags and base not in _id_list(tags["base"]):
+            return False
         if "version" in tags and version not in _id_list(tags["version"]):
             return False
         if "group" in tags:
@@ -498,7 +492,7 @@ def _chosen_lines(text: str, el: ET.Element) -> str:
         return own is None or bool(own & picked)
 
     drop = ("Variant:", "Version:", "Selected V", "Selected Alt V", "Has Alt V")
-    kept = [re.sub(r"\{(?:variant|version|group):[^}]*\}", "", ln) for ln in lines if not ln.startswith(drop) and active(ln)]
+    kept = [re.sub(r"\{(?:variant|version|group|base):[^}]*\}", "", ln) for ln in lines if not ln.startswith(drop) and active(ln)]
     return "\n".join(kept)
 
 
@@ -565,11 +559,17 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
 # Lines of a unique that aren't its own rolls
 _NOT_ITS_ROLLS = {"enchant", "rune", "disabled", "crafted", "custom", "fractured", "desecrated", "mutated"}
 _WRAPPED = 3  # lines of a code one line of a unique can take
+_MAX_LINES = 64  # lines of a unique looked through for its rolls
 
 
 def _singular(text: str) -> str:
     """Words without a plural's "s": the game writes "2 Charm Slots" for "(1-2) Charm Slot"."""
     return re.sub(r"\b([A-Za-z]{3,})s\b", r"\1", text)
+
+
+def _words(line: str) -> str:
+    """A line's words, whatever its numbers."""
+    return _singular(re.sub(r"[+-]?\d+(?:\.\d+)?", "#", re.sub(r"[+-]?\(-?[\d.]+--?[\d.]+\)", "#", " ".join(line.split()))))
 
 
 @cache
@@ -585,16 +585,16 @@ def _written_out(line: str) -> tuple[re.Pattern[str], tuple[tuple[float, float],
     return re.compile(pattern + re.escape(line[end:])), tuple(ranges)
 
 
-def _how_it_rolled(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> tuple[float, bool, list[int]] | None:
-    """How `line` of a unique (with its ranges) rolled on the item whose `lines` these are: 0 to 1, whether it had to be brought
-    back into the range, and which of them it took (a long line can be on more than one). With a range tag the number is the
-    tag's; `plain`: written out, it's worked out from the numbers (their mean, as Path of Building has one for the line).
-    `raised`: the item has a catalyst, so a number written out without the line's tags can be raised already: not used."""
+def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> list[tuple[float, float, list[int]]]:
+    """Where `line` of a unique (with its ranges) can be on the item whose `lines` these are: how far outside its range the
+    number is (0: inside; 1: a whole range away), the roll, 0 to 1, and which of the lines it takes (a long one can be on more
+    than one). With a range tag the number is the tag's; `plain`: written out, it's worked out from the numbers (their mean, as
+    Path of Building has one for the line). `raised`: the item has a catalyst, so a number written out without the line's tags
+    can be raised already: not used."""
+    out = []
     for i in range(len(lines)):
-        for n in range(1, _WRAPPED + 1):
+        for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
             part = lines[i:i + n]
-            if len(part) < n:
-                break
             text = " ".join(" ".join(m.raw for m in part).split())
             if text == line:
                 if plain or part[0].range is None or not math.isfinite(part[0].range):
@@ -605,8 +605,9 @@ def _how_it_rolled(line: str, lines: list[_ModLine], plain: bool, raised: bool =
             else:
                 continue
             kept = [min(1.0, max(0.0, r)) for r in rolls]
-            return round(sum(kept) / len(kept), 6), any(abs(a - b) > 1e-6 for a, b in zip(kept, rolls)), list(range(i, i + n))
-    return None
+            outside = max(abs(a - b) for a, b in zip(kept, rolls))
+            out.append((outside if outside > 1e-6 else 0.0, round(sum(kept) / len(kept), 6), list(range(i, i + n))))
+    return out
 
 
 def _resolve_magic_base(name: str) -> str | None:
@@ -1286,8 +1287,8 @@ class _Importer:
         extra = sorted({f for m in item.lines for f in m.flags} & {"enchant", "crafted", "fractured", "desecrated", "mutated", "custom"})
         corrupted = bool(item.markers & {"Corrupted", "Twice Corrupted"}) or any(m.scale != 1 for m in item.lines)
         if extra or corrupted:
-            what = ", ".join(extra + (["corruption"] if corrupted else []))
-            self.warn(f"unique '{name}': its {what} lines are not kept (a unique is imported by name)")
+            what = ([f"its {', '.join(extra)} lines"] if extra else []) + (["what corruption gave it"] if corrupted else [])
+            self.warn(f"unique '{name}': not kept: {' and '.join(what)} (a unique is imported by name)")
         quality = _int(_first(item.props, "Quality"), 20)
         if quality != 20:
             self.warn(f"unique '{name}': quality {quality}% becomes 20% (PoB's default for uniques)")
@@ -1299,22 +1300,36 @@ class _Importer:
         known = _uniques()[_loose(name)]
         self.unique_rolls.pop(slot, None)  # (a code with a slot twice: the last piece is worn)
         rolling = [x for x in (*known.get("implicits", []), *known.get("mods", [])) if _RANGE.search(x) and len(x) <= MAX_MOD_CHARS]
-        lines = [m for m in item.lines if not m.flags & _NOT_ITS_ROLLS]
+        lines = [m for m in item.lines if not m.flags & _NOT_ITS_ROLLS][:_MAX_LINES]
+        taken: set[int] = set()
+        for fixed in (*known.get("implicits", []), *known.get("mods", [])):  # one that doesn't roll can have the same words
+            if not _RANGE.search(fixed):
+                taken.update([k for k, m in enumerate(lines) if k not in taken and m.raw == fixed][:1])
         found: dict[int, float] = {}
         moved = []
         for plain in (False, True):
-            for i, line in enumerate(rolling):
-                if i in found or (got := _how_it_rolled(line, lines, plain, "Catalyst" in item.props)) is None:
-                    continue
-                found[i], outside, used = got
-                lines = [m for k, m in enumerate(lines) if k not in used]
-                if outside:
-                    moved.append(line)
+            # those inside their range first, then the nearest to it
+            can = [(outside, i, used, roll) for i, line in enumerate(rolling) if i not in found
+                   for outside, roll, used in _rolls_of(line, lines, plain, "Catalyst" in item.props)]
+            for outside, i, used, roll in sorted(can):
+                if i not in found and not taken.intersection(used):
+                    found[i] = roll
+                    taken.update(used)
+                    if outside:
+                        moved.append(rolling[i])
         said = lambda xs: "; ".join(f"'{x[:80]}'" for x in xs[:3]) + (f" and {len(xs) - 3} more" if len(xs) > 3 else "")  # noqa: E731
         if moved:
             self.warn(f"unique '{name}': a roll outside its range counts as the nearest end of it: {said(moved)}")
         if missing := [x for i, x in enumerate(rolling) if i not in found]:
-            self.warn(f"unique '{name}': these lines have average rolls, as the code doesn't have them like this: {said(missing)}")
+            self.warn(f"unique '{name}': the import's version of it has these lines, which the code's doesn't have like this (another "
+                      f"version of the unique, or another range), so they count at average rolls: {said(missing)}")
+        words = {_words(x) for x in (*known.get("implicits", []), *known.get("mods", []))}
+        for i in range(len(lines)):
+            for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
+                if _words(" ".join(m.raw for m in lines[i:i + n])) in words:
+                    taken.update(range(i, i + n))
+        if extra := [m.text for k, m in enumerate(lines) if k not in taken and not _is_zero_line(m.text)]:
+            self.warn(f"unique '{name}': these lines of the code's aren't in the import's version of it and are left out: {said(extra)}")
         if found:
             self.unique_rolls[slot] = {"unique": name, "slot": slot, "rolls": [
                 {"line": rolling[i], "roll": found[i]} for i in sorted(found)][:MAX_UNIQUE_ROLLS]}

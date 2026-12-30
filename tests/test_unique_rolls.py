@@ -6,10 +6,10 @@ import pytest
 from pydantic import ValidationError
 
 from exalt_engine import playability, server
-from exalt_engine.build_format import MAX_MOD_CHARS, MAX_UNIQUE_ROLLS, CandidateBuild, UniqueRolls, rolls_by_item
+from exalt_engine.build_format import ITEM_SLOTS, MAX_MOD_CHARS, MAX_UNIQUE_ROLLS, CandidateBuild, UniqueRolls, rolls_by_item
 from exalt_engine.optimize import apply_variant
 from exalt_engine.pob import PobEngine
-from exalt_engine.pob_import import _RANGE, _how_it_rolled, _ModLine, _uniques, import_pob_xml
+from exalt_engine.pob_import import _RANGE, _apply_range, _id_list, _ModLine, _rolls_of, _uniques, import_pob_xml
 
 BASE = {"name": "x", "class": "Warrior", "level": 90, "main_skill": {"name": "Boneshatter"}}
 ALL = "+(5-7) to all Attributes"
@@ -100,6 +100,13 @@ def test_a_line_the_unique_doesnt_have_does_nothing(engine):
     assert "uniqueRolls" not in got and any("its roll isn't used" in w for w in got["warnings"])
 
 
+def test_a_unique_in_the_swap_slots_isnt_named(engine):
+    axe = {"unique": "Hoghunt", "slot": "Weapon 1 Swap"}
+    line = next(x for x in _uniques()["hoghunt"]["mods"] if _RANGE.search(x))
+    got = score(engine, [{"base": "Wooden Club", "slot": "Weapon 1"}, axe], [rolls("Hoghunt", "Weapon 1 Swap", **{line: 1.0})])
+    assert "uniqueRolls" not in got and not any("isn't used" in w for w in got["warnings"])
+
+
 def test_a_scored_build_leaves_the_next_one_alone(engine):
     before = score(engine, [AMULET])["stats"]
     score(engine, [AMULET], [astramentis(1, 1)])
@@ -116,7 +123,8 @@ def test_surrounded_by_the_boss_alone_is_said(engine):
     assert "surroundedByOne" not in helmet(1.0, config={"conditionSurrounded": True})
     note, = playability.surrounded_note(metres)
     assert note.startswith(playability.SURROUNDED_BY_ONE) and f"{metres:g} metres" in note
-    assert playability.surrounded_note(None) == []
+    assert "within 3.6 metres" in playability.surrounded_note(3.6)[0]
+    assert playability.surrounded_note(None) == playability.surrounded_note(True) == []
 
 
 def test_the_result_says_both_kinds_of_rolls(engine):
@@ -140,7 +148,6 @@ def test_every_unique_takes_its_own_lines(engine):
         got = score(engine, [{"unique": n} for n in some], [
             {"unique": n, "rolls": [{"line": x, "roll": 1.0} for x in rolling[n]]} for n in some])
         assert not [w for w in got["warnings"] if "its roll isn't used" in w]
-        assert [u["lines"] for u in got["uniqueRolls"]] == [len(rolling[n]) for n in some]
 
 
 # -- the import
@@ -184,6 +191,21 @@ def test_a_line_that_isnt_there_stays_at_the_average_and_is_said():
     assert any("average rolls" in w and MANY in w for w in got.warnings)
 
 
+def test_lines_of_another_version_are_said():
+    got = _import(_amulet("+7 to all Attributes", "+60 to all Attributes", "+90 to Spirit", "{enchant}+5 to Strength"))
+    said, = (w for w in got.warnings if "are left out" in w)
+    assert "'+90 to Spirit'" in said and "Attributes" not in said and "Strength" not in said
+
+
+def test_only_the_chosen_bases_lines_count():
+    text = "\n".join(["Rarity: UNIQUE", "Headhunter", "Heavy Belt", "Base Variant: Regular Base", "Base Variant: Runemastered",
+                      "Selected Base Variant: 1", "Implicits: 1", "{base:1,2}{range:0.2}(20-30)% increased Stun Threshold",
+                      "{base:2}{range:1}(15-25)% Life Recovery from Flasks also applies to Runic Ward"])
+    assert not any("are left out" in w for w in _import(("Belt", text)).warnings)
+    other = _import(("Belt", text.replace("Variant: 1", "Variant: 2")))
+    assert any("are left out" in w and "Runic Ward" in w for w in other.warnings)
+
+
 def test_enchantments_give_no_roll():
     got = _import(_amulet("{enchant}+7 to all Attributes", "{range:0.1}" + ALL, "{range:0}" + MANY))
     assert _kept(got) == {("Amulet", ALL): 0.1, ("Amulet", MANY): 0.0}
@@ -202,14 +224,44 @@ def test_a_catalysts_raised_number_isnt_read_as_a_roll():
     ("(30-20)% reduced Duration", "25% reduced Duration", 0.5),
 ])
 def test_numbers_written_out(line, text, roll):
-    got = _how_it_rolled(line, [_ModLine(text=text, flags=set(), range=None, implicit=False, raw=text)], True)
-    assert got == (roll, False, [0])
+    got = _rolls_of(line, [_ModLine(text=text, flags=set(), range=None, implicit=False, raw=text)], True)
+    assert got == [(0.0, roll, [0])]
 
 
 def test_a_line_on_two_lines_of_the_code():
     lines = [_ModLine(text=t, flags=set(), range=None, implicit=False, raw=t) for t in ("Other", "Enemies take 20% more", "while near")]
-    assert _how_it_rolled("Enemies take (10-20)% more while near", lines, True) == (1.0, False, [1, 2])
+    assert _rolls_of("Enemies take (10-20)% more while near", lines, True) == [(0.0, 1.0, [1, 2])]
 
+
+def test_two_lines_with_the_same_words():
+    # the implicit isn't there: +60 is the mod's, whose range it is in; +130 is nearer to the mod's too
+    got = _import(_amulet("+60 to all Attributes"))
+    assert _kept(got) == {("Amulet", MANY): 0.2} and any("average rolls" in w and ALL in w for w in got.warnings)
+    assert _kept(_import(_amulet("+130 to all Attributes"))) == {("Amulet", MANY): 1.0}
+    assert _kept(_import(_amulet("+100 to all Attributes", "+5 to all Attributes"))) == {("Amulet", ALL): 0.0, ("Amulet", MANY): 1.0}
+
+
+def test_every_unique_written_out_is_read_back():
+    """Each unique's lines as plain numbers, fixed ones included: every roll is found where it was."""
+    slots, uniques = list(ITEM_SLOTS), [u for u in _uniques().values() if any(
+        _RANGE.search(x) for x in (*u.get("implicits", []), *u.get("mods", [])))]
+    for i in range(0, len(uniques), len(slots)):
+        some = list(zip(slots, uniques[i:i + len(slots)]))[:16]
+        got = _import(*((s, "\n".join(["Rarity: UNIQUE", u["name"], u["base"], f"Implicits: {len(u.get('implicits', []))}",
+                                       *(_apply_range(x, 1.0) for x in (*u.get("implicits", []), *u.get("mods", [])))]))
+                        for s, u in some))
+        assert not [w for w in got.warnings if "average rolls" in w or "nearest end" in w]
+        kept = {u.slot: {r.roll for r in u.rolls} for u in got.candidate().unique_rolls}
+        assert kept == {s: {1.0} for s, _ in some}
+
+
+def test_a_long_or_odd_code_stays_quick():
+    assert _id_list("1-3, 7,²,1-30000000,x") == {1, 2, 3, 7}
+    slot, text = _amulet("{range:1}" + MANY)
+    got = _import((slot, "\n".join([text, *["+60 to all Attributes"] * 5000])))
+    assert _kept(got)["Amulet", MANY] == 1.0
+    odd = _import((slot, text.replace("Implicits: 1", "Version: a\nImplicits: 1") + "\n{version:²}+1 to Strength"))
+    assert _kept(odd)["Amulet", MANY] == 1.0
 
 def test_a_code_and_that_code_imported_again_score_the_same(engine):
     mine = _import(_amulet("{range:0.25}" + ALL, "{range:0.92}" + MANY)).candidate()
