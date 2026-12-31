@@ -63,17 +63,18 @@ calculations, so check a build in Path of Building before you spend currency on 
   used: lines it has that yours doesn't still count, at average rolls where they roll, and lines only yours has
   are left out). The import says each of these. (Scoring or saving a build outside a tuning run takes the rolls,
   lines and Legacies it is sent.)
-- Some uniques drop with different lines: Morior Invictus, Loreweave, Grip of Kulemak, The Unborn Lich, The
-  Watcher in the Dark, Atziri's Splendour, The Fallen Formation, Sunsplinter, Serpent's Egg, Byrnabas,
-  Cursecarver, Guiding Palm, Darkness Enthroned and The Vertex. An imported one keeps its own, on every build of
-  the run that uses the same unique. A line that can't be found on it counts nothing, and the import says how
-  many; when none can be found it has Path of Building's default lines, and the import says so. One that isn't
-  imported has the default lines, and the result says which; the engine never picks them. The Unborn Lich
-  hasn't been checked against a real staff. Path of Building can read two of Loreweave's lines as one (Fire Damage
-  instead of Physical Damage from Bleeding, and Curses that affect Hexproof Enemies), so the result can show both or
-  neither for a piece that has one, and a code from Path of Building can have the first in place of the second. The numbers of The Unborn Lich's hidden lines, written without
-  their ranges, count at average rolls, as the staff itself raises them. The Watcher in the Dark's hidden line is
-  treated the same way.
+- Some uniques drop with different lines: Morior Invictus, Loreweave, Grip of Kulemak, The Unborn Lich,
+  The Watcher in the Dark, Atziri's Splendour, The Fallen Formation, Sunsplinter, Serpent's Egg,
+  Byrnabas, Cursecarver, Guiding Palm, Darkness Enthroned and The Vertex. An imported one keeps its own,
+  on every build of the run that uses the same unique. A line that can't be found on it counts nothing,
+  and the import says how many; when none can be found it has Path of Building's default lines, and the
+  import says so. One that isn't imported has the default lines, and the result says which; the engine
+  never picks them. The Unborn Lich hasn't been checked against a real staff. Path of Building can read
+  two of Loreweave's lines as one (Fire Damage instead of Physical Damage from Bleeding, and Curses that
+  affect Hexproof Enemies), so the result can show both or neither for a piece that has one, and a code
+  from Path of Building can leave out the second. The numbers of The Unborn Lich's hidden lines, written
+  without their ranges, count at average rolls, as the staff itself raises them. The Watcher in the
+  Dark's hidden line is treated the same way.
 - An imported Mageblood keeps its own four Legacies, on every build of the run that uses the belt; if
   the four can't be read, it has the default four and the import says so. A belt that isn't
   imported has Path of Building's default four (Amethyst, Basalt, Bismuth and Diamond), and the result says so; the
