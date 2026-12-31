@@ -271,6 +271,8 @@ def test_a_code_with_one_item_in_many_slots_stays_quick(monkeypatch):
     got = _import(*[("Body Armour", text)] * 40)  # forty items, one slot
     assert len(calls) == len(got.build["items"]) == 16
     calls.clear()
+    got = _import(*[("Body Armour", text + "\nUnidentified")] * 40)
+    assert calls == [] and got.build["items"] == [] and not any("of the lines" in w or "can't be told" in w for w in got.warnings)
     same = import_pob_xml('<PathOfBuilding2><Build level="90" className="Witch" ascendClassName="None" mainSocketGroup="1"/>'
                           '<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1">'
                           '<Gem nameSpec="Fireball" skillId="FireballPlayer" level="20" enabled="true"/></Skill></SkillSet></Skills>'

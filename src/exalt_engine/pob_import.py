@@ -1322,7 +1322,8 @@ class _Importer:
             chosen = _parse_item(_chosen_lines(el.text or "", el), None) or parsed
             if choices := _uniques().get(_loose(parsed.name), {}).get("legacies") if parsed.rarity in ("UNIQUE", "RELIC") else None:
                 parsed.legacies = chosen.legacies = _belt_legacies(el.text or "", el, chosen.lines, choices)
-            if choices := _uniques().get(_loose(parsed.name), {}).get("picks") if parsed.rarity in ("UNIQUE", "RELIC") else None:
+            if choices := _uniques().get(_loose(parsed.name), {}).get("picks") if (  # (_item_spec doesn't keep one that isn't identified)
+                    parsed.rarity in ("UNIQUE", "RELIC") and "Unidentified" not in parsed.markers) else None:
                 if item_id not in picks:
                     picks[item_id] = _own_picks(chosen.lines, choices)
                 known = picks[item_id]
