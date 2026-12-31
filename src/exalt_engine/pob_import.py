@@ -715,9 +715,22 @@ def _width(lines: list[str]) -> float:
     return sum(abs(hi - lo) for x in lines for lo, hi in _written_out(x)[1])
 
 
-def _own_picks(lines: list[_ModLine], choices: list[dict]) -> tuple[list[str], int] | None:
+def _said_picks(text: str, el: ET.Element) -> set[str]:
+    """The choices Path of Building's own copy of a unique says it has, by name. Only to choose between lines that fit equally: it can
+    put a line of another choice with one of these (it reads two rows as one)."""
+    props: dict[str, list[str]] = {}
+    for ln in (text or "").splitlines():
+        key, colon, value = ln.strip().partition(":")
+        if colon:
+            props.setdefault(key, []).append(value.strip())
+    names = props.get("Variant", [])
+    return {names[n - 1] for n in _selections(props, el) if n and 1 <= n <= len(names)} if names else set()
+
+
+def _own_picks(lines: list[_ModLine], choices: list[dict], said: Collection[str] = ()) -> tuple[list[str], int] | None:
     """Which of the lines a unique can have (data/uniques.json: picks) the item with these `lines` has, by name in the order of the
-    data ("None" for one that isn't there), and how many it should have more. None when it has none of them."""
+    data ("None" for one that isn't there), and how many it should have more. None when it has none of them. `said`: those
+    the code names (_said_picks), before others that fit as well."""
     lines = _own_text([m for m in lines if not m.flags & (_NOT_ITS_ROLLS - {"desecrated"})])
     texts = _texts(lines)
     places = {x: _where(x, texts) for choice in choices for option in choice["from"] for x in option["lines"]}
@@ -745,7 +758,7 @@ def _own_picks(lines: list[_ModLine], choices: list[dict]) -> tuple[list[str], i
                 off = max(off, at[0])
             else:
                 # one with a single place to go first (The Unborn Lich: a line can be its third or its fourth)
-                key = (off, homes[name], -len(need), _width(need), -i, c)
+                key = (off, name not in said, homes[name], -len(need), _width(need), -i, c)
                 if best is None or key < best[0]:
                     best = key, c, name, used
         if best is None:
@@ -1326,7 +1339,7 @@ class _Importer:
             if choices := _uniques().get(_loose(parsed.name), {}).get("picks") if (  # (_item_spec doesn't keep one that isn't identified)
                     parsed.rarity in ("UNIQUE", "RELIC") and "Unidentified" not in parsed.markers) else None:
                 if item_id not in picks:
-                    picks[item_id] = _own_picks(chosen.lines, choices)
+                    picks[item_id] = _own_picks(chosen.lines, choices, _said_picks(el.text or "", el))
                 known = picks[item_id]
                 parsed.picks = chosen.picks = known and known[0]
                 if known is None:

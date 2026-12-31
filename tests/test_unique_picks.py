@@ -212,6 +212,17 @@ def test_every_choice_takes_its_rolls(engine):
             assert not [w for w in got["warnings"] if "its roll isn't used" in w or "can't have these" in w], picks
 
 
+def test_two_lines_read_as_one_take_no_others_place(engine):
+    """Path of Building puts Veilpiercer 3's row under Blistering Bond 1's number: four lines for three places."""
+    for picks in (["Blistering Bond 1", "Kulemak 13", "Mings Heart 1"], ["Mings Heart 1", "Glowswarm 1", "Blistering Bond 1"], ["Blistering Bond 1", "Kulemak 13", "Veilpiercer 3"]):
+        got = score(engine, "Loreweave", picks)
+        again = import_pob_xml(got["xml"])
+        if "Veilpiercer 3" not in picks:
+            assert sorted(kept(again)[0]) == sorted(picks)
+        assert "Kulemak 13" in kept(again)[0] or "Kulemak 13" not in picks
+        assert engine.score(again.candidate().to_driver())["stats"]["CombinedDPS"] == got["stats"]["CombinedDPS"]
+
+
 def test_two_wrapped_lines_with_the_same_end():
     rest = "enemy affected by Abyssal Wasting"
     starts = ["10% chance to revive one of your Persistent Minions when you kill an", "15% chance to gain Onslaught for 3 seconds when you kill an"]
