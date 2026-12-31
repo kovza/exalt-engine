@@ -83,7 +83,7 @@ Lead with the honest number: the answer's Boss DPS as scored, and one line on wh
 tag's "up to" figure goes beside the number, never in its place; then the rest. Every concept follows the same gear rules (rares at item level 82 with
 mid rolls and 20% quality, uniques at average rolls), not the same items; a run started from an imported build
 also keeps that build's own tree jewels and corrupted gems, as rolled, where a version can use them, the kinds of
-catalyst on its amulet and rings, and the rolls of its uniques on any build that uses the same ones.
+catalyst on its amulet and rings, and the rolls and lines of its uniques on any build that uses the same ones.
 Tell the user what they can do in plain words ("I can make a sturdier version", "I can save it"), never the names
 of tools or fields. When a check came back incomplete (complete: false), say its tell_user line and move on.
 The goal is maximum damage against a Pinnacle boss; defenses are always shown, not optimized. If the user wants
@@ -805,6 +805,7 @@ def _summarise(result: dict[str, Any]) -> dict[str, Any]:
     summary["warnings"] += [playability.path_jewel_note(j) for j in jewels if j.get("equipped")] + unused
     summary["warnings"] += playability.tree_jewel_notes(result.get("treeJewels")) + playability.catalyst_note(result.get("catalysts"))
     summary["warnings"] += playability.unique_rolls_note(result.get("uniqueRolls")) + playability.legacies_note(result.get("legacies"))
+    summary["warnings"] += playability.picks_note(result.get("uniquePicks"))
     summary["warnings"] += playability.surrounded_note(result.get("surroundedByOne"))
     found = playability.problems(summary, result.get("playability"))
     summary["playability"] = {"playable": not found, "problems": found}
@@ -1438,7 +1439,7 @@ async def import_pob_code(
         raise ToolError(f"could not import this PoB code: {exc}") from exc
     result = await _with_working_totem(result)
     out = {"build": _compact(result.build), "summary": result.summary, "warnings": result.warnings}
-    out["note"] = ("Uniques keep their rolls and rares their mods, but not what corruption or enchantments gave a unique, and rare weapons and armour count at 20% "
+    out["note"] = ("Uniques keep their rolls and own lines and rares their mods, but not what corruption or enchantments gave a unique, and rare weapons and armour count at 20% "
                    "quality (wands, staves and sceptres have none here). Its tree jewels, corrupted gems and catalysts are kept as they are, "
                    "but not everything can be, so the imported build often scores below the original; the warnings list what changed.")
     if minion := await _uncounted_minion(result.build):
@@ -3307,7 +3308,7 @@ async def start_tuning_run(
     if imported is not None:
         # a popular build is scored on one weapon set, as every build the engine writes: weapon-set data is the
         # user's own imported build's only (improve). Its tree still needs its path jewels, and its totem, its other
-        # tree jewels, its catalysts, its corrupted gems and its uniques' rolls stay.
+        # tree jewels, its catalysts, its corrupted gems and its uniques' rolls and lines stay.
         run.starter_build = _compact(CandidateBuild.model_validate(imported.build).without_import_only(
             only_sets=True).model_dump(by_alias=True, mode="json"))
     elif own is not None:
@@ -3412,7 +3413,7 @@ async def _own_build(code: str | None, build: CandidateBuild | None, build_id: s
             raise ToolError(f"original_build: {exc}; fix it before starting the run") from exc
         dropped = [_totem_dropped(build)] if build.main_skill.totem else []
         sent = build
-        build = build.without_import_only()  # weapon-set data, tree jewels, catalysts, corrupted gems, uniques' rolls and a totem come only from a code
+        build = build.without_import_only()  # weapon-set data, tree jewels, catalysts, corrupted gems, uniques' rolls and lines and a totem come only from a code
         return _OwnBuild(build.model_dump(by_alias=True, mode="json"), dropped + _import_only_dropped(sent, build), "description")
     from . import pob_import
 
@@ -3837,7 +3838,7 @@ def _shown_warnings(warnings: list[str]) -> list[str]:
         if w.startswith(PATH_JEWEL_LOST):
             return 0
         if w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED, playability.UNIQUE_ROLLS_USED,
-                         playability.LEGACIES_OWN, playability.LEGACIES_DEFAULT, playability.SURROUNDED_BY_ONE)) or playability.says_tree_jewels(w):
+                         playability.LEGACIES_OWN, playability.LEGACIES_DEFAULT, playability.PICKS_OWN, playability.PICKS_DEFAULT, playability.SURROUNDED_BY_ONE)) or playability.says_tree_jewels(w):
             return 1
         return 2 if w.startswith((_MASTERY_NOTE, _BARRAGE_NOTE, *_LEFT_OUT_NOTES)) else 3 if w.startswith("tree jewel") else 4  # (3: one jewel's lines)
 
@@ -3848,7 +3849,7 @@ def _import_only_dropped(sent: CandidateBuild, build: CandidateBuild) -> list[st
     """What a build was sent with that this run can't give it: only a run started from an imported build has them."""
     lost = ([what for what, was, now in (("tree jewels", sent.tree_jewels, build.tree_jewels),
                                          ("catalysts", sent.catalysts, build.catalysts),
-                                         ("uniques' rolls" + (" (and Legacies)" if any(r.legacies for r in sent.unique_rolls) else ""),
+                                         ("uniques' rolls" + (" (and Legacies)" if any(r.legacies for r in sent.unique_rolls) else "") + (" and own lines" if any(r.picks for r in sent.unique_rolls) else ""),
                                           any(rolls_by_item(sent.items, sent.unique_rolls)), build.unique_rolls),
                                          ("gem corruption", _corrupted_gems(sent), _corrupted_gems(build))) if was and not now])
     return [f"its {' and '.join(lost)} left out: a run keeps them only when it starts from the Path of Building code of "
@@ -4582,7 +4583,7 @@ def _assumptions(enabled: list[dict[str, Any]], main: dict[str, Any] | None, res
     out = [playability.LEAGUE_POINT_NOTE] if playability.LEAGUE_POINT_NOTE in (warnings or []) else []
     out += [w for w in warnings or [] if playability.needed_jewels([w]) or playability.says_tree_jewels(w)
             or w.startswith((_GEM_GONE, _JEWELS_NOT_PICKED, _CATALYSTS_NOT_PICKED, playability.CATALYSTS_USED, playability.UNIQUE_ROLLS_USED,
-                         playability.LEGACIES_OWN, playability.LEGACIES_DEFAULT, playability.SURROUNDED_BY_ONE, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE, *_LEFT_OUT_NOTES))]
+                         playability.LEGACIES_OWN, playability.LEGACIES_DEFAULT, playability.PICKS_OWN, playability.PICKS_DEFAULT, playability.SURROUNDED_BY_ONE, _UNCOUNTED, _TOTEM_NOTE, _BARRAGE_NOTE, _MASTERY_NOTE, *_LEFT_OUT_NOTES))]
     for x in enabled or []:
         label = str(x.get("label") or x.get("key") or "a condition")
         value = x.get("value")
@@ -4792,18 +4793,18 @@ _OLD_SCORE = ("Saved before Exalt Engine's current scoring (skills Path of Build
               "made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain makes it "
               "unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with common "
               "runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, Voltaic Mark, "
-              "Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls, with a Mageblood's own Legacies), so its Boss DPS may be damage per use, "
+              "Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls and with their own lines, a Mageblood's Legacies included), so its Boss DPS may be damage per use, "
               "count all of Worldcutter's stages, need mana it doesn't have, leave sockets empty, leave out quality, count "
-              "those buffs or have an imported build's uniques at average rolls, and can't be "
+              "those buffs or have an imported build's uniques at average rolls or with default lines, and can't be "
               "compared with new builds; score it again to compare")
 _OLD_RUN = ("This run started before Exalt Engine's current scoring (skills Path of Building shows per use, such as "
             "Leap Slam, made per second; Worldcutter ranked at one stage; a mana cost the build may not sustain "
             "makes it unverified; a skill used by a totem scored as one totem's, with its mana; every socket filled with "
             "common runes by one rule; rare weapons and armour at 20% quality; the buffs of Freezing Mark, "
-            "Voltaic Mark, Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls, with a Mageblood's own Legacies), so some of its Boss DPS numbers "
+            "Voltaic Mark, Mana Tempest and Mana Battery left out; an imported build's uniques at their own rolls and with their own lines, a Mageblood's Legacies included), so some of its Boss DPS numbers "
             "may be damage per use, count all of Worldcutter's stages, need mana the build doesn't have, leave "
             "sockets empty, leave out quality, count those buffs or have an imported build's uniques at average "
-            "rolls; start a new run to compare them with new builds")
+            "rolls or with default lines; start a new run to compare them with new builds")
 
 
 def _untuned_note(run: Run, c: Any, a: Any) -> str:

@@ -36,6 +36,8 @@ CATALYSTS_USED = "Assumes: an imported build's catalysts, "
 UNIQUE_ROLLS_USED = "Assumes: the imported build's own rolls on "
 LEGACIES_OWN = "Assumes: the imported build's own Legacies on Mageblood: "
 LEGACIES_DEFAULT = "Assumes: a Mageblood with the Legacies of "
+PICKS_OWN = "Assumes: the imported build's own lines on "
+PICKS_DEFAULT = "Assumes: Path of Building's default lines on "
 SURROUNDED_BY_ONE = "Assumes: the boss is within "
 PATH_JEWEL_NOTE = "Assumes: a "  # starts the note about a jewel the build's tree needs (path_jewel_note)
 POB_TOO_MANY_POINTS = "You have too many passive points allocated"  # PoB's own warning, at level 100 (Build.lua)
@@ -124,6 +126,24 @@ def legacies_note(raw: Any) -> list[str]:
     if raw.get("own"):
         return [LEGACIES_OWN + ", ".join(each)]
     return [f"{LEGACIES_DEFAULT}{', '.join(each[:-1])} and {each[-1]} (Path of Building's default; a real belt has four at random)"]
+
+
+_PICKS_BY_LINE = {"Loreweave", "Grip of Kulemak"}  # Path of Building's names for their choices say nothing ("Glowswarm 1")
+
+
+def picks_note(raw: Any) -> list[str]:
+    """Which lines the uniques that can have different ones have (lua/unique_picks.lua): the imported build's own, or the default."""
+    out = []
+    for start, own in ((PICKS_OWN, True), (PICKS_DEFAULT, False)):
+        each = []
+        for u in raw if isinstance(raw, list) else []:
+            if isinstance(u, dict) and bool(u.get("own")) == own:
+                by_line = u.get("name") in _PICKS_BY_LINE
+                names = [str(x)[:160] for x in u.get("lines" if by_line else "picks") or [] if x not in ("Current", "None") and (len(u.get("picks") or []) == 1 or not str(x).startswith("Pre "))]
+                each.append(f"{str(u.get('name'))[:60]} ({('; ' if by_line else ', ').join(names) or 'none'})")
+        if each:
+            out.append(start + " and ".join(each) + ("" if own else "; a real one can have others"))
+    return out
 
 
 def surrounded_note(metres: Any) -> list[str]:

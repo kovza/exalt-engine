@@ -253,7 +253,10 @@ def test_two_lines_with_the_same_words():
 
 def test_every_unique_written_out_is_read_back():
     """Each unique's lines as plain numbers, fixed ones included: every roll is found where it was."""
-    slots, uniques = list(ITEM_SLOTS), [u for u in _uniques().values() if any(
+    # (but not those the item itself raises: their numbers aren't the rolls)
+    raised = {u["name"] for u in _uniques().values() if any(x.get("desecrated") for c in u.get("picks") or [] for x in c["from"])}
+    assert raised == {"The Unborn Lich", "The Watcher in the Dark"}
+    slots, uniques = list(ITEM_SLOTS), [u for u in _uniques().values() if u["name"] not in raised and any(
         _RANGE.search(x) for x in (*u.get("implicits", []), *u.get("mods", [])))]
     for i in range(0, len(uniques), len(slots)):
         some = list(zip(slots, uniques[i:i + len(slots)]))[:16]

@@ -29,6 +29,7 @@ local catalyst = require("catalyst")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
 local conditionalBuffs = require("conditional_buffs")
+local uniquePicks = require("unique_picks")
 
 -- Make per-use skills' Boss DPS per second (see per_second.lua), and check every calculation's mana
 -- sustain (mana_sustain.lua); leave out the buffs a build has only some of the time (conditional_buffs.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
@@ -716,7 +717,7 @@ local function unparsedMods(item)
 	local lines = {}
 	for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {}, item.runeModLines or {} }) do
 		for _, modLine in ipairs(list) do
-			if modLine.extra then
+			if modLine.extra and not modLine.disabled and item:CheckModLineVariant(modLine) then
 				lines[#lines + 1] = modLine.line
 			end
 		end
@@ -971,9 +972,14 @@ local function legaciesOf(item)
 	return names
 end
 
+-- The other uniques with a choice of lines the character wears (unique_picks.lua), for the result: { { name, own, picks } }.
+local pickedLines = {}
+
 local function addItems(items, warnings)
 	uniqueRolls = {}
 	beltLegacies = nil
+	pickedLines = {}
+	local ownPicks = {}
 	local ownLegacies = {}
 	local added = {}
 	local addedIndex = {}
@@ -991,6 +997,13 @@ local function addItems(items, warnings)
 				item = new("Item"):Item(base.raw, "UNIQUE", true)
 				if spec.legacies then -- before the rolls: they go on the lines it has then
 					ownLegacies[item] = applyLegacies(item, spec.legacies, warnings)
+				end
+				if spec.picks then
+					if uniquePicks.set(item, spec.picks) then
+						ownPicks[item] = spec.picks
+					else
+						table.insert(warnings, "item '" .. (item.title or item.name) .. "': it can't have these lines, so it keeps the default ones")
+					end
 				end
 				if spec.rolls then
 					applyRolls(item, spec.rolls, warnings)
@@ -1030,7 +1043,7 @@ local function addItems(items, warnings)
 	build.itemsTab:PopulateSlots()
 	build.itemsTab:AddUndoState()
 	build.buildFlag = true
-	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed, ownLegacies = ownLegacies }
+	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed, ownLegacies = ownLegacies, ownPicks = ownPicks }
 end
 
 -- After the passives: place the items a slot refused before (now that Giant's Blood and the like count),
@@ -1078,6 +1091,33 @@ local function placeItems(warnings)
 		counts[item] = equippedIn and not equippedIn:match("Swap")
 		if counts[item] and item.title == "Mageblood" and item.variantList then
 			beltLegacies = { own = (pending.ownLegacies or {})[item] or false, names = legaciesOf(item) }
+		end
+	end
+	pickedLines = {}
+	for _, item in ipairs(added) do
+		local names = counts[item] and item.rarity == "UNIQUE" and uniquePicks.names(item)
+		if names then
+			pickedLines[#pickedLines + 1] = { name = item.title or item.name, own = (pending.ownPicks or {})[item] ~= nil,
+				picks = (pending.ownPicks or {})[item] or names, lines = {} }
+			local its, half, last = pickedLines[#pickedLines].lines, nil, nil
+			local function same(a, b)
+				return a and next(a.variantList) == next(b.variantList)
+			end
+			for _, modLine in ipairs(uniquePicks.lines(item)) do
+				-- (with the numbers that count)
+				local text = plainLine(itemLib.applyRange(modLine.line, modLine.range or main.defaultItemAffixQuality or 0.5, modLine.valueScalar, modLine.corruptedRange))
+				if modLine.extra and text:match("^%l") then -- the rest of a wrapped line, after its start or before it
+					if same(last, modLine) then
+						its[#its], last = its[#its] .. " " .. text, nil
+					else
+						half = { modLine = modLine, text = text }
+					end
+				elseif half and same(half.modLine, modLine) then
+					its[#its + 1], half, last = text .. " " .. half.text, nil, nil
+				else
+					its[#its + 1], last = text, modLine
+				end
+			end
 		end
 	end
 	local used = {}
@@ -2243,6 +2283,7 @@ local function assemble(b)
 	result.catalysts = catalysts
 	result.uniqueRolls = #uniqueRolls > 0 and uniqueRolls or nil
 	result.legacies = beltLegacies
+	result.uniquePicks = #pickedLines > 0 and pickedLines or nil
 	return result
 end
 
