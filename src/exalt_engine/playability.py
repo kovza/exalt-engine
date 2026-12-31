@@ -140,7 +140,8 @@ def picks_note(raw: Any) -> list[str]:
             if isinstance(u, dict) and bool(u.get("own")) == own:
                 by_line = u.get("name") in _PICKS_BY_LINE
                 names = [str(x)[:160] for x in u.get("lines" if by_line else "picks") or [] if x not in ("Current", "None") and (len(u.get("picks") or []) == 1 or not str(x).startswith("Pre "))]
-                each.append(f"{str(u.get('name'))[:60]} ({('; ' if by_line else ', ').join(names) or 'none'})")
+                text = "; ".join(names).replace(":; ", ": ").replace(",; ", ", ") if by_line else ", ".join(names)  # (one line in rows)
+                each.append(f"{str(u.get('name'))[:60]} ({text or 'none'})")
         if each:
             out.append(start + " and ".join(each) + ("" if own else "; a real one can have others"))
     return out

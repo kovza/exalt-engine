@@ -168,6 +168,26 @@ def test_a_wrapped_line_the_wrong_way_round():
     assert "Kurgal Abyssal Wasting Revive Chance" in names and missing == 0
 
 
+def test_wrapped_lines_apart(engine):
+    ground = [f"{x} Ground Boost 1" for x in ("Bereks Grip Shocked", "Bereks Pass Chilled", "Bereks Respite Ignited")]
+    for picks in ([*ground[:2], "None"], [ground[2], ground[0], "Glowswarm 1"], ground, [ground[1], "The Taming Elemental Ground Boost 1", ground[2]]):
+        got = score(engine, "Loreweave", picks)
+        want = lines_of("Loreweave", picks)
+        shown = got["uniquePicks"][0]["lines"]
+        assert len(shown) == len(want) and {x for x in want if not _RANGE.search(x)} <= set(shown)
+        again = import_pob_xml(got["xml"])
+        assert lines_of("Loreweave", kept(again)[0]) == want
+        assert not any("can't be" in w for w in again.warnings) or "None" in picks
+
+
+def test_two_wrapped_lines_with_the_same_end():
+    rest = "enemy affected by Abyssal Wasting"
+    starts = ["10% chance to revive one of your Persistent Minions when you kill an", "15% chance to gain Onslaught for 3 seconds when you kill an"]
+    lines = [_ModLine(text=t, flags=set(), range=None, implicit=False, raw=t) for t in (rest, starts[0], rest, starts[1])]
+    names, _ = _own_picks(lines, PICKS["Grip of Kulemak"])
+    assert {"Kurgal Abyssal Wasting Revive Chance", "Amanamu Abyssal Wasting Onslaught Chance"} < set(names)
+
+
 def test_two_grips_keep_their_own(engine):
     names = [x["name"] for x in PICKS["Grip of Kulemak"][0]["from"]]
     one, two = names[3:40:10], names[5:42:10]
@@ -222,7 +242,7 @@ def test_a_line_that_cant_be_found_is_said_and_no_default_takes_its_place(engine
     got = _import(written("Morior Invictus", MINE, leave_out=lost))
     mine, = kept(got)
     assert "None" in mine and not {"Life", "Mana"} & set(mine)
-    assert any("1 of its 4 own lines can't be found on it, so nothing counts for it" in w for w in got.warnings)
+    assert any("1 of the lines it can have can't be found on it; nothing is counted in its place" in w for w in got.warnings)
     assert "Life" not in notes(engine.score(got.candidate().to_driver()))[0]
 
 
@@ -239,6 +259,30 @@ def test_odd_text_is_no_line():
     twice = [_ModLine(text=t, flags=set(), range=None, implicit=False, raw=t) for t in ["+60 to maximum Life per Socket filled"] * 3]
     names, missing = _own_picks(twice, morior)
     assert [_kind(x) for x in names].count("Life") == 1 and missing >= 2
+
+
+def test_a_code_with_one_item_in_many_slots_stays_quick(monkeypatch):
+    """The lines are looked for once an item, and not at all for items past the most a build has."""
+    from exalt_engine import pob_import
+    calls = []
+    monkeypatch.setattr(pob_import, "_own_picks", lambda *a: calls.append(1) or _own_picks(*a))
+    lines = [x for option in PICKS["Loreweave"][0]["from"] for x in option["lines"]][:64]
+    text = "\n".join(["Rarity: UNIQUE", "Loreweave", "Ringmail", "Implicits: 0", *(f"{_apply_range(x, 1.0)} {i}" for i, x in enumerate(lines))])
+    got = _import(*[("Body Armour", text)] * 40)  # forty items, one slot
+    assert len(calls) == len(got.build["items"]) == 16
+    calls.clear()
+    same = import_pob_xml('<PathOfBuilding2><Build level="90" className="Witch" ascendClassName="None" mainSocketGroup="1"/>'
+                          '<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1">'
+                          '<Gem nameSpec="Fireball" skillId="FireballPlayer" level="20" enabled="true"/></Skill></SkillSet></Skills>'
+                          f'<Items activeItemSet="1"><Item id="1">{text}</Item><ItemSet id="1">' + '<Slot name="Body Armour" itemId="1"/>' * 400
+                          + "</ItemSet></Items></PathOfBuilding2>")
+    assert len(calls) == 1 and len(same.build["items"]) == 16
+
+
+def test_loreweaves_line_in_rows_reads_as_one():
+    lines = _picked_lines(PICKS["Loreweave"], ["The Taming Elemental Ground Boost 1", "None", "None"])[0]["lines"]
+    note, = playability.picks_note([{"name": "Loreweave", "own": True, "picks": ["The Taming Elemental Ground Boost 1", "None", "None"], "lines": lines}])
+    assert "have: 33%" in note and "Ignited Ground, 33%" in note and ";" not in note
 
 
 @pytest.mark.parametrize("line, text, want", [

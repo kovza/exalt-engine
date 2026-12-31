@@ -1099,24 +1099,28 @@ local function placeItems(warnings)
 		if names then
 			pickedLines[#pickedLines + 1] = { name = item.title or item.name, own = (pending.ownPicks or {})[item] ~= nil,
 				picks = (pending.ownPicks or {})[item] or names, lines = {} }
-			local its, half, last = pickedLines[#pickedLines].lines, nil, nil
-			local function same(a, b)
-				return a and next(a.variantList) == next(b.variantList)
-			end
-			for _, modLine in ipairs(uniquePicks.lines(item)) do
+			local rows = {}
+			for i, modLine in ipairs(uniquePicks.lines(item)) do
 				-- (with the numbers that count)
 				local text = plainLine(itemLib.applyRange(modLine.line, modLine.range or main.defaultItemAffixQuality or 0.5, modLine.valueScalar, modLine.corruptedRange))
-				if modLine.extra and text:match("^%l") then -- the rest of a wrapped line, after its start or before it
-					if same(last, modLine) then
-						its[#its], last = its[#its] .. " " .. text, nil
-					else
-						half = { modLine = modLine, text = text }
+				rows[i] = { text = text, id = next(modLine.variantList), rest = modLine.extra and text:match("^%l") ~= nil }
+			end
+			-- The rest of a wrapped line goes with its start: before it, or after it, and not always next to it.
+			local function start(i, last, step)
+				for k = i + step, last, step do
+					if rows[k].id == rows[i].id and not rows[k].rest and not rows[k].whole then
+						return rows[k]
 					end
-				elseif half and same(half.modLine, modLine) then
-					its[#its + 1], half, last = text .. " " .. half.text, nil, nil
-				else
-					its[#its + 1], last = text, modLine
 				end
+			end
+			for i, row in ipairs(rows) do
+				local its = row.rest and (start(i, 1, -1) or start(i, #rows, 1))
+				if its then
+					its.text, its.whole, row.text = its.text .. " " .. row.text, true, nil
+				end
+			end
+			for _, row in ipairs(rows) do
+				table.insert(pickedLines[#pickedLines].lines, row.text)
 			end
 		end
 	end

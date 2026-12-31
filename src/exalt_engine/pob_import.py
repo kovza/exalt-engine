@@ -588,6 +588,7 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
 # Lines of a unique that aren't its own rolls
 _NOT_ITS_ROLLS = {"enchant", "rune", "disabled", "crafted", "custom", "fractured", "desecrated", "mutated"}
 _WRAPPED = 3  # lines of a code one line of a unique can take
+_APART = 5  # how far from its start the rest of a wrapped line can be
 _MAX_LINES = 64  # lines of a unique looked through for its rolls
 
 
@@ -614,11 +615,11 @@ def _written_out(line: str) -> tuple[re.Pattern[str], tuple[tuple[float, float],
     return re.compile(pattern + re.escape(line[end:])), tuple(ranges)
 
 
-def _number_in(line: str, text: str) -> tuple[str, ...] | None:
+def _number_in(line: str, text: str, singular: str | None = None) -> tuple[str, ...] | None:
     """The numbers `text` has in place of the ranges of `line`, or None when it's another line. A range that goes below zero says
     it the other way round there: "(-15-15)% reduced" shows -9 as "9% increased"."""
     pattern, ranges = _written_out(line)
-    if found := pattern.fullmatch(_singular(text)):
+    if found := pattern.fullmatch(singular if singular is not None else _singular(text)):
         return found.groups()
     if len(ranges) == 1 and min(ranges[0]) < 0 < max(ranges[0]):
         for a, b in (("increased", "reduced"), ("reduced", "increased"), ("faster", "slower"), ("slower", "faster")):
@@ -629,10 +630,13 @@ def _number_in(line: str, text: str) -> tuple[str, ...] | None:
 
 def _spans(lines: list[_ModLine]) -> list[tuple[list[int], list[_ModLine]]]:
     """Every place a line of a unique can be: one to a few lines in a row. Path of Building's own copy can have the two halves of a
-    wrapped one the other way round ("enemy affected by Abyssal Wasting" first)."""
+    wrapped one the other way round ("enemy affected by Abyssal Wasting" first) or apart (two starts, then their ends): the
+    nearest first."""
     out = [(list(range(i, i + n)), lines[i:i + n]) for i in range(len(lines)) for n in range(1, min(_WRAPPED, len(lines) - i) + 1)]
     low = [m.raw.lstrip()[:1].islower() for m in lines]
-    return out + [([i, i + 1], [lines[i + 1], lines[i]]) for i in range(len(lines) - 1) if low[i] and not low[i + 1]]
+    apart = [(abs(i - k), i, k) for i in range(len(lines)) if low[i]
+             for k in range(max(0, i - _APART), min(len(lines), i + _APART + 1)) if not low[k] and k != i - 1]
+    return out + [([i, k], [lines[k], lines[i]]) for _, i, k in sorted(apart)]
 
 
 def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> list[tuple[float, float, list[int]]]:
@@ -664,19 +668,32 @@ def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = Fals
     return out
 
 
-def _where(line: str, lines: list[_ModLine]) -> list[tuple[float, list[int]]]:
-    """Where `line` of a unique can be on the item whose `lines` these are, and how far off it is: 0 the same text or a number in
+def _texts(lines: list[_ModLine]) -> list[tuple[list[int], str, str, str]]:
+    """Every place a line can be on an item (_spans): its text there, without plurals, and its words. Worked out once an item: a
+    unique can have a hundred lines to look for."""
+    texts = ((at, " ".join(" ".join(m.raw for m in part).split())) for at, part in _spans(lines))
+    return [(at, text, _singular(text), _words(text)) for at, text in texts]
+
+
+@cache
+def _known(line: str) -> tuple[str, str]:
+    """A line of the data without plurals, and its words."""
+    return _singular(line), _words(line)
+
+
+def _where(line: str, texts: list[tuple[list[int], str, str, str]]) -> list[tuple[float, list[int]]]:
+    """Where `line` of a unique can be on the item with these `texts` (_texts), and how far off it is: 0 the same text or a number in
     its range, else how far outside (1: a whole range away), 2 with other numbers in the text's ranges."""
     out = []
-    for at, part in _spans(lines):
-        text = " ".join(" ".join(m.raw for m in part).split())
+    alone, words = _known(line)
+    for at, text, singular, its_words in texts:
         off = None
-        if _singular(text) == _singular(line):
+        if singular == alone:
             off = 0.0
-        elif found := _number_in(line, text):
+        elif found := _number_in(line, text, singular):
             off = max((max(lo - x, x - hi, 0.0) / ((hi - lo) or 1.0) for x, (lo, hi) in
                        ((_num(v), sorted(r)) for v, r in zip(found, _written_out(line)[1]))), default=0.0)
-        elif _RANGE.search(line) and _RANGE.search(text) and _words(text) == _words(line):
+        elif its_words == words and _RANGE.search(line) and _RANGE.search(text):
             off = 2.0
         if off is not None:
             out.append((off, at))
@@ -701,7 +718,8 @@ def _own_picks(lines: list[_ModLine], choices: list[dict]) -> tuple[list[str], i
     """Which of the lines a unique can have (data/uniques.json: picks) the item with these `lines` has, by name in the order of the
     data ("None" for one that isn't there), and how many it should have more. None when it has none of them."""
     lines = _own_text([m for m in lines if not m.flags & (_NOT_ITS_ROLLS - {"desecrated"})])
-    places = {x: _where(x, lines) for choice in choices for option in choice["from"] for x in option["lines"]}
+    texts = _texts(lines)
+    places = {x: _where(x, texts) for choice in choices for option in choice["from"] for x in option["lines"]}
     options = [(c, i, option["name"],  # (codes can leave out the skill an item grants)
                 [x for x in option["lines"] if not x.startswith("Grants Skill:")] or option["lines"])
                for c, choice in enumerate(choices) for i, option in enumerate(choice["from"]) if option["lines"]]
@@ -1279,6 +1297,7 @@ class _Importer:
         by_id = {el.get("id"): el for el in items_el.findall("Item")} if items_el is not None else {}
         out: list[dict] = []
         active_flasks = []
+        picks: dict[str, tuple[list[str], int] | None] = {}  # by item: a code can name one in any number of slots
         for slot_name, slot_el in slots:
             item_id = slot_el.get("itemId") if slot_el is not None else None
             if not item_id or item_id == "0":
@@ -1297,23 +1316,25 @@ class _Importer:
                 continue
             if slot_el is not None and slot_el.get("active") == "true" and slot.startswith(("Flask", "Charm")):
                 active_flasks.append(label)
+            if len(out) >= MAX_ITEMS:
+                self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
+                continue
             chosen = _parse_item(_chosen_lines(el.text or "", el), None) or parsed
             if choices := _uniques().get(_loose(parsed.name), {}).get("legacies") if parsed.rarity in ("UNIQUE", "RELIC") else None:
                 parsed.legacies = chosen.legacies = _belt_legacies(el.text or "", el, chosen.lines, choices)
             if choices := _uniques().get(_loose(parsed.name), {}).get("picks") if parsed.rarity in ("UNIQUE", "RELIC") else None:
-                known = _own_picks(chosen.lines, choices)
+                if item_id not in picks:
+                    picks[item_id] = _own_picks(chosen.lines, choices)
+                known = picks[item_id]
                 parsed.picks = chosen.picks = known and known[0]
                 if known is None:
                     default = [x for c in choices for x in c["default"] if x not in ("Current", "None")]
                     self.warn(f"unique '{label}': which of its lines it has can't be told, so it has Path of Building's default ones "
                               f"({', '.join(default)})")
                 elif known[1]:
-                    self.warn(f"unique '{label}': {known[1]} of its {sum(c['count'] for c in choices)} own lines can't be found on it, so nothing counts for {'it' if known[1] == 1 else 'them'}")
+                    self.warn(f"unique '{label}': {known[1]} of the lines it can have can't be found on it; nothing is counted in {'its' if known[1] == 1 else 'their'} place")
             spec = self._item_spec(parsed, slot)
             if spec is None:
-                continue
-            if len(out) >= MAX_ITEMS:
-                self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
                 continue
             out.append(spec)
             self._slot_catalyst(parsed, spec, slot)
