@@ -42,6 +42,7 @@ MAX_MOD_CHARS = 200  # one line of an item
 MAX_ITEMS = 16
 MAX_UNIQUE_ROLLS = 16  # lines of one unique that roll
 BELT_LEGACIES = 4  # how many Legacies a Mageblood has
+MAX_UNIQUE_PICKS = 8  # lines a unique can have a choice of (data/uniques.json: picks), more than any has
 
 # Import-only fields: the weapon set an imported build is used in, and what its two sets use (Path of Building's
 # "Full DPS" adds the skills of both). The server keeps them on imports, and on an Improve run's variations of one, and drops
@@ -365,6 +366,16 @@ class UniqueRolls(BaseModel):
     legacies: list[str] | None = Field(None, min_length=BELT_LEGACIES, max_length=BELT_LEGACIES, description="A Mageblood's four "
                                        "Legacies, by name; the same one can be there more than once.")
 
+    picks: list[str] | None = Field(None, min_length=1, max_length=MAX_UNIQUE_PICKS, description="Which of the lines a unique can have "
+                                    "this one has, by Path of Building's names for them, in the order of its data.")
+
+    @field_validator("picks")
+    @classmethod
+    def _pick_names(cls, v: list[str] | None) -> list[str] | None:
+        if v and any(not 1 <= len(x) <= 80 for x in v):
+            raise ValueError("a unique's choice is named in 1 to 80 characters")
+        return v and [_single_line(x, "unique's choice") for x in v]
+
     @field_validator("legacies")
     @classmethod
     def _names(cls, v: list[str] | None) -> list[str] | None:
@@ -376,7 +387,7 @@ class UniqueRolls(BaseModel):
     def _something(self) -> "UniqueRolls":
         if self.legacies and _unique_key(self.unique) != "mageblood":
             raise ValueError("only a Mageblood has Legacies")
-        if not self.rolls and not self.legacies:
+        if not self.rolls and not self.legacies and not self.picks:
             raise ValueError("a unique's rolls need at least one")
         return self
 
@@ -539,7 +550,8 @@ class CandidateBuild(BaseModel):
 
     def _items_out(self) -> list[dict]:
         return [{**item.to_driver(), **({"rolls": [r.model_dump() for r in own.rolls]} if own and own.rolls else {}),
-                 **({"legacies": own.legacies} if own and own.legacies else {})}
+                 **({"legacies": own.legacies} if own and own.legacies else {}),
+                 **({"picks": own.picks} if own and own.picks else {})}
                 for item, own in zip(self.items, rolls_by_item(self.items, self.unique_rolls))]
 
     def to_driver(self) -> dict:

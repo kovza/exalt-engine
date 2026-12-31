@@ -29,6 +29,7 @@ local catalyst = require("catalyst")
 local questRewards = require("quest_rewards")
 local weaponMastery = require("weapon_mastery")
 local conditionalBuffs = require("conditional_buffs")
+local uniquePicks = require("unique_picks")
 
 -- Make per-use skills' Boss DPS per second (see per_second.lua), and check every calculation's mana
 -- sustain (mana_sustain.lua); leave out the buffs a build has only some of the time (conditional_buffs.lua). PoB's calculation modules share one table, loaded once PoB has made a build;
@@ -716,7 +717,7 @@ local function unparsedMods(item)
 	local lines = {}
 	for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {}, item.runeModLines or {} }) do
 		for _, modLine in ipairs(list) do
-			if modLine.extra then
+			if modLine.extra and not modLine.disabled and item:CheckModLineVariant(modLine) then
 				lines[#lines + 1] = modLine.line
 			end
 		end
@@ -892,22 +893,50 @@ local function plainLine(s)
 	return (s:gsub("^ ", ""):gsub(" $", ""))
 end
 
+-- Mod lines as the data export has them, a wrapped one as one: { { text, modLines } }. The rest of one (it starts with a lower-case
+-- letter) goes with a start of the same choice (unique_picks.lua): right before it, before it, or after it, as Path of Building
+-- puts its own copy's in any order.
+local function joinedLines(modLines, textOf)
+	local rows, out = {}, {}
+	for _, modLine in ipairs(modLines) do
+		local text = textOf(modLine)
+		if text ~= "" then
+			local ids = {}
+			for id in pairs(modLine.variantList or {}) do
+				ids[#ids + 1] = id
+			end
+			table.sort(ids)
+			rows[#rows + 1] = { text = text, choice = table.concat(ids, ","), rest = modLine.extra and text:match("^%l") ~= nil, modLines = { modLine } }
+		end
+	end
+	local function start(i, last, step)
+		for k = i + step, last, step do
+			if rows[k].choice == rows[i].choice and not rows[k].rest and not rows[k].whole then
+				return rows[k]
+			end
+		end
+	end
+	for i, row in ipairs(rows) do
+		local before = rows[i - 1]
+		before = before and before.choice == row.choice and (before.its or before)
+		local its = row.rest and (before and not before.rest and before or start(i, 1, -1) or start(i, #rows, 1))
+		if its then
+			its.text, its.whole, row.its = its.text .. " " .. row.text, true, its
+			its.modLines[#its.modLines + 1] = row.modLines[1]
+		else
+			out[#out + 1] = row
+		end
+	end
+	return out
+end
+
 local function applyRolls(item, rolls, warnings)
-	-- the lines the unique has, a wrapped one joined as the data export joins it
 	local lines = {}
 	for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
-		local first = #lines + 1
-		for _, modLine in ipairs(list) do
-			local text = item:CheckModLineVariant(modLine) and modLine.line and plainLine(modLine.line) or ""
-			if text ~= "" then
-				if #lines >= first and modLine.extra and text:match("^%l") then
-					local last = lines[#lines]
-					last.text = last.text .. " " .. text
-					last.modLines[#last.modLines + 1] = modLine
-				else
-					lines[#lines + 1] = { text = text, modLines = { modLine } }
-				end
-			end
+		for _, line in ipairs(joinedLines(list, function(modLine)
+			return item:CheckModLineVariant(modLine) and modLine.line and plainLine(modLine.line) or ""
+		end)) do
+			lines[#lines + 1] = line
 		end
 	end
 	local set = 0
@@ -971,9 +1000,14 @@ local function legaciesOf(item)
 	return names
 end
 
+-- The other uniques with a choice of lines the character wears (unique_picks.lua), for the result: { { name, own, picks } }.
+local pickedLines = {}
+
 local function addItems(items, warnings)
 	uniqueRolls = {}
 	beltLegacies = nil
+	pickedLines = {}
+	local ownPicks = {}
 	local ownLegacies = {}
 	local added = {}
 	local addedIndex = {}
@@ -991,6 +1025,13 @@ local function addItems(items, warnings)
 				item = new("Item"):Item(base.raw, "UNIQUE", true)
 				if spec.legacies then -- before the rolls: they go on the lines it has then
 					ownLegacies[item] = applyLegacies(item, spec.legacies, warnings)
+				end
+				if spec.picks then
+					if uniquePicks.set(item, spec.picks) then
+						ownPicks[item] = spec.picks
+					else
+						table.insert(warnings, "item '" .. (item.title or item.name) .. "': it can't have these lines, so it keeps the default ones")
+					end
 				end
 				if spec.rolls then
 					applyRolls(item, spec.rolls, warnings)
@@ -1030,7 +1071,7 @@ local function addItems(items, warnings)
 	build.itemsTab:PopulateSlots()
 	build.itemsTab:AddUndoState()
 	build.buildFlag = true
-	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed, ownLegacies = ownLegacies }
+	pendingItems = { added = added, index = addedIndex, waiting = waiting, claimed = claimed, ownLegacies = ownLegacies, ownPicks = ownPicks }
 end
 
 -- After the passives: place the items a slot refused before (now that Giant's Blood and the like count),
@@ -1078,6 +1119,19 @@ local function placeItems(warnings)
 		counts[item] = equippedIn and not equippedIn:match("Swap")
 		if counts[item] and item.title == "Mageblood" and item.variantList then
 			beltLegacies = { own = (pending.ownLegacies or {})[item] or false, names = legaciesOf(item) }
+		end
+	end
+	pickedLines = {}
+	for _, item in ipairs(added) do
+		local names = counts[item] and item.rarity == "UNIQUE" and uniquePicks.names(item)
+		if names then
+			pickedLines[#pickedLines + 1] = { name = item.title or item.name, own = (pending.ownPicks or {})[item] ~= nil,
+				picks = (pending.ownPicks or {})[item] or names, lines = {} }
+			for i, line in ipairs(joinedLines(uniquePicks.lines(item), function(modLine) -- (with the numbers that count)
+				return plainLine(itemLib.applyRange(modLine.line, modLine.range or main.defaultItemAffixQuality or 0.5, modLine.valueScalar, modLine.corruptedRange))
+			end)) do
+				pickedLines[#pickedLines].lines[i] = line.text
+			end
 		end
 	end
 	local used = {}
@@ -2243,6 +2297,7 @@ local function assemble(b)
 	result.catalysts = catalysts
 	result.uniqueRolls = #uniqueRolls > 0 and uniqueRolls or nil
 	result.legacies = beltLegacies
+	result.uniquePicks = #pickedLines > 0 and pickedLines or nil
 	return result
 end
 

@@ -44,7 +44,9 @@ ENEMY_STAT_KEYS = frozenset({
 #      Freezing Mark, Voltaic Mark, Mana Tempest and Mana Battery left out (lua/conditional_buffs.lua)
 #   8: an imported build's uniques at their own rolls (build_format.py: unique_rolls), on every build of a run that uses the
 #      same ones, and its Mageblood with its own four Legacies; at average rolls and with the default Legacies before
-SCORE_VERSION = 8
+#   9: an imported build's uniques with their own lines, where a unique can have different ones (lua/unique_picks.lua:
+#      Morior Invictus, Loreweave...), and its rolls where the line rolled in another range; the default lines before
+SCORE_VERSION = 9
 
 
 @dataclass(frozen=True)

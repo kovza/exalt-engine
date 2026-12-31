@@ -528,7 +528,7 @@ class Run:
             raise RunError("this run started before Exalt Engine's current scoring (skills Path of Building shows "
                            "per use made per second, Worldcutter at one stage, a mana cost it may not sustain "
                            "makes a number unverified, what a totem does and costs, runes filled "
-                           "by one rule, rare weapons and armour at 20% quality, an imported build's uniques at their own rolls), so its numbers can't be compared with new ones; start a new run")
+                           "by one rule, rare weapons and armour at 20% quality, an imported build's uniques at their own rolls and with their own lines), so its numbers can't be compared with new ones; start a new run")
 
     def check_can_add(self) -> None:
         self.check_current_scores()

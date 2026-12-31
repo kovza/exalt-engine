@@ -85,6 +85,12 @@ Gems granted only by items, the passive tree or ascendancies, and legacy gems, a
 { "name": "Adonia's Ego", "base": "Siphoning Wand", "itemType": "Wand", "reqLevel": 65,
   "implicits": ["Grants Skill: Level (1-20) Power Siphon"], "mods": ["+(100-150) to maximum Mana", "..."] }
 ```
+One that can have different lines also has `picks`: how many it has of each choice, Path of Building's default,
+and the lines each option gives (`desecrated`: lines the item itself raises)
+```jsonc
+"picks": [{ "count": 1, "default": ["Lightning"],
+  "from": [{ "name": "Lightning", "lines": ["+(30-40)% to Lightning Resistance", "Cannot be Shocked", "..."] }, "..."] }]
+```
 
 `bases.json`: weapon and off-hand bases a rare can be built on (droppable, and the one PoB means by the name),
 by type then level

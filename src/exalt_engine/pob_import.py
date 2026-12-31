@@ -14,6 +14,7 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import cache, cached_property
@@ -292,6 +293,7 @@ class _Item:
     selected_variant: int | None
     has_versions: bool
     legacies: list[str] | None = field(default=None, kw_only=True)  # a Mageblood's own four (_belt_legacies)
+    picks: list[str] | None = field(default=None, kw_only=True)  # which of the lines it can have it has (_own_picks)
 
 
 def _first(props: dict[str, list[str]], key: str) -> str | None:
@@ -586,6 +588,7 @@ def _parse_mod_line(line: str, selected_variant: int | None) -> _ModLine | None:
 # Lines of a unique that aren't its own rolls
 _NOT_ITS_ROLLS = {"enchant", "rune", "disabled", "crafted", "custom", "fractured", "desecrated", "mutated"}
 _WRAPPED = 3  # lines of a code one line of a unique can take
+_APART = 5  # how far from its start the rest of a wrapped line can be
 _MAX_LINES = 64  # lines of a unique looked through for its rolls
 
 
@@ -612,32 +615,171 @@ def _written_out(line: str) -> tuple[re.Pattern[str], tuple[tuple[float, float],
     return re.compile(pattern + re.escape(line[end:])), tuple(ranges)
 
 
+def _number_in(line: str, text: str, singular: str | None = None) -> tuple[str, ...] | None:
+    """The numbers `text` has in place of the ranges of `line`, or None when it's another line. A range that goes below zero says
+    it the other way round there: "(-15-15)% reduced" shows -9 as "9% increased"."""
+    pattern, ranges = _written_out(line)
+    if found := pattern.fullmatch(singular if singular is not None else _singular(text)):
+        return found.groups()
+    if len(ranges) == 1 and min(ranges[0]) < 0 < max(ranges[0]):
+        for a, b in (("increased", "reduced"), ("reduced", "increased"), ("faster", "slower"), ("slower", "faster")):
+            if b in line and a in text and (found := pattern.fullmatch(_singular(text.replace(a, b, 1)))):
+                return (_fmt(-_num(found[1]), _decimals(found[1])),)
+    return None
+
+
+def _spans(lines: list[_ModLine]) -> list[tuple[list[int], list[_ModLine]]]:
+    """Every place a line of a unique can be: one to a few lines in a row. Path of Building's own copy can have the two halves of a
+    wrapped one the other way round ("enemy affected by Abyssal Wasting" first) or apart (two starts, then their ends): the
+    nearest first."""
+    out = [(list(range(i, i + n)), lines[i:i + n]) for i in range(len(lines)) for n in range(1, min(_WRAPPED, len(lines) - i) + 1)]
+    low = [m.raw.lstrip()[:1].islower() for m in lines]
+    apart = [(abs(i - k), i, k) for i in range(len(lines)) if low[i]
+             for k in range(max(0, i - _APART), min(len(lines), i + _APART + 1)) if not low[k] and k != i - 1]
+    return out + [([i, k], [lines[k], lines[i]]) for _, i, k in sorted(apart)]
+
+
 def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = False) -> list[tuple[float, float, list[int]]]:
     """Where `line` of a unique (with its ranges) can be on the item whose `lines` these are: how far outside its range the
     number is (0: inside; 1: a whole range away), the roll, 0 to 1, and which of the lines it takes (a long one can be on more
     than one). With a range tag the number is the tag's; `plain`: written out, it's worked out from the numbers. Path of Building
     has one roll for the line, so with two ranges each counts by its width: the sum of the numbers stays, and with it the
     average hit of "Adds 1 to 10". `raised`: the item has a catalyst, so a number written out without the line's tags
-    can be raised already: not used."""
+    can be raised already: not used, and neither is one whose rows are apart: another line can have the same
+    half."""
     out = []
-    for i in range(len(lines)):
-        for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
-            part = lines[i:i + n]
-            text = " ".join(" ".join(m.raw for m in part).split())
-            widths = [1.0]
-            if text == line:
-                if plain or part[0].range is None or not math.isfinite(part[0].range):
-                    continue
-                rolls = [part[0].range]
-            elif plain and not (raised and "tags" not in part[0].flags) and (found := _written_out(line)[0].fullmatch(_singular(text))):
-                ranges = _written_out(line)[1]
-                rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found.groups(), ranges)]
-                widths = [abs(hi - lo) for lo, hi in ranges] if any(hi != lo for lo, hi in ranges) else [1.0] * len(ranges)
-            else:
+    for at, part in _spans(lines):
+        text = " ".join(" ".join(m.raw for m in part).split())
+        widths = [1.0]
+        if text == line:
+            if plain or part[0].range is None or not math.isfinite(part[0].range):
                 continue
-            kept = [min(1.0, max(0.0, r)) for r in rolls]
-            outside = max(abs(a - b) for a, b in zip(kept, rolls))
-            out.append((outside if outside > 1e-6 else 0.0, round(sum(r * w for r, w in zip(kept, widths)) / sum(widths), 6), list(range(i, i + n))))
+            rolls = [part[0].range]
+        elif plain and at == list(range(at[0], at[0] + len(at))) and not (raised and "tags" not in part[0].flags) and (found := _number_in(line, " ".join(" ".join(m.text for m in part).split()))):
+            ranges = _written_out(line)[1]
+            rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found, ranges)]
+            widths = [abs(hi - lo) for lo, hi in ranges] if any(hi != lo for lo, hi in ranges) else [1.0] * len(ranges)
+        else:
+            continue
+        kept = [min(1.0, max(0.0, r)) for r in rolls]
+        outside = max(abs(a - b) for a, b in zip(kept, rolls))
+        if outside > 1e-6 and text != line and any(m.range is not None and m.raw != m.text for m in part):
+            continue  # rolled in another range, and past the end of this one: the average
+        out.append((outside if outside > 1e-6 else 0.0, round(sum(r * w for r, w in zip(kept, widths)) / sum(widths), 6), at))
+    return out
+
+
+def _texts(lines: list[_ModLine]) -> list[tuple[list[int], str, str, str]]:
+    """Every place a line can be on an item (_spans): its text there, without plurals, and its words. Worked out once an item: a
+    unique can have a hundred lines to look for."""
+    texts = ((at, " ".join(" ".join(m.raw for m in part).split())) for at, part in _spans(lines))
+    return [(at, text, _singular(text), _words(text)) for at, text in texts]
+
+
+@cache
+def _known(line: str) -> tuple[str, str]:
+    """A line of the data without plurals, and its words."""
+    return _singular(line), _words(line)
+
+
+def _where(line: str, texts: list[tuple[list[int], str, str, str]]) -> list[tuple[float, list[int]]]:
+    """Where `line` of a unique can be on the item with these `texts` (_texts), and how far off it is: 0 the same text or a number in
+    its range, else how far outside (1: a whole range away), 2 with other numbers in the text's ranges."""
+    out = []
+    alone, words = _known(line)
+    for at, text, singular, its_words in texts:
+        off = None
+        if singular == alone:
+            off = 0.0
+        elif found := _number_in(line, text, singular):
+            off = max((max(lo - x, x - hi, 0.0) / ((hi - lo) or 1.0) for x, (lo, hi) in
+                       ((_num(v), sorted(r)) for v, r in zip(found, _written_out(line)[1]))), default=0.0)
+        elif its_words == words and _RANGE.search(line) and _RANGE.search(text):
+            off = 2.0
+        if off is not None:
+            out.append((off, at))
+    return sorted(out, key=lambda x: x[0])
+
+
+def _own_text(lines: list[_ModLine]) -> list[_ModLine]:
+    """The lines worth looking through for a unique's own: not one far longer than any it can have, or with a number no line has."""
+    return [m for m in lines if len(m.raw) <= MAX_MOD_CHARS and not re.search(r"\d{12}", m.raw)][:_MAX_LINES]
+
+
+def _kind(name: str) -> str:
+    """What a choice is, whatever its version: "Life (Pre 0.4.0)" is Life; "" for one that is only a version ("Current")."""
+    return "" if re.match(r"Current$|Pre |\d", name) else re.sub(r" \(Pre [^)]*\)$", "", name)
+
+
+def _width(lines: list[str]) -> float:
+    return sum(abs(hi - lo) for x in lines for lo, hi in _written_out(x)[1])
+
+
+def _said_picks(text: str, el: ET.Element) -> set[str]:
+    """The choices Path of Building's own copy of a unique says it has, by name. Only to choose between lines that fit equally: it can
+    put a line of another choice with one of these (it reads two rows as one)."""
+    props: dict[str, list[str]] = {}
+    for ln in (text or "").splitlines():
+        key, colon, value = ln.strip().partition(":")
+        if colon:
+            props.setdefault(key, []).append(value.strip())
+    names = props.get("Variant", [])
+    return {names[n - 1] for n in _selections(props, el) if n and 1 <= n <= len(names)} if names else set()
+
+
+def _own_picks(lines: list[_ModLine], choices: list[dict], said: Collection[str] = ()) -> tuple[list[str], int] | None:
+    """Which of the lines a unique can have (data/uniques.json: picks) the item with these `lines` has, by name in the order of the
+    data ("None" for one that isn't there), and how many it should have more. None when it has none of them. `said`: those
+    the code names (_said_picks), before others that fit as well."""
+    lines = _own_text([m for m in lines if not m.flags & (_NOT_ITS_ROLLS - {"desecrated"})])
+    texts = _texts(lines)
+    places = {x: _where(x, texts) for choice in choices for option in choice["from"] for x in option["lines"]}
+    options = [(c, i, option["name"],  # (codes can leave out the skill an item grants)
+                [x for x in option["lines"] if not x.startswith("Grants Skill:")] or option["lines"])
+               for c, choice in enumerate(choices) for i, option in enumerate(choice["from"]) if option["lines"]]
+    homes = Counter(name for _, _, name, _ in options)
+    out: list[list[str]] = [[] for _ in choices]
+    taken: set[int] = set()
+    # of its lines, and of its versions (Morior Invictus: three lines and one version; The Vertex: one of either)
+    room = [(n, 1) if n == 1 or not any(not _kind(x["name"]) for x in choice["from"]) else (n - 1, 1)
+            for choice in choices for n in [choice["count"]]]
+    while True:  # the best fit for lines not taken yet, until none fits
+        best = None
+        for c, i, name, need in options:
+            if len(out[c]) >= room[c][not _kind(name)] + sum(bool(_kind(x)) != bool(_kind(name)) for x in out[c]) or any(
+                    _kind(name) == _kind(x) for names in out for x in names):
+                continue
+            used, off = set(taken), 0.0
+            for line in need:
+                at = next(((o, w) for o, w in places[line] if not used.intersection(w)), None)
+                if at is None:
+                    break
+                used.update(at[1])
+                off = max(off, at[0])
+            else:
+                # one with a single place to go first (The Unborn Lich: a line can be its third or its fourth)
+                key = (off, name not in said, homes[name], -len(need), _width(need), -i, c)
+                if best is None or key < best[0]:
+                    best = key, c, name, used
+        if best is None:
+            break
+        out[best[1]].append(best[2])
+        taken = best[3]
+    empty = [any(not x["lines"] for x in choice["from"]) for choice in choices]
+    if not any(empty) and not any(out):
+        return None
+    missing = sum(choice["count"] - len(names) for choice, names, may in zip(choices, out, empty) if not may)
+    for choice, names in zip(choices, out):
+        names += [next((x["name"] for x in choice["from"] if not x["lines"]), "None")] * (choice["count"] - len(names))
+    return [x for names in out for x in names], missing
+
+
+def _picked_lines(choices: list[dict], names: list[str]) -> list[dict]:
+    """The options with these names (_own_picks), in order."""
+    left, out = list(names), []
+    for choice in choices:
+        by_name = {x["name"]: x for x in choice["from"]}
+        out += [by_name.get(left.pop(0), {"lines": []}) for _ in range(choice["count"])]
     return out
 
 
@@ -1169,6 +1311,7 @@ class _Importer:
         by_id = {el.get("id"): el for el in items_el.findall("Item")} if items_el is not None else {}
         out: list[dict] = []
         active_flasks = []
+        picks: dict[str, tuple[list[str], int] | None] = {}  # by item: a code can name one in any number of slots
         for slot_name, slot_el in slots:
             item_id = slot_el.get("itemId") if slot_el is not None else None
             if not item_id or item_id == "0":
@@ -1187,14 +1330,26 @@ class _Importer:
                 continue
             if slot_el is not None and slot_el.get("active") == "true" and slot.startswith(("Flask", "Charm")):
                 active_flasks.append(label)
+            if len(out) >= MAX_ITEMS:
+                self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
+                continue
             chosen = _parse_item(_chosen_lines(el.text or "", el), None) or parsed
             if choices := _uniques().get(_loose(parsed.name), {}).get("legacies") if parsed.rarity in ("UNIQUE", "RELIC") else None:
                 parsed.legacies = chosen.legacies = _belt_legacies(el.text or "", el, chosen.lines, choices)
+            if choices := _uniques().get(_loose(parsed.name), {}).get("picks") if (  # (_item_spec doesn't keep one that isn't identified)
+                    parsed.rarity in ("UNIQUE", "RELIC") and "Unidentified" not in parsed.markers) else None:
+                if item_id not in picks:
+                    picks[item_id] = _own_picks(chosen.lines, choices, _said_picks(el.text or "", el))
+                known = picks[item_id]
+                parsed.picks = chosen.picks = known and known[0]
+                if known is None:
+                    default = [x for c in choices for x in c["default"] if x not in ("Current", "None")]
+                    self.warn(f"unique '{label}': which of its lines it has can't be told, so it has Path of Building's default ones "
+                              f"({', '.join(default)})")
+                elif known[1]:
+                    self.warn(f"unique '{label}': {known[1]} of the lines it can have can't be found on it; nothing is counted in {'its' if known[1] == 1 else 'their'} place")
             spec = self._item_spec(parsed, slot)
             if spec is None:
-                continue
-            if len(out) >= MAX_ITEMS:
-                self.warn(f"'{label}' is not kept (more than {MAX_ITEMS} items)")
                 continue
             out.append(spec)
             self._slot_catalyst(parsed, spec, slot)
@@ -1314,11 +1469,11 @@ class _Importer:
             self.warn(f"item '{label}': versioned or grouped variants are read as written, without choosing a version")
 
     def _unique_notes(self, item: _Item, name: str, slot: str) -> None:
-        if item.variants and item.selected_variant and item.selected_variant != len(item.variants) and not item.legacies:
+        if item.variants and item.selected_variant and item.selected_variant != len(item.variants) and not item.legacies and not item.picks:
             chosen = item.variants[item.selected_variant - 1]
             self.warn(f"unique '{name}': the code uses variant '{chosen}'; the import uses PoB's default variant")
         # (its runes are kept by name: self.runes)
-        extra = sorted({f for m in item.lines for f in m.flags} & {"enchant", "crafted", "fractured", "desecrated", "mutated", "custom"})
+        extra = sorted({f for m in item.lines for f in m.flags if not (item.picks and f == "desecrated")} & {"enchant", "crafted", "fractured", "desecrated", "mutated", "custom"})
         corrupted = bool(item.markers & {"Corrupted", "Twice Corrupted"}) or any(m.scale != 1 for m in item.lines)
         if extra or corrupted:
             what = ([f"its {', '.join(extra)} lines"] if extra else []) + (["what corruption gave it"] if corrupted else [])
@@ -1336,8 +1491,16 @@ class _Importer:
         its_lines = [*known.get("implicits", []), *known.get("mods", [])]
         if item.legacies:  # its own instead of the default four
             its_lines = [x for x in its_lines if x not in known["legacies"]] + item.legacies
+        raised: set[str] = set()  # lines the unique itself makes stronger: their numbers written out aren't the rolls
+        if item.picks:
+            for option in _picked_lines(known["picks"], [x for c in known["picks"] for x in c["default"]]):
+                for x in option["lines"]:
+                    its_lines.remove(x)
+            for option in _picked_lines(known["picks"], item.picks):
+                its_lines += option["lines"]
+                raised.update(option["lines"] if option.get("desecrated") else [])
         rolling = [x for x in its_lines if _RANGE.search(x) and len(x) <= MAX_MOD_CHARS]
-        lines = [m for m in item.lines if not m.flags & _NOT_ITS_ROLLS][:_MAX_LINES]
+        lines = _own_text([m for m in item.lines if not m.flags & (_NOT_ITS_ROLLS - ({"desecrated"} if raised else set()))])
         taken: set[int] = set()
         for fixed in its_lines:  # one that doesn't roll can have the same words
             if not _RANGE.search(fixed):
@@ -1346,7 +1509,7 @@ class _Importer:
         moved = []
         for plain in (False, True):
             # those inside their range first, then the nearest to it
-            can = [(outside, i, used, roll) for i, line in enumerate(rolling) if i not in found
+            can = [(outside, i, used, roll) for i, line in enumerate(rolling) if i not in found and not (plain and line in raised)
                    for outside, roll, used in _rolls_of(line, lines, plain, "Catalyst" in item.props)]
             for outside, i, used, roll in sorted(can):
                 if i not in found and not taken.intersection(used):
@@ -1359,11 +1522,10 @@ class _Importer:
             self.warn(f"unique '{name}': a roll outside its range counts as the nearest end of it: {said(moved)}")
         words = {_words(x) for x in its_lines}
         there = set()  # the import's lines the code has too, whatever their numbers
-        for i in range(len(lines)):
-            for n in range(1, min(_WRAPPED, len(lines) - i) + 1):
-                if (text := _words(" ".join(m.raw for m in lines[i:i + n]))) in words:
-                    there.add(text)
-                    taken.update(range(i, i + n))
+        for at, part in _spans(lines):
+            if (text := _words(" ".join(m.raw for m in part))) in words:
+                there.add(text)
+                taken.update(at)
         missing = [x for x in its_lines if not _RANGE.search(x) and _words(x) not in there
                    and not x.startswith("Grants Skill:")]  # (codes can leave out what the base grants)
         if missing := missing + [x for i, x in enumerate(rolling) if i not in found]:
@@ -1372,8 +1534,8 @@ class _Importer:
                       f"they roll: {said(missing)}")
         if extra := [m.text for k, m in enumerate(lines) if k not in taken and not _is_zero_line(m.text)]:
             self.warn(f"unique '{name}': these lines of the code's aren't in the import's version of it and are left out: {said(extra)}")
-        if found or item.legacies:
-            self.unique_rolls[slot] = {"unique": name, "slot": slot, "legacies": item.legacies, "rolls": [
+        if found or item.legacies or item.picks:
+            self.unique_rolls[slot] = {"unique": name, "slot": slot, "legacies": item.legacies, "picks": item.picks, "rolls": [
                 {"line": rolling[i], "roll": found[i]} for i in sorted(found)][:MAX_UNIQUE_ROLLS]}
 
     # -- skills ------------------------------------------------------------------

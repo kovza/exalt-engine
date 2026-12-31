@@ -9,6 +9,7 @@ local writeOpen = io.open
 local boot = require("pob_boot")
 local choices = require("choices")
 local questRewards = require("quest_rewards")
+local uniquePicks = require("unique_picks")
 local outDir = assert(boot.args[1], "usage: export_data.lua <outDir> [pobCommit] [pobVersion]")
 local pobCommit = boot.args[2] or "unknown"
 local pobVersion = boot.args[3] -- PoB's own version number (manifest.xml), e.g. "0.26.0"
@@ -242,22 +243,30 @@ table.sort(passives, byName)
 -- Uniques: the default (current) variant of each unique, as PoB shows it
 ------------------------------------------------------------------------------
 
-local function modLines(item, lines)
+local function joinLines(lines)
 	local out = {}
-	for _, modLine in ipairs(lines or {}) do
-		if item:CheckModLineVariant(modLine) and modLine.line then
-			local text = clean(modLine.line)
-			if text ~= "" then
-				-- Wrapped mods continue on a line starting with a lower-case letter.
-				if #out > 0 and modLine.extra and text:match("^%l") then
-					out[#out] = out[#out] .. " " .. text
-				else
-					out[#out + 1] = text
-				end
+	for _, modLine in ipairs(lines) do
+		local text = clean(modLine.line)
+		if text ~= "" then
+			-- Wrapped mods continue on a line starting with a lower-case letter.
+			if #out > 0 and modLine.extra and text:match("^%l") then
+				out[#out] = out[#out] .. " " .. text
+			else
+				out[#out + 1] = text
 			end
 		end
 	end
 	return out
+end
+
+local function modLines(item, lines)
+	local its = {}
+	for _, modLine in ipairs(lines or {}) do
+		if item:CheckModLineVariant(modLine) and modLine.line then
+			its[#its + 1] = modLine
+		end
+	end
+	return joinLines(its)
 end
 
 local uniques = {}
@@ -271,6 +280,8 @@ for _, item in pairs(main.uniqueDB.list) do
 		mods = modLines(item, item.explicitModLines),
 		-- Mageblood: the Legacies its four can be, the same one more than once too (its mods show the default four)
 		legacies = item.title == "Mageblood" and item.allowDuplicateVariants and item.variantList or nil,
+		-- one that can have different lines: what each choice is from (its mods show the default)
+		picks = uniquePicks.export(item, joinLines),
 	}
 end
 table.sort(uniques, byName)
