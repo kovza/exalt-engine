@@ -180,6 +180,38 @@ def test_wrapped_lines_apart(engine):
         assert not any("can't be" in w for w in again.warnings) or "None" in picks
 
 
+def test_a_wrapped_line_leaves_the_others_their_rolls(engine):
+    name, fire = "Grip of Kulemak", "Abyssal Wasting also applies -(15-10)% to Fire Resistance"
+    for more in ("None", "Kurgal Abyssal Wasting Revive Chance"):
+        low, high = (score(engine, name, ["Amanamu Abyssal Wasting Reduces Fire Res", more, "None", "None"], [(fire, r)]) for r in (0.0, 1.0))
+        assert "-15%" in low["uniquePicks"][0]["lines"][0] and "-10%" in high["uniquePicks"][0]["lines"][0]
+        assert low["stats"]["CombinedDPS"] > high["stats"]["CombinedDPS"]
+        assert not any("its roll isn't used" in w for w in low["warnings"] + high["warnings"])
+
+
+def test_the_number_of_a_line_whose_rows_are_apart_isnt_read():
+    rows = [_ModLine(text=t, flags=set(), range=None, implicit=False, raw=t) for t in ("while near", "Other", "Enemies take 12% more")]
+    assert _rolls_of("Enemies take (10-20)% more while near", rows, True) == []
+
+
+def test_every_choice_takes_its_rolls(engine):
+    """Every line that can roll, of every choice, among others of the same unique."""
+    for name in ("Grip of Kulemak", "Loreweave", "Morior Invictus", "The Unborn Lich"):
+        choices = PICKS[name]
+        names = [x["name"] for x in choices[0]["from"] if x["lines"]]
+        if name == "Morior Invictus":
+            sets = [[a, "None", "None", "Current"] for a in names if _kind(a)]
+        elif len(choices) > 1:
+            sets = [LICH]
+        else:
+            n = choices[0]["count"]
+            sets = [(names[i:i + n] + names)[:n] for i in range(0, len(names), n)]
+        for picks in sets:
+            rolling = [x for x in lines_of(name, picks) if _RANGE.search(x)]
+            got = score(engine, name, picks, [(x, 1.0) for x in rolling]) if rolling else {"warnings": []}
+            assert not [w for w in got["warnings"] if "its roll isn't used" in w or "can't have these" in w], picks
+
+
 def test_two_wrapped_lines_with_the_same_end():
     rest = "enemy affected by Abyssal Wasting"
     starts = ["10% chance to revive one of your Persistent Minions when you kill an", "15% chance to gain Onslaught for 3 seconds when you kill an"]

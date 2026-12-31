@@ -893,22 +893,50 @@ local function plainLine(s)
 	return (s:gsub("^ ", ""):gsub(" $", ""))
 end
 
+-- Mod lines as the data export has them, a wrapped one as one: { { text, modLines } }. The rest of one (it starts with a lower-case
+-- letter) goes with a start of the same choice (unique_picks.lua): right before it, before it, or after it, as Path of Building
+-- puts its own copy's in any order.
+local function joinedLines(modLines, textOf)
+	local rows, out = {}, {}
+	for _, modLine in ipairs(modLines) do
+		local text = textOf(modLine)
+		if text ~= "" then
+			local ids = {}
+			for id in pairs(modLine.variantList or {}) do
+				ids[#ids + 1] = id
+			end
+			table.sort(ids)
+			rows[#rows + 1] = { text = text, choice = table.concat(ids, ","), rest = modLine.extra and text:match("^%l") ~= nil, modLines = { modLine } }
+		end
+	end
+	local function start(i, last, step)
+		for k = i + step, last, step do
+			if rows[k].choice == rows[i].choice and not rows[k].rest and not rows[k].whole then
+				return rows[k]
+			end
+		end
+	end
+	for i, row in ipairs(rows) do
+		local before = rows[i - 1]
+		before = before and before.choice == row.choice and (before.its or before)
+		local its = row.rest and (before and not before.rest and before or start(i, 1, -1) or start(i, #rows, 1))
+		if its then
+			its.text, its.whole, row.its = its.text .. " " .. row.text, true, its
+			its.modLines[#its.modLines + 1] = row.modLines[1]
+		else
+			out[#out + 1] = row
+		end
+	end
+	return out
+end
+
 local function applyRolls(item, rolls, warnings)
-	-- the lines the unique has, a wrapped one joined as the data export joins it
 	local lines = {}
 	for _, list in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
-		local first = #lines + 1
-		for _, modLine in ipairs(list) do
-			local text = item:CheckModLineVariant(modLine) and modLine.line and plainLine(modLine.line) or ""
-			if text ~= "" then
-				if #lines >= first and modLine.extra and text:match("^%l") then
-					local last = lines[#lines]
-					last.text = last.text .. " " .. text
-					last.modLines[#last.modLines + 1] = modLine
-				else
-					lines[#lines + 1] = { text = text, modLines = { modLine } }
-				end
-			end
+		for _, line in ipairs(joinedLines(list, function(modLine)
+			return item:CheckModLineVariant(modLine) and modLine.line and plainLine(modLine.line) or ""
+		end)) do
+			lines[#lines + 1] = line
 		end
 	end
 	local set = 0
@@ -1099,28 +1127,10 @@ local function placeItems(warnings)
 		if names then
 			pickedLines[#pickedLines + 1] = { name = item.title or item.name, own = (pending.ownPicks or {})[item] ~= nil,
 				picks = (pending.ownPicks or {})[item] or names, lines = {} }
-			local rows = {}
-			for i, modLine in ipairs(uniquePicks.lines(item)) do
-				-- (with the numbers that count)
-				local text = plainLine(itemLib.applyRange(modLine.line, modLine.range or main.defaultItemAffixQuality or 0.5, modLine.valueScalar, modLine.corruptedRange))
-				rows[i] = { text = text, id = next(modLine.variantList), rest = modLine.extra and text:match("^%l") ~= nil }
-			end
-			-- The rest of a wrapped line goes with its start: before it, or after it, and not always next to it.
-			local function start(i, last, step)
-				for k = i + step, last, step do
-					if rows[k].id == rows[i].id and not rows[k].rest and not rows[k].whole then
-						return rows[k]
-					end
-				end
-			end
-			for i, row in ipairs(rows) do
-				local its = row.rest and (start(i, 1, -1) or start(i, #rows, 1))
-				if its then
-					its.text, its.whole, row.text = its.text .. " " .. row.text, true, nil
-				end
-			end
-			for _, row in ipairs(rows) do
-				table.insert(pickedLines[#pickedLines].lines, row.text)
+			for i, line in ipairs(joinedLines(uniquePicks.lines(item), function(modLine) -- (with the numbers that count)
+				return plainLine(itemLib.applyRange(modLine.line, modLine.range or main.defaultItemAffixQuality or 0.5, modLine.valueScalar, modLine.corruptedRange))
+			end)) do
+				pickedLines[#pickedLines].lines[i] = line.text
 			end
 		end
 	end

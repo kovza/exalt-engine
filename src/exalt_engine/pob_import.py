@@ -645,7 +645,8 @@ def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = Fals
     than one). With a range tag the number is the tag's; `plain`: written out, it's worked out from the numbers. Path of Building
     has one roll for the line, so with two ranges each counts by its width: the sum of the numbers stays, and with it the
     average hit of "Adds 1 to 10". `raised`: the item has a catalyst, so a number written out without the line's tags
-    can be raised already: not used."""
+    can be raised already: not used, and neither is one whose rows are apart: another line can have the same
+    half."""
     out = []
     for at, part in _spans(lines):
         text = " ".join(" ".join(m.raw for m in part).split())
@@ -654,7 +655,7 @@ def _rolls_of(line: str, lines: list[_ModLine], plain: bool, raised: bool = Fals
             if plain or part[0].range is None or not math.isfinite(part[0].range):
                 continue
             rolls = [part[0].range]
-        elif plain and not (raised and "tags" not in part[0].flags) and (found := _number_in(line, " ".join(" ".join(m.text for m in part).split()))):
+        elif plain and at == list(range(at[0], at[0] + len(at))) and not (raised and "tags" not in part[0].flags) and (found := _number_in(line, " ".join(" ".join(m.text for m in part).split()))):
             ranges = _written_out(line)[1]
             rolls = [(_num(x) - lo) / (hi - lo) if hi != lo else 0.5 for x, (lo, hi) in zip(found, ranges)]
             widths = [abs(hi - lo) for lo, hi in ranges] if any(hi != lo for lo, hi in ranges) else [1.0] * len(ranges)
