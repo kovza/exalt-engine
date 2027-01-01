@@ -2957,20 +2957,23 @@ function M.optimize(b, options, ctx)
 	end
 
 	-- The free mods once more, the last piece first. It has what the damage search left of its evaluations and of its
-	-- time. Gear that's better gets its own mana step, in what the first one left of its time, and its versions are
-	-- scored like the first ones, with the time set aside for that. Not when this computer already ran out of time.
+	-- time (paying for mana and scoring took none of that). Gear that's better gets its own mana step, in what the first
+	-- one left of its time, and its versions are scored like the first ones, in the time set aside for scoring and what
+	-- the second roll left. Not when this computer already ran out of time.
 	local newMana
 	if opts.second_roll and not tracker.timedOut then
+		local searchClock = searchEnd.time + now() - searchStop -- the search's time limit, as if it went on from here
 		local found = M.rollAgain(ctx, b, mainIndex,
 			{ rares = maxRares, runes = maxRunes, state = best and supportStateFor(setup, best.gems) }, opts, tracker,
-			{ evals = tracker.evaluations + opts.max_evaluations - searchEvals, time = now() + searchEnd.time - searchStop })
+			{ evals = tracker.evaluations + opts.max_evaluations - searchEvals, time = searchClock })
 		if found then
 			local paid
+			local manaStart = now()
 			if opts.sustain_evaluations > 0 then
 				newMana, paid = payForMana(found.rares, now() + opts.time_budget_s - fixTime)
 			end
 			states = statesOf(found.rares, found.runes, paid)
-			local stop = now() + reserve
+			local stop = searchClock + reserve + now() - manaStart
 			for v, st in ipairs(states) do
 				local variant = scored(st, v, #states, stop - assembleTime * (#states - v + 1))
 				variant.again, variant.order = true, #variants + 1
