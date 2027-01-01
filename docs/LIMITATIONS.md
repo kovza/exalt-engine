@@ -83,6 +83,9 @@ calculations, so check a build in Path of Building before you spend currency on 
   Building can count the boss alone as enough. The result then says how near the boss has to be.
 - An imported build's own runes are replaced by the engine's socket rule when it is tuned, so its number then
   differs from Path of Building's for the same code.
+- The optimizer finds a strong version of a build, not always the strongest: it changes one thing at a time and rolls
+  the gear twice, so it can miss a support that only pays off with other gear (one that allows critical hits, on gear
+  rolled while Controlled Destruction ruled them out).
 - Choice passives: the optimizer doesn't try their options. One with no option asked for (often one
   on the way to another, such as Formative Years) has Path of Building's first option, and the
   report and card say that. A passive that needs a particular option (Lightning Strikes needs

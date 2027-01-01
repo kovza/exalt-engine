@@ -246,6 +246,15 @@ way the card says what it costs ("**Mana fix**: paying for it cost 12% of Boss D
 you get both versions, each with its number and its own link. This step is sized in evaluations, like
 the search, so the answer doesn't depend on how fast your computer is.
 
+The search changes one rare at a time, so what the build must have (attributes, Spirit) can stay stuck on the
+piece it rolled first, usually the weapon, in place of a damage mod. So it then rolls the free mods of
+every rare a second time, the last piece first. If that gear is better, it pays for its mana too, and
+its versions are scored beside the first ones: the best of all of them is the answer, by the rules
+above. Two things keep a second roll from making an answer worse. An answer whose mana lasts never
+gives way to a stronger one whose mana may not, even when it costs over 30% of that one's damage: the stronger
+one is shown beside it. And for a sturdier version that can't reach its targets either way, the second
+roll's gear is used only when it's at least as close to every target and deals at least as much damage.
+
 A build that can't pay is marked **Mana may not sustain**, with how much of the time it could keep
 going, and is unverified: it never beats a build whose mana lasts (but see Improve, below). When it has a version that pays,
 runs rank it by that version's number. It says "may" because Path of Building leaves some mana out,
@@ -312,6 +321,8 @@ If the build you gave does last, a stronger
 build whose mana may not last is only shown beside it. The exception: when that build also has a version whose
 mana lasts, and that version still beats yours by over 1%, the stronger build is the answer by the same 30%
 rule, with its version that lasts beside it, and the gain is counted between the two whose mana lasts.
+A build shown as its version that lasts is ranked by that version's number, never by the stronger one
+beside it.
 
 It also tries other supports on your main skill, with your gear, tree and everything else left as they are: first
 for the most damage, short of no more mana or attributes than your build already is, then, if your mana doesn't
