@@ -31,15 +31,15 @@ def _close():
 
 
 def choose(today, again, mana=None, again_mana=None):
-    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life, EHP), best first as the optimizer
+    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life, EHP, Strength short), best first as the optimizer
     gives them. Returns the versions' names in order, and what it says of the mana."""
-    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, ehp=0, second=False):
+    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, ehp=0, lacks=0, second=False):
         short = max(0, target - life)
         report = f"{{ life = {{ value = {life}, target = {target} }}, chaos_resistance = {{ value = 0 }} }}" if target else "{}"
         flag = lambda x: "true" if x else "false"  # noqa: E731
         return (f"{{ name = '{name}', order = {order}, objective = {damage}, sustained = {flag(lasts)}, again = {flag(second)} or nil,"
                 f" role = {flag(paid)} and 'sustain fix' or nil, constraint_report = {report},"
-                f" key = {{ 0, {short}, {0 if lasts else 1}, {damage}, {ehp} }}, searchKey = {{ 0, {short}, 0, {damage}, {ehp} }} }}")
+                f" key = {{ {lacks}, {short}, {0 if lasts else 1}, {damage}, {ehp} }}, searchKey = {{ {lacks}, {short}, 0, {damage}, {ehp} }} }}")
 
     def info(m):
         if m is None:
@@ -127,6 +127,11 @@ def test_targets_come_first_and_a_little_closer_isnt_worth_damage():
     assert first(life("old", 1000, 3900), life("new", 1000, 3929)) == "new"
     assert first(life("old", 1000, 3900), life("new", 1100, 3929)) == "new"
     assert choose([life("old", 1000, 3900)], [life("new", 1100, 3929, False)])[0] == ["old"]  # its mana doesn't last
+    # a lasting answer stays one even when only the other reaches the target: that one is beside it
+    assert choose([life("old", 973, 3965)], [life("new", 1100, 4000, False)], {"needed": False}, dict(NOT_PAID))[0] == ["old", "new"]
+    assert choose([life("old", 973, 3965, False)], [life("new", 764, 4000, False)])[0][0] == "new"
+    # but one the character can't use is no answer, and what it can use is never dropped for it
+    assert choose([("old", 1000, True, False, 3900, 4000, 0, 12)], [life("new", 900, 3900, False)])[0][0] == "new"
 
 
 # -- beside the user's own build ----------------------------------------------------------

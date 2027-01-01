@@ -2205,7 +2205,10 @@ def _made(score, lasts=True, fix=None, name="tuned"):
 def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(monkeypatch, own, tried):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
 
-    def made(most, last):
+    def made(most, last, kept=False):
+        if kept:  # (the optimizer's second roll: the one that lasts stays first though it costs over the limit)
+            return _made(last, fix={"damage_before": most, "damage_after": last, "cost_pct": 1, "changes": [],
+                                    "other_version": {"score": most, "sustains": False, "pob_code": "code-most", "build": None}})
         if last is None or (last < most and round(1 - last / most, 3) > tuning.MANA_LOSS_LIMIT):
             return _made(most, False, fix=last and {
                 "damage_before": most, "damage_after": last, "over_limit": True, "cost_pct": 1, "changes": [],
@@ -2227,6 +2230,22 @@ def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(mon
             a = answer(made(most, last))[1]
             c, b = answer(_made(1), made(most, last))
             assert (not a.kept_own, a.score) == (c.name == "V", b.score), (most, last)
+            if last and round(1 - last / most, 3) > tuning.MANA_LOSS_LIMIT:
+                a = answer(made(most, last, kept=True))[1]
+                c, b = answer(_made(1), made(most, last, kept=True))
+                assert (not a.kept_own, a.score) == (c.name == "V", b.score), (most, last, "kept")
+
+
+def test_a_retune_kept_for_its_mana_isnt_put_before_a_build_far_stronger_than_it(monkeypatch):
+    # theirs deals 730,000 and its mana doesn't last; the re-tune shown lasts at 505,608, 30.7% under it. The 748,969 beside
+    # that one doesn't put it before theirs
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    fix = {"damage_before": 748_969, "damage_after": 505_608, "cost_pct": 32.5, "changes": [],
+           "other_version": {"score": 748_969, "sustains": False, "pob_code": "code-most", "build": None}}
+    out = server._with_own_build(_made(505_608, fix=fix), _made(730_000, False, name="mine"))
+    assert out["kept_own"] and out["score"] == 730_000 and out["sustain_fix"]["other_version"]["score"] == 505_608
+    # within the limit of theirs it goes first, as ever
+    assert server._with_own_build(_made(505_608, fix=fix), _made(720_000, False, name="mine"))["score"] == 505_608
 
 
 def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monkeypatch):

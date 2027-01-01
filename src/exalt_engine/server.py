@@ -2385,7 +2385,11 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     unplayable = _broken_reason(o["summary"], o["build"], o["score"])
     if unplayable or tuning.other_reason(o["summary"].get("unverified")):
         versions = []  # (its number isn't comparable)
-    if not unplayable and other and not other.get("unverified"):
+    # (the optimizer put a version that lasts first though the one beside it deals over the limit more, kept_lasting: that
+    # one isn't what would be shown, so it doesn't stand for this build, as in tuning.Run.order)
+    kept = other and not other.get("sustains") and "cannot_sustain" not in o["summary"] and other["score"] > 0 and round(
+        1 - o["score"] / other["score"], 3) > MANA_LOSS_LIMIT
+    if not unplayable and other and not other.get("unverified") and not kept:
         versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains")), "totem": other.get("totem")})
     behind: list[dict[str, Any]] = []
     if all_up is not None:  # (theirs lasts then: one whose mana may not is never put before it)

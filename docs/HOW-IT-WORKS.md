@@ -252,7 +252,8 @@ every rare a second time, the last piece first. If that gear is better, it pays 
 its versions are scored beside the first ones: the best of all of them is the answer, by the rules
 above. With no more damage, the first gear stays. When the first roll's answer is one whose mana lasts, a
 stronger version from the second roll whose mana may not last never takes its place, even when the answer
-is over 30% below it: the stronger one is shown beside it. And for a sturdier version that can't reach its targets either way, the second
+is over 30% below it, or misses a sturdier version's target that the other reaches: the other is shown
+beside it. And for a sturdier version that can't reach its targets either way, the second
 roll's gear is used only when it's at least as close to every target and deals at least as much damage.
 The second roll looks at damage, like the first, so resistances and life can come out lower than the first
 roll's. They are shown with the result, and a sturdier version asks for them.

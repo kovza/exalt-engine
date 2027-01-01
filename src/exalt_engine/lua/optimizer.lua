@@ -2562,7 +2562,8 @@ end
 -- answer first, and what to say of the mana. Paying for mana may cost too much: when the best build that sustains loses
 -- more than sustain_max_loss of the most damaging one's damage, the most damaging one is the answer, marked as unable
 -- to sustain, with the one that sustains right after it. But an answer of the first search that sustains is never given
--- up for one that can't: then the stronger one only comes beside it (kept_lasting).
+-- up for one that can't, not even one that alone reaches the targets asked for: that one only comes beside it
+-- (kept_lasting, when it's for the damage). One the character can't use (an attribute or Spirit short) is no answer.
 function M.choose(today, again, opts, mana, againMana)
 	local firsts, firstTop = rankVersions(today)
 	local answer = firsts[1]
@@ -2573,7 +2574,7 @@ function M.choose(today, again, opts, mana, againMana)
 	local all = { unpack(today) }
 	for _, variant in ipairs(again) do
 		-- When neither gear reaches the targets asked for, a little closer isn't worth losing damage or mana that lasts.
-		if not answer or variant.key[2] == 0 or answer.key[2] == 0
+		if not answer or variant.key[1] < answer.key[1] or variant.key[2] == 0 or answer.key[2] == 0
 			or (noWorse(variant, answer) and (variant.sustained or not answer.sustained)) then
 			all[#all + 1] = variant
 		end
@@ -2581,6 +2582,14 @@ function M.choose(today, again, opts, mana, againMana)
 	local variants, top = rankVersions(all)
 	if top then
 		top.role = "max damage"
+	end
+	if answer and answer.sustained and not variants[1].sustained and variants[1].key[1] == answer.key[1] then
+		for i, variant in ipairs(variants) do
+			if variant.sustained then
+				t_insert(variants, 1, t_remove(variants, i))
+				break
+			end
+		end
 	end
 	-- one version that pays for its mana, the better one, and no more versions than the first search has
 	local limit, fix = #today, nil
