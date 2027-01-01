@@ -31,15 +31,15 @@ def _close():
 
 
 def choose(today, again, mana=None, again_mana=None):
-    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life), best first as the optimizer
+    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life, EHP), best first as the optimizer
     gives them. Returns the versions' names in order, and what it says of the mana."""
-    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, second=False):
+    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, ehp=0, second=False):
         short = max(0, target - life)
         report = f"{{ life = {{ value = {life}, target = {target} }}, chaos_resistance = {{ value = 0 }} }}" if target else "{}"
         flag = lambda x: "true" if x else "false"  # noqa: E731
         return (f"{{ name = '{name}', order = {order}, objective = {damage}, sustained = {flag(lasts)}, again = {flag(second)} or nil,"
                 f" role = {flag(paid)} and 'sustain fix' or nil, constraint_report = {report},"
-                f" key = {{ 0, {short}, {0 if lasts else 1}, {damage}, 0 }}, searchKey = {{ 0, {short}, 0, {damage}, 0 }} }}")
+                f" key = {{ 0, {short}, {0 if lasts else 1}, {damage}, {ehp} }}, searchKey = {{ 0, {short}, 0, {damage}, {ehp} }} }}")
 
     def info(m):
         if m is None:
@@ -105,7 +105,11 @@ def test_the_first_searchs_version_can_win_at_the_final_scoring():
     # the second roll was better in the search, but scored in full (the attribute passives picked again) it isn't
     names, _ = choose([("peak", 1000, True), ("set 2", 980, True)], [("peak again", 990, True)], {"needed": False}, {"needed": False})
     assert names == ["peak", "peak again"]  # (and no more versions than the first search has)
-    assert choose([("peak", 1000, True)], [("peak again", 1000, True)])[0][0] == "peak"  # a tie changes nothing
+    # the same damage changes nothing, whatever the EHP
+    assert choose([("peak", 1000, True)], [("peak again", 1000, True, False, 0, 0, 500)])[0] == ["peak"]
+    names, mana = choose([("paid", 900, True, True), ("peak", 1000, False)],
+                         [("paid again", 900, True, True, 0, 0, 500), ("peak again", 1000, False, False, 0, 0, 500)], dict(PAID), dict(PAID, changes_made=9))
+    assert names[:2] == ["paid", "peak"] and mana["changes_made"] == 3
 
 
 @needs_pob
@@ -151,7 +155,7 @@ def test_a_version_that_lasts_isnt_ranked_by_the_stronger_one_beside_it():
 def test_a_version_kept_for_its_mana_over_the_limit_says_why():
     args = (1000.0, 675.0, {}, {}, [])
     kept = server._sustain_fix(*args, {**PAID, "max_loss": 0.3, "kept_lasting": True})["summary"]
-    assert "cost 32.5% of Boss DPS (1,000 -> 675), over the 30% limit, but" in kept and "stays the answer" in kept
+    assert "cost 32.5% of Boss DPS (1,000 -> 675), over the 30% limit; " in kept and "a version that lasts stays the answer" in kept
     assert "limit" not in server._sustain_fix(*args, PAID)["summary"]
 
 

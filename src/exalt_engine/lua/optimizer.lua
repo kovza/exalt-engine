@@ -2459,7 +2459,7 @@ end
 -- every free mod is rolled once more from the locked ones, the last piece first, then refined like the first time.
 -- `from` is the gear found so far: { rares, runes, state (the main skill's supports) }; it isn't changed. Returns the
 -- new gear as { rares, runes } when it's better in the search's own order, with the live build left as that gear. nil
--- when it isn't, when no mod is free, or when the time's safety net cut it short (tracker.timedOut).
+-- when it isn't (more EHP at the same damage is no reason to change every piece), when no mod is free, or when the time's safety net cut it short (tracker.timedOut).
 function M.rollAgain(ctx, b, mainIndex, from, opts, tracker, deadline)
 	local free = false
 	for _, r in ipairs(from.rares) do
@@ -2499,10 +2499,21 @@ function M.rollAgain(ctx, b, mainIndex, from, opts, tracker, deadline)
 	end
 	fillPass(ctx, rares, opts, tracker, deadline, "refining rares", true)
 	fillRunes(ctx, rares, opts, tracker, deadline, "refining runes")
-	if tracker.timedOut or not better(measure(), before) then
+	local after = measure()
+	after[5], before[5] = 0, 0 -- EHP
+	if tracker.timedOut or not better(after, before) then
 		return nil
 	end
 	return { rares = rares, runes = copyRunes(liveRunes) }
+end
+
+-- Does version a go before c by `key`? At the same damage the first search's goes before the second roll's.
+local function goesFirst(a, c, key)
+	local x, y = a[key], c[key]
+	if (a.again or false) ~= (c.again or false) and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] and x[4] == y[4] then
+		return not a.again
+	end
+	return better(x, y)
 end
 
 -- Scored versions in the order they rank (one that sustains first, then the usual order), and the most damaging one,
@@ -2510,14 +2521,14 @@ end
 local function rankVersions(list)
 	local sorted, top = { unpack(list) }, nil
 	for _, variant in ipairs(list) do
-		if variant.role ~= "sustain fix" and (not top or better(variant.searchKey, top.searchKey)) then
+		if variant.role ~= "sustain fix" and (not top or goesFirst(variant, top, "searchKey")) then
 			top = variant
 		end
 	end
 	t_sort(sorted, function(a, c)
-		if better(a.key, c.key) then
+		if goesFirst(a, c, "key") then
 			return true
-		elseif better(c.key, a.key) then
+		elseif goesFirst(c, a, "key") then
 			return false
 		end
 		return a.order < c.order
@@ -2586,7 +2597,7 @@ function M.choose(today, again, opts, mana, againMana)
 		limit = limit + 1
 	end
 	for i = #variants, 2, -1 do
-		if #variants > m_max(limit, 2) and variants[i] ~= top and variants[i] ~= fix then
+		if #variants > limit and variants[i] ~= top and variants[i] ~= fix then
 			t_remove(variants, i)
 		end
 	end

@@ -250,10 +250,12 @@ The search changes one rare at a time, so what the build must have (attributes, 
 piece it rolled first, usually the weapon, in place of a damage mod. So it then rolls the free mods of
 every rare a second time, the last piece first. If that gear is better, it pays for its mana too, and
 its versions are scored beside the first ones: the best of all of them is the answer, by the rules
-above. Two things keep a second roll from making an answer worse. An answer whose mana lasts never
-gives way to a stronger one whose mana may not, even when it costs over 30% of that one's damage: the stronger
-one is shown beside it. And for a sturdier version that can't reach its targets either way, the second
+above. With no more damage, the first gear stays. When the first roll's answer is one whose mana lasts, a
+stronger version from the second roll whose mana may not last never takes its place, even when the answer
+is over 30% below it: the stronger one is shown beside it. And for a sturdier version that can't reach its targets either way, the second
 roll's gear is used only when it's at least as close to every target and deals at least as much damage.
+The second roll looks at damage, like the first, so resistances and life can come out lower than the first
+roll's. They are shown with the result, and a sturdier version asks for them.
 
 A build that can't pay is marked **Mana may not sustain**, with how much of the time it could keep
 going, and is unverified: it never beats a build whose mana lasts (but see Improve, below). When it has a version that pays,

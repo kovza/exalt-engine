@@ -2722,8 +2722,8 @@ def _sustain_fix(before: float, after: float, old: dict[str, Any], new: dict[str
         text += f"paying for it cost no Boss DPS ({after:,.0f})"
     if (info or {}).get("kept_lasting"):
         limit = _finite((info or {}).get("max_loss")) or 0
-        text += (f", over the {limit:.0%} limit, but the stronger one only turned up in the second roll of its gear, "
-                 "after a version that lasts was already the answer, so that one stays the answer")
+        text += (f", over the {limit:.0%} limit; the stronger one was only found when the gear was rolled a second time, after "
+                 "a version whose mana lasts was already the answer, so a version that lasts stays the answer")
     out: dict[str, Any] = {"damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost_pct}
     for key, label in (("life", "life"), ("energy_shield", "energy shield")):
         a, b = _finite(old.get(key)), _finite(new.get(key))
