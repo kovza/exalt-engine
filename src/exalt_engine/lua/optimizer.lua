@@ -2605,6 +2605,23 @@ function M.choose(today, again, opts, mana, againMana)
 	if fix and (mana or {}).fixed ~= true then
 		limit = limit + 1
 	end
+	-- the versions beside the answer are other sets of supports: not one that's here already, on the other roll's gear
+	local seen = {}
+	for i = 1, #variants do
+		local variant = variants[i]
+		local set = #again > 0 and variant.main_supports and variant ~= fix and { unpack(variant.main_supports) }
+		if set then
+			t_sort(set)
+			set = t_concat(set, "|")
+			variant.repeated = seen[set] and i > 1 and variant ~= top
+			seen[set] = true
+		end
+	end
+	for i = #variants, 2, -1 do
+		if variants[i].repeated then
+			t_remove(variants, i)
+		end
+	end
 	for i = #variants, 2, -1 do
 		if #variants > limit and variants[i] ~= top and variants[i] ~= fix then
 			t_remove(variants, i)
@@ -3035,7 +3052,7 @@ function M.optimize(b, options, ctx)
 	end
 	variants, sustain = M.choose(today, again, opts, sustain, newMana)
 	for _, variant in ipairs(variants) do
-		variant.key, variant.order, variant.searchKey, variant.again = nil, nil, nil, nil
+		variant.key, variant.order, variant.searchKey, variant.again, variant.repeated = nil, nil, nil, nil, nil
 	end
 	local searched, stoppedEarly, timedOut = tracker.evaluations, tracker.stoppedEarly, tracker.timedOut
 

@@ -31,13 +31,14 @@ def _close():
 
 
 def choose(today, again, mana=None, again_mana=None):
-    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life, EHP, Strength short), best first as the optimizer
-    gives them. Returns the versions' names in order, and what it says of the mana."""
-    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, ehp=0, lacks=0, second=False):
+    """M.choose on made-up versions: (name, damage, lasts, paid for its mana, life, target life, EHP, Strength short, supports), best
+    first as the optimizer gives them. Returns the versions' names in order, and what it says of the mana."""
+    def version(order, name, damage, lasts=True, paid=False, life=0, target=0, ehp=0, lacks=0, supports=None, second=False):
         short = max(0, target - life)
         report = f"{{ life = {{ value = {life}, target = {target} }}, chaos_resistance = {{ value = 0 }} }}" if target else "{}"
         flag = lambda x: "true" if x else "false"  # noqa: E731
-        return (f"{{ name = '{name}', order = {order}, objective = {damage}, sustained = {flag(lasts)}, again = {flag(second)} or nil,"
+        gems = f"main_supports = {{ {', '.join(map(repr, supports))} }}, " if supports else ""
+        return (f"{{ {gems}name = '{name}', order = {order}, objective = {damage}, sustained = {flag(lasts)}, again = {flag(second)} or nil,"
                 f" role = {flag(paid)} and 'sustain fix' or nil, constraint_report = {report},"
                 f" key = {{ {lacks}, {short}, {0 if lasts else 1}, {damage}, {ehp} }}, searchKey = {{ {lacks}, {short}, 0, {damage}, {ehp} }} }}")
 
@@ -63,6 +64,20 @@ for k, v in pairs(sustain or {{}}) do print("s", k, tostring(v)) end"""
 
 PAID = {"needed": True, "fixed": True, "deficit_before": 40, "deficit_after": 0, "changes_made": 3}
 NOT_PAID = {"needed": True, "fixed": False, "deficit_before": 70, "deficit_after": 9, "changes_made": 5}
+
+
+@needs_pob
+def test_the_versions_beside_the_answer_are_other_sets_of_supports():
+    def v(name, damage, supports, lasts=True, paid=False):
+        return (name, damage, lasts, paid, 0, 0, 0, 0, supports)
+
+    ab, ac, ad = ["A", "B"], ["A", "C"], ["A", "D"]
+    today = [v("one", 1000, ab), v("two", 950, ac), v("three", 900, ad)]
+    # the second roll's gear with the same supports in another order takes the place of the first's, not one beside it
+    assert choose(today, [v("new", 1100, ["B", "A"]), v("new two", 940, ac)])[0] == ["new", "two", "three"]
+    # the version that pays and the strongest one are shown whatever their supports
+    names, _ = choose([v("paid", 900, ab, True, True), v("peak", 1000, ab, False)], [v("new", 1100, ab, False)], dict(PAID), dict(NOT_PAID))
+    assert names == ["paid", "new"]
 
 
 @needs_pob

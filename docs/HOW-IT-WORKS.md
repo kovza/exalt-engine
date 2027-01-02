@@ -250,7 +250,8 @@ The search changes one rare at a time, so what the build must have (attributes, 
 piece it rolled first, usually the weapon, in place of a damage mod. So it then rolls the free mods of
 every rare a second time, the last piece first. If that gear is better, it pays for its mana too, and
 its versions are scored beside the first ones: the best of all of them is the answer, by the rules
-above. With no more damage, the first gear stays. When the first roll's answer is one whose mana lasts, a
+above. When the second gear deals the same damage, the first stays, unless the second meets a requirement
+or comes nearer a sturdier version's target. When the first roll's answer is one whose mana lasts, a
 stronger version from the second roll whose mana may not last never takes its place, even when the answer
 is over 30% below it, or misses a sturdier version's target that the other reaches: the other is shown
 beside it. And for a sturdier version that can't reach its targets either way, the second
