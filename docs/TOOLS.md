@@ -42,7 +42,7 @@ The build card's last line says which Exalt Engine made the result ("Made with E
 can quote it when you report a problem. A build scored before this was kept shows none.
 
 **Loading lines.** While a build is being tuned (`optimize_build`, `add_concept`, `tune_concept`,
-`make_survivable`: about 20 to 25 seconds each, up to 2 minutes for your own build), apps that show progress messages show what the engine
+`make_survivable`: about 25 to 35 seconds each, up to 3 minutes for your own build), apps that show progress messages show what the engine
 is doing, in plain words, at most one line every 3 seconds: "Ice Strike Monk, round 2: choosing
 rare gear (Boots)." Every third line adds a light one ("Rerolling boots. Again."). They are
 progress notifications only, sent when the app asks for them: the AI never reads them, and no
