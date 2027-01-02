@@ -8,7 +8,9 @@
 --      greedily with PoB's fast what-if calculator,
 --   4. tunes the main skill's supports (coordinate ascent, beam of `top_n`),
 --   5. rebuilds every variant from a driver payload, so a variant scores the same
---      through the normal "score" op.
+--      through the normal "score" op,
+--   6. rolls the free affixes once more, the last piece first (M.rollAgain), and scores that gear's variants
+--      beside the first ones when it's better (M.choose).
 -- conditions(config, ctx): for each config option the build sets, whether the calc uses it
 -- and what in the build could grant it.
 --
@@ -836,6 +838,8 @@ local function readOptions(o)
 	opts.sustain_max_loss = m_max(0, m_min(1, tonumber(o.sustain_max_loss) or M.SUSTAIN_MAX_LOSS))
 	-- For the tests: assemble the build again for every attribute trial too (pickAttributes); the same result, slower.
 	opts.assemble_every_trial = o.assemble_every_trial == true
+	-- Off: the first search alone, without the second roll (M.rollAgain). For the tests and for measuring.
+	opts.second_roll = o.second_roll ~= false
 	local c = type(o.constraints) == "table" and o.constraints or {}
 	opts.constraints = {
 		cap_elemental_res = c.cap_elemental_res == true,
@@ -2446,6 +2450,221 @@ local function attributeChange(askedPref, askedSplit, pref, split, nodes, change
 	return changes
 end
 
+---------------------------------------------------------------------------
+-- The second roll
+---------------------------------------------------------------------------
+
+-- The search changes one piece at a time, so a requirement (an attribute, Spirit) stays on the piece that was rolled
+-- first, usually a weapon, where it takes the place of a damage mod: moving it means changing two pieces at once. So
+-- every free mod is rolled once more from the locked ones, the last piece first, then refined like the first time.
+-- `from` is the gear found so far: { rares, runes, state (the main skill's supports) }; it isn't changed. Returns the
+-- new gear as { rares, runes } when it's better in the search's own order, with the live build left as that gear. nil
+-- when it isn't (more EHP at the same damage is no reason to change every piece), when no mod is free, or when the time's safety net cut it short (tracker.timedOut).
+function M.rollAgain(ctx, b, mainIndex, from, opts, tracker, deadline)
+	local free = false
+	for _, r in ipairs(from.rares) do
+		free = free or r.dropped or false
+		for _, mod in ipairs(r.mods) do
+			free = free or not mod.locked
+		end
+	end
+	if not free or past(tracker, deadline) then
+		return nil
+	end
+	local function measure()
+		tracker.evaluations = tracker.evaluations + 1
+		return makeKey(build.calcsTab:GetMiscCalculator()(nil, opts.objective == "FullDPS"), opts)
+	end
+	local function load(rares)
+		liveRunes = copyRunes(from.runes)
+		ctx.assemble(variantPayload(b, rares, mainIndex, from.state))
+	end
+	load(from.rares)
+	local before = measure()
+	local rares, count = copyRares(from.rares), #from.rares
+	for _, r in ipairs(rares) do
+		local locked = {}
+		for _, mod in ipairs(r.mods) do
+			if mod.locked then
+				locked[#locked + 1] = mod
+			end
+		end
+		r.mods, r.dropped = locked, nil
+	end
+	load(rares)
+	for i = count, 1, -1 do
+		local done = count - i
+		fillRare(ctx, rares[i], opts, tracker, deadline, { done = done, total = count,
+			message = string.format("refining rares %d/%d (%s)", done + 1, count, rares[i].slot) })
+	end
+	fillPass(ctx, rares, opts, tracker, deadline, "refining rares", true)
+	fillRunes(ctx, rares, opts, tracker, deadline, "refining runes")
+	local after = measure()
+	after[5], before[5] = 0, 0 -- EHP
+	if tracker.timedOut or not better(after, before) then
+		return nil
+	end
+	return { rares = rares, runes = copyRunes(liveRunes) }
+end
+
+-- Does version a go before c by `key`? At the same damage the first search's goes before the second roll's.
+local function goesFirst(a, c, key)
+	local x, y = a[key], c[key]
+	if (a.again or false) ~= (c.again or false) and x[1] == y[1] and x[2] == y[2] and x[3] == y[3] and x[4] == y[4] then
+		return not a.again
+	end
+	return better(x, y)
+end
+
+-- Scored versions in the order they rank (one that sustains first, then the usual order), and the most damaging one,
+-- as the damage search ranks it.
+local function rankVersions(list)
+	local sorted, top = { unpack(list) }, nil
+	for _, variant in ipairs(list) do
+		if variant.role ~= "sustain fix" and (not top or goesFirst(variant, top, "searchKey")) then
+			top = variant
+		end
+	end
+	t_sort(sorted, function(a, c)
+		if goesFirst(a, c, "key") then
+			return true
+		elseif goesFirst(c, a, "key") then
+			return false
+		end
+		return a.order < c.order
+	end)
+	return sorted, top
+end
+
+-- What the best version that sustains loses against the most damaging one, which can't, when that one keeps the
+-- requirements and targets as well; rounded to a tenth of a percent, so float noise never decides it. nil otherwise.
+local function manaLoss(first, top)
+	if top and first and first ~= top and first.sustained and not top.sustained
+		and first.key[1] == top.key[1] and first.key[2] == top.key[2] and top.objective > 0 then
+		return m_floor((1 - first.objective / top.objective) * 1000 + 0.5) / 1000
+	end
+	return nil
+end
+
+-- Is `variant` at least as close to every target as `other`, and at least as damaging?
+local function noWorse(variant, other)
+	for name, target in pairs(other.constraint_report) do
+		local mine = variant.constraint_report[name]
+		if target.target and mine.target - (mine.value or 0) > m_max(0, target.target - (target.value or 0)) + 1e-3 then
+			return false
+		end
+	end
+	return variant.objective >= other.objective
+end
+
+-- The answer and the versions beside it, out of the first search's (`today`) and, when the second roll found better gear,
+-- that gear's (`again`; else empty). mana and againMana say what each one's mana step did. Returns the versions, the
+-- answer first, and what to say of the mana. Paying for mana may cost too much: when the best build that sustains loses
+-- more than sustain_max_loss of the most damaging one's damage, the most damaging one is the answer, marked as unable
+-- to sustain, with the one that sustains right after it. But an answer of the first search that sustains is never given
+-- up for one that can't, not even one that alone reaches the targets asked for: that one only comes beside it
+-- (kept_lasting, when it's for the damage). One the character can't use (an attribute or Spirit short) is no answer.
+function M.choose(today, again, opts, mana, againMana)
+	local firsts, firstTop = rankVersions(today)
+	local answer = firsts[1]
+	local loss = manaLoss(answer, firstTop)
+	if loss and loss > opts.sustain_max_loss then
+		answer = firstTop
+	end
+	local all = { unpack(today) }
+	for _, variant in ipairs(again) do
+		-- When neither gear reaches the targets asked for, a little closer isn't worth losing damage or mana that lasts.
+		if not answer or variant.key[1] < answer.key[1] or variant.key[2] == 0 or answer.key[2] == 0
+			or (noWorse(variant, answer) and (variant.sustained or not answer.sustained)) then
+			all[#all + 1] = variant
+		end
+	end
+	local variants, top = rankVersions(all)
+	if top then
+		top.role = "max damage"
+	end
+	if answer and answer.sustained and not variants[1].sustained and variants[1].key[1] == answer.key[1] then
+		for i, variant in ipairs(variants) do
+			if variant.sustained then
+				t_insert(variants, 1, t_remove(variants, i))
+				break
+			end
+		end
+	end
+	-- one version that pays for its mana, the better one, and no more versions than the first search has
+	local limit, fix = #today, nil
+	for i, variant in ipairs(variants) do
+		if variant.role == "sustain fix" then
+			if fix then
+				t_remove(variants, i)
+				break
+			end
+			fix = variant
+		end
+	end
+	if fix and (mana or {}).fixed ~= true then
+		limit = limit + 1
+	end
+	-- the versions beside the answer are other sets of supports: not one that's here already, on the other roll's gear
+	local seen = {}
+	for i = 1, #variants do
+		local variant = variants[i]
+		local set = #again > 0 and variant.main_supports and variant ~= fix and { unpack(variant.main_supports) }
+		if set then
+			t_sort(set)
+			set = t_concat(set, "|")
+			variant.repeated = seen[set] and i > 1 and variant ~= top
+			seen[set] = true
+		end
+	end
+	for i = #variants, 2, -1 do
+		if variants[i].repeated then
+			t_remove(variants, i)
+		end
+	end
+	for i = #variants, 2, -1 do
+		if #variants > limit and variants[i] ~= top and variants[i] ~= fix then
+			t_remove(variants, i)
+		end
+	end
+
+	local first = variants[1]
+	local sustain = mana
+	if mana and againMana and first then
+		-- what's said is of the version that pays (else of the answer), and the shortfall of the most damaging one
+		local own = first.again and againMana or mana
+		local peak = top and top.again and againMana or mana
+		if own.needed or not top or top.sustained then
+			sustain = shallowCopy(own)
+		else
+			sustain = { needed = true, fixed = true, deficit_after = 0, changes_made = 0, evaluations = 0, polish_evaluations = 0 }
+		end
+		if sustain.needed and peak.needed then
+			sustain.deficit_before = peak.deficit_before
+		end
+		sustain.timed_out = mana.timed_out or againMana.timed_out
+	end
+	loss = sustain and manaLoss(first, top)
+	if loss then
+		sustain.loss, sustain.max_loss = loss, opts.sustain_max_loss
+		if loss > opts.sustain_max_loss then
+			if answer and answer.sustained then
+				sustain.kept_lasting = true
+			else
+				sustain.over_limit = true
+				for i, variant in ipairs(variants) do
+					if variant == top then
+						t_remove(variants, i)
+						break
+					end
+				end
+				t_insert(variants, 1, top)
+			end
+		end
+	end
+	return variants, sustain
+end
+
 function M.optimize(b, options, ctx)
 	local opts = readOptions(options)
 	-- A rare's level requirement is 80% of its highest mod's level (Item.lua): keep to mods a character
@@ -2648,48 +2867,50 @@ function M.optimize(b, options, ctx)
 
 	-- 6. The most damaging build found can't pay its main skill's mana cost: buy sustain back at the lowest
 	-- damage cost (fixSustain), with its own evaluations. The damage search above is the same either way.
-	local maxRares, sustain, fixed = rares, nil, nil
-	local maxRunes, fixRunes = copyRunes(liveRunes), nil
+	local maxRares, maxRunes = rares, copyRunes(liveRunes)
+	local searchEvals, searchStop = tracker.evaluations, now()
+	-- Pays for the mana of the live build, which has the best support set and this gear (copied, not changed). Returns
+	-- what it did and, when that build couldn't pay and now can, the version: { gems, rares, runes }.
 	-- Its size is its evaluations alone, however long the search took, so the answer doesn't depend on the
-	-- computer. (The clock is only a net against a hang: the whole time budget again, counted from here.)
-	local fixStart = now()
+	-- computer. (The clock, `time`, is only a net against a hang.)
+	local function payForMana(gear, time)
+		tracker.evaluations = tracker.evaluations + 1
+		local key = makeKey(build.calcsTab:GetMiscCalculator()(nil, opts.objective == "FullDPS"), opts)
+		if key.deficit <= 0 then
+			return { needed = false }
+		end
+		-- the gems are tuned in the live build's main group, assembled again since supportSetup
+		local live
+		if setup and best then
+			live = shallowCopy(setup)
+			live.sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			if not live.sg or #live.sg.gemList ~= #setup.sg.gemList then
+				live = nil
+			end
+		end
+		local paying, gearRunes = copyRares(gear), copyRunes(liveRunes)
+		local stopped, startEvals, timedOut = tracker.stoppedEarly, tracker.evaluations, tracker.timedOut
+		tracker.timedOut = false
+		local fixed = fixSustain(ctx, paying, live, live and best.gems, opts, tracker,
+			{ evals = tracker.evaluations + opts.sustain_evaluations, time = time })
+		tracker.stoppedEarly = stopped -- the fix's own limit isn't the search stopping early
+		local info = { needed = true, fixed = fixed.fixed, deficit_before = fixed.before, deficit_after = fixed.after,
+			changes_made = fixed.steps, evaluations = tracker.evaluations - startEvals, polish_evaluations = fixed.polish,
+			timed_out = tracker.timedOut or nil }
+		tracker.timedOut = tracker.timedOut or timedOut
+		local paidRunes = copyRunes(liveRunes)
+		liveRunes = gearRunes
+		-- (without the live group to tune, the fix kept the best support set)
+		return info, fixed.fixed and { gems = fixed.gems or (best and best.gems), rares = paying, runes = paidRunes } or nil
+	end
+	local sustain, fixed
 	if opts.sustain_evaluations > 0 then
 		if not liveIsBest then
 			ctx.assemble(variantPayload(b, rares, mainIndex, best and supportStateFor(setup, best.gems)))
 		end
-		tracker.evaluations = tracker.evaluations + 1
-		local key = makeKey(build.calcsTab:GetMiscCalculator()(nil, opts.objective == "FullDPS"), opts)
-		if key.deficit > 0 then
-			-- the gems are tuned in the live build's main group, assembled again since supportSetup
-			local live
-			if setup and best then
-				live = shallowCopy(setup)
-				live.sg = build.skillsTab.socketGroupList[build.mainSocketGroup]
-				if not live.sg or #live.sg.gemList ~= #setup.sg.gemList then
-					live = nil
-				end
-			end
-			maxRares = copyRares(rares)
-			local stopped, startEvals, timedOut = tracker.stoppedEarly, tracker.evaluations, tracker.timedOut
-			tracker.timedOut = false
-			fixed = fixSustain(ctx, rares, live, live and best.gems, opts, tracker,
-				{ evals = tracker.evaluations + opts.sustain_evaluations, time = fixStart + opts.time_budget_s })
-			tracker.stoppedEarly = stopped -- the fix's own limit isn't the search stopping early
-			sustain = { needed = true, fixed = fixed.fixed, deficit_before = fixed.before, deficit_after = fixed.after,
-				changes_made = fixed.steps, evaluations = tracker.evaluations - startEvals, polish_evaluations = fixed.polish,
-				timed_out = tracker.timedOut or nil }
-			tracker.timedOut = tracker.timedOut or timedOut
-			if fixed.fixed then
-				fixRunes = copyRunes(liveRunes)
-			else
-				rares, fixed = maxRares, nil
-			end
-			liveRunes = copyRunes(maxRunes)
-		else
-			sustain = { needed = false }
-		end
+		sustain, fixed = payForMana(maxRares, searchStop + opts.time_budget_s) -- the whole time budget again
 	end
-	local fixTime = now() - fixStart -- the scoring below keeps the time it had
+	local fixTime = now() - searchStop -- the scoring below keeps the time it had
 
 	-- 7. Rebuild every variant exactly as the score op would, and rank them: one that sustains first (an
 	-- unsustainable number can't be trusted) unless that costs too much damage, then the usual order. The
@@ -2699,19 +2920,17 @@ function M.optimize(b, options, ctx)
 	rankOpts.sustain = "flag"
 	local sopts = shallowCopy(opts)
 	sopts.sustain = "deficit"
-	local states = {}
-	if fixed then
-		-- (without the live group to tune, the fix kept the best support set)
-		states[1] = { gems = setup and (fixed.gems or (best and best.gems)) or false, rares = rares, role = "sustain fix",
-			opts = sopts, runes = fixRunes }
-	end
-	if beam then
-		-- every one of the search's support sets: the most damaging after rescoring isn't always its first
-		for _, entry in ipairs(beam) do
-			states[#states + 1] = { gems = entry.gems, rares = maxRares, opts = rankOpts, runes = maxRunes }
+	-- what there is to score of some gear: the version that pays for its mana, when there is one, and the gear with
+	-- every one of the search's support sets: the most damaging after rescoring isn't always its first
+	local function statesOf(gear, gearRunes, paid)
+		local states = {}
+		if paid then
+			states[1] = { gems = setup and paid.gems or false, rares = paid.rares, role = "sustain fix", opts = sopts, runes = paid.runes }
 		end
-	else
-		states[#states + 1] = { gems = false, rares = maxRares, opts = rankOpts, runes = maxRunes }
+		for _, entry in ipairs(beam or { { gems = false } }) do
+			states[#states + 1] = { gems = entry.gems, rares = gear, opts = rankOpts, runes = gearRunes }
+		end
+		return states
 	end
 	local variants = {}
 	-- one version, rebuilt and scored: the v-th of `count`, its attribute trials stopping at `deadline`
@@ -2769,8 +2988,35 @@ function M.optimize(b, options, ctx)
 			totems = totemsPaid,
 		}
 	end
+	local states = statesOf(maxRares, maxRunes, fixed)
 	for v, st in ipairs(states) do
 		variants[v] = scored(st, v, #states, tracker.start + opts.time_budget_s + fixTime - assembleTime * (#states - v + 1))
+	end
+
+	-- The free mods once more, the last piece first. It has what the damage search left of its evaluations and of its
+	-- time (paying for mana and scoring took none of that). Gear that's better gets its own mana step, in what the first
+	-- one left of its time, and its versions are scored like the first ones, in the time set aside for scoring and what
+	-- the second roll left. Not when this computer already ran out of time.
+	local newMana
+	if opts.second_roll and not tracker.timedOut then
+		local searchClock = searchEnd.time + now() - searchStop -- the search's time limit, as if it went on from here
+		local found = M.rollAgain(ctx, b, mainIndex,
+			{ rares = maxRares, runes = maxRunes, state = best and supportStateFor(setup, best.gems) }, opts, tracker,
+			{ evals = tracker.evaluations + opts.max_evaluations - searchEvals, time = searchClock })
+		if found then
+			local paid
+			local manaStart = now()
+			if opts.sustain_evaluations > 0 then
+				newMana, paid = payForMana(found.rares, now() + opts.time_budget_s - fixTime)
+			end
+			states = statesOf(found.rares, found.runes, paid)
+			local stop = searchClock + reserve + now() - manaStart
+			for v, st in ipairs(states) do
+				local variant = scored(st, v, #states, stop - assembleTime * (#states - v + 1))
+				variant.again, variant.order = true, #variants + 1
+				variants[#variants + 1] = variant
+			end
+		end
 	end
 	-- The main skill stays the build's own, by name: a version whose main skill changed (a group moved
 	-- under it) is no answer for this build, so it is left out. An imported build's is the one its code
@@ -2800,46 +3046,13 @@ function M.optimize(b, options, ctx)
 		end
 		variants = kept
 	end
-	-- the most damaging one, as scored: the damage search's answer, which the fix's cost is measured against
-	local top
+	local today, again = {}, {}
 	for _, variant in ipairs(variants) do
-		if variant.role ~= "sustain fix" and (not top or better(variant.searchKey, top.searchKey)) then
-			top = variant
-		end
+		t_insert(variant.again and again or today, variant)
 	end
-	if top then
-		top.role = "max damage"
-	end
-	t_sort(variants, function(a, c)
-		if better(a.key, c.key) then
-			return true
-		elseif better(c.key, a.key) then
-			return false
-		end
-		return a.order < c.order
-	end)
-	-- Paying for mana may cost too much: when the best build that sustains loses more than sustain_max_loss of
-	-- the most damaging one's damage (and that one keeps the requirements and targets as well), the most
-	-- damaging one is the answer, marked as unable to sustain, with the one that sustains right after it.
-	local first = variants[1]
-	if sustain and top and first and first ~= top and first.sustained and not top.sustained
-		and first.key[1] == top.key[1] and first.key[2] == top.key[2] and top.objective > 0 then
-		-- rounded to a tenth of a percent, so float noise never decides it
-		sustain.loss = m_floor((1 - first.objective / top.objective) * 1000 + 0.5) / 1000
-		sustain.max_loss = opts.sustain_max_loss
-		if sustain.loss > opts.sustain_max_loss then
-			sustain.over_limit = true
-			for i, variant in ipairs(variants) do
-				if variant == top then
-					t_remove(variants, i)
-					break
-				end
-			end
-			t_insert(variants, 1, top)
-		end
-	end
+	variants, sustain = M.choose(today, again, opts, sustain, newMana)
 	for _, variant in ipairs(variants) do
-		variant.key, variant.order, variant.searchKey = nil, nil, nil
+		variant.key, variant.order, variant.searchKey, variant.again, variant.repeated = nil, nil, nil, nil, nil
 	end
 	local searched, stoppedEarly, timedOut = tracker.evaluations, tracker.stoppedEarly, tracker.timedOut
 
@@ -2924,6 +3137,7 @@ function M.optimize(b, options, ctx)
 			item_level = opts.item_level, roll = opts.roll, objective = opts.objective, top_n = opts.top_n,
 			time_budget_s = opts.time_budget_s, max_evaluations = opts.max_evaluations, fill_empty_slots = opts.fill_empty_slots,
 			sustain_evaluations = opts.sustain_evaluations, sustain_max_loss = opts.sustain_max_loss,
+			second_roll = opts.second_roll,
 		}),
 	}
 end

@@ -319,8 +319,8 @@ with a condition, damage that's likely higher than shown). Check a build in Path
 you spend currency on it. The full list: [docs/LIMITATIONS.md](https://github.com/kovza/exalt-engine/blob/main/docs/LIMITATIONS.md).
 
 **What does a run look like?** Your AI proposes 4 or 5 ideas, Exalt Engine scores them, keeps the
-best two, and tunes them over a few rounds. A run takes about 4 minutes plus your AI's thinking
-time, or about 10 when it starts from your own build or a popular one. How a run works, and the rules every build follows: [docs/HOW-IT-WORKS.md](https://github.com/kovza/exalt-engine/blob/main/docs/HOW-IT-WORKS.md).
+best two, and tunes them over a few rounds. A run takes about 5 minutes plus your AI's thinking
+time, or 10 to 15 when it starts from your own build or a popular one. How a run works, and the rules every build follows: [docs/HOW-IT-WORKS.md](https://github.com/kovza/exalt-engine/blob/main/docs/HOW-IT-WORKS.md).
 
 **Does anything leave my computer?** No: your builds and runs stay in Exalt Engine's data folder.
 Exalt Engine downloads Path of Building's class portraits and skill icons onto your computer once

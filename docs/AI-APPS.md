@@ -105,8 +105,8 @@ marketplace from GitHub for the whole workspace.
 The plugin gives Exalt Engine 60 seconds to start (`startup_timeout_sec = 60` in its own `.mcp.json`,
 which Codex reads). Codex's docs give a server 10 seconds by default (the Codex in the ChatGPT desktop
 app, version 0.179, gave 30 in our test), and the first start downloads Exalt Engine: 4–6 seconds on a
-fast connection, longer on a slow one. Each Exalt Engine tool call takes about 20–25 seconds on a
-recent computer, and adding your own build up to 2 minutes. Codex stops a call after 300 seconds
+fast connection, longer on a slow one. Each Exalt Engine tool call takes about 25–35 seconds on a
+recent computer, 1 to 2 minutes with a full imported build, and adding your own build up to 3 minutes. Codex stops a call after 300 seconds
 ([its code](https://github.com/openai/codex/blob/main/codex-rs/codex-mcp/src/rmcp_client.rs), since June 2026; its docs
 still say 60): the one in the ChatGPT desktop app, version 0.180, ran a 96-second call to the end in our
 test on 30 December 2026. An older one needs `tool_timeout_sec = 300` in the server's settings. `codex plugin marketplace upgrade`

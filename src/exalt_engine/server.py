@@ -51,8 +51,8 @@ for a surprise, left the choice to you, or have been through the wizard.
 To design a build for the user, use a tuning run (the server keeps score and enforces the rules):
 start_tuning_run -> add_concept for 4-5 genuinely different concepts -> close_first_pass ->
 tune_concept rounds on the kept concepts until each verdict says stop -> tuning_report -> present the result.
-A full run is about 11 calls of 20-25 s each (roughly 4 minutes plus your thinking); one that starts from the user's
-own or a popular build, about 10 minutes (about a minute a call, at most 1.5; up to 2 for the original). Say so before starting.
+A full run is about 11 calls of 25-35 s each (roughly 5 minutes plus your thinking); one that starts from the user's
+own or a popular build, 10 to 15 minutes (1 to 2 minutes a call; up to 3 for the original). Say so before starting.
 If the user names a skill, that skill is the one scored (start_tuning_run skill=...); don't ask about it. You may
 add one or two alternatives that use it only for clearing (clear_skill) with a stronger boss skill: the report
 offers them when they clearly beat the answer, so present an offer as an option, not as the answer. Ask the user
@@ -73,7 +73,7 @@ Path of Building numbers), score_note (scored the old way),
 each concept's tags and the answer's picked_because, not_modelled (other gems' parts PoB doesn't count), untested_in_play, verify and chosen_for_cost notes,
 sustain_fix (what paying for its main skill's mana cost cost in damage: say it with the number), totem_versions_note (it
 has a version for one totem and one for several: say it, with totem_version beside the result), other_version (the
-same build before or after paying for its mana, when that costs over 10%: show both numbers and the loss), kept_own (the
+same build before or after paying for its mana, when that costs over 10%, or the one version that reaches a sturdier target: show both numbers), kept_own (the
 answer is the user's own build: say so, list every support changed with what is given up, and their original number),
 own_supports (better supports for the user's own build when another build won: say its summary after the result, with
 what each swap gives up from its details; never the answer, and its gain never added to the result's), own_lasting (supports that make the user's own
@@ -1629,8 +1629,8 @@ async def delete_saved_build(
 
 RUN_GUIDE = (
     "A full run is about 11 tool calls (up to 5 first passes, then up to 6 tuning rounds), "
-    "each taking about 20-25 seconds, so roughly 4 minutes plus your thinking time. A run that starts from the "
-    "user's own or a popular build takes about 10 minutes: about a minute a call (at most 1.5), and up to 2 for the original. "
+    "each taking about 25-35 seconds, so roughly 5 minutes plus your thinking time. A run that starts from the "
+    "user's own or a popular build takes 10 to 15 minutes: 1 to 2 minutes a call, and up to 3 for the original. "
     "Tell the user this before you start."
 )
 _HEADLINE = ("combined_dps", "hit_dps", "dot_dps", "life", "energy_shield", "effective_hp",
@@ -1907,14 +1907,20 @@ async def _optimized(
             fix["other_unverified"] = why  # so it isn't the number this build is ranked by
     elif paid:
         before = top_summary
+        # (only a second roll's version reaches every target asked for, and its mana may not last: optimizer.lua, M.choose)
+        reaches = top.get("constraints_met") is True and variants[0].get("constraints_met") is False and not _problems(top_summary)
         fix = _sustain_fix(goal.score({"stats": before.get("stats") or {}}), score, before.get("stats") or {},
                            summary.get("stats") or {}, [c for c in changes if c not in set(top.get("changes") or [])],
-                           sustain)
+                           sustain, reaches)
         # the optimizer's sustain fix, or (when that found nothing better) another of the search's support sets
         fix["found_by"] = "sustain fix" if variants[0].get("role") == "sustain fix" else "another support set"
-        if fix["cost_pct"] > SHOW_BOTH_ABOVE and not _problems(top_summary):
+        if (reaches or fix["cost_pct"] > SHOW_BOTH_ABOVE) and not _problems(top_summary):
             fix["other_version"] = _other_version(top, fix["damage_before"], score, sustains=False,
                                                   unverified=tuning.other_reason(top_summary.get("unverified")))
+            if reaches:
+                fix["other_version"]["what"] = ("the version that reaches every target asked for: its mana may not sustain by "
+                                                "Path of Building's numbers")
+                fix["other_version"]["reaches_targets"] = True
         if why := tuning.other_reason(top_summary.get("unverified")):
             fix["other_unverified"] = why
     elif sustain and sustain.get("timed_out"):
@@ -2385,7 +2391,12 @@ def _with_own_build(o: dict[str, Any], own: dict[str, Any] | str,
     unplayable = _broken_reason(o["summary"], o["build"], o["score"])
     if unplayable or tuning.other_reason(o["summary"].get("unverified")):
         versions = []  # (its number isn't comparable)
-    if not unplayable and other and not other.get("unverified"):
+    # (the optimizer put a version that lasts first though the one beside it deals over the limit more, kept_lasting: that
+    # one isn't what would be shown, so it doesn't stand for this build, as in tuning.Run.order. When theirs lasts, theirs
+    # goes before both anyway and the stronger one is shown beside it)
+    kept = other and not yours_all[0]["lasts"] and not other.get("sustains") and "cannot_sustain" not in o["summary"] and other["score"] > 0 and round(
+        1 - o["score"] / other["score"], 3) > MANA_LOSS_LIMIT
+    if not unplayable and other and not other.get("unverified") and not kept:
         versions.append({"other": True, "score": other["score"], "lasts": bool(other.get("sustains")), "totem": other.get("totem")})
     behind: list[dict[str, Any]] = []
     if all_up is not None:  # (theirs lasts then: one whose mana may not is never put before it)
@@ -2707,25 +2718,35 @@ def _paid_for_mana(variants: list[dict[str, Any]], summary: dict[str, Any],
 
 
 def _sustain_fix(before: float, after: float, old: dict[str, Any], new: dict[str, Any], changes: list[str],
-                 info: dict[str, Any] | None) -> dict[str, Any]:
+                 info: dict[str, Any] | None, reaches: bool = False) -> dict[str, Any]:
     """What paying for the main skill's mana cost cost: the most damaging build found couldn't sustain, and the
-    optimizer bought sustain back at the lowest damage cost it could find (lua/optimizer.lua fixSustain)."""
+    optimizer bought sustain back at the lowest damage cost it could find (lua/optimizer.lua fixSustain). reaches: that
+    build is beside this one because it alone reaches the targets asked for, whatever its damage."""
     cost_pct = round((before - after) / before * 100, 1) if before > 0 else 0.0
     short = _finite((info or {}).get("deficit_before"))
     text = (f"the most damaging build found got back {short:,.1f} a second less than its main skill costs; "
             if short else "the most damaging build found couldn't pay its main skill's cost; ")
-    if cost_pct > 0:
+    if reaches:
+        text = ("another version reaches every target asked for, but its mana may not last"
+                + (f": it got back {short:,.1f} a second less than its main skill costs" if short else "")
+                + f". This one comes first as its mana lasts: {after:,.0f} Boss DPS, against {before:,.0f} for that one")
+    elif cost_pct > 0:
         text += f"paying for it cost {cost_pct:g}% of Boss DPS ({before:,.0f} -> {after:,.0f})"
     elif cost_pct < 0:  # re-tuning around the fix found more damage than the first search
         text += f"paying for it cost no Boss DPS: it even gained {-cost_pct:g}% ({before:,.0f} -> {after:,.0f})"
     else:
         text += f"paying for it cost no Boss DPS ({after:,.0f})"
+    kept = (info or {}).get("kept_lasting")
+    if kept:
+        limit = _finite((info or {}).get("max_loss")) or 0
+        text += (f", over the {limit:.0%} limit; the stronger one was only found when the gear was rolled a second time, after "
+                 "a version whose mana lasts was already the answer, so a version that lasts stays the answer")
     out: dict[str, Any] = {"damage_before": round(before, 1), "damage_after": round(after, 1), "cost_pct": cost_pct}
     for key, label in (("life", "life"), ("energy_shield", "energy shield")):
         a, b = _finite(old.get(key)), _finite(new.get(key))
         if a and b is not None and abs(b - a) >= 0.05 * a:
             out[f"{key}_before"], out[f"{key}_after"] = round(a), round(b)
-            text += f", {label} {a:,.0f} -> {b:,.0f}"
+            text += f"; {label} {b:,.0f}, against {a:,.0f}" if reaches else f"{';' if kept else ','} {label} {a:,.0f} -> {b:,.0f}"
     if short:
         out["shortfall_before"] = round(short, 1)
     # support swaps first: they're few, and say most about how the build plays
@@ -3140,8 +3161,8 @@ def _clear_skill_present(build: CandidateBuild, clear_skill: str | None) -> str 
 @mcp.tool(title="Optimize a build", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
 @_tells_update
 async def optimize_build(build: CandidateBuild, ctx: Context) -> dict:
-    """Optimize one build for maximum boss damage: realistic rares and support gems (about 20-25 s;
-    a build with a full imported tree, about a minute, at most 1.5).
+    """Optimize one build for maximum boss damage: realistic rares and support gems (about 25-35 s;
+    a build with a full imported tree, 1 to 2 minutes).
 
     Rare mods are checked against Path of Building's mod pools (at most 3 prefixes and 3
     suffixes, item level 82, mid rolls); invalid ones are removed and listed. Free affixes and
@@ -3504,8 +3525,8 @@ async def add_concept(
     clear_skill: Annotated[str | None, Field(max_length=80, description="Optional clear skill (main skill or first gem of an other_skills group). The main skill is the boss skill that is scored. If the run's requested skill is only the clear skill here, the concept is an alternative: scored once, offered, never the answer.")] = None,
     original: Annotated[bool, Field(description="refine-meta and improve only: this is the starter build (the popular one, or the user's own), unchanged (the yardstick; scored once, not tuned).")] = False,
 ) -> dict:
-    """First pass for one concept: optimize it (rares, supports) and score it (about 20-25 s; a build with a
-    full imported tree about a minute, at most 1.5, the user's own build up to 2 minutes)."""
+    """First pass for one concept: optimize it (rares, supports) and score it (about 25-35 s; a build with a
+    full imported tree 1 to 2 minutes, the user's own build up to 3 minutes)."""
     sent = build
     async with _run_lock(run_id):
         store = _runs()
@@ -5014,7 +5035,10 @@ async def make_survivable(
              for k, v in (o["constraint_report"] or {}).items()
              if isinstance(v, dict) and v.get("met") is False and isinstance(v.get("value"), (int, float))
              and isinstance(v.get("target"), (int, float))]
-    if unmet:
+    if unmet and ((o.get("sustain_fix") or {}).get("other_version") or {}).get("reaches_targets"):
+        out["not_reached"] = ("This version misses a target (" + "; ".join(unmet) + "). It comes first because its mana "
+                              "lasts: the version beside it reaches every target, but its mana may not last.")
+    elif unmet:
         out["not_reached"] = ("Not every target could be reached with realistic gear (" + "; ".join(unmet)
                               + "). This is the closest the optimizer got; say so, or try a lower target.")
     if (new.get("chaos_res") or 0) < 0 and (new.get("life") or 0) > 1:  # life 1 = Chaos Inoculation

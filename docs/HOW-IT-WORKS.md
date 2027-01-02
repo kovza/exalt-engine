@@ -77,11 +77,11 @@ final (a new concept is recorded as dropped, a tuning concept stops, and no roun
 Path of Building stopping (a crash or time-out) is retried once and never charged. If a run
 would end with rounds left while its leading concept was never tuned, those rounds go to it.
 When fewer than 3 concepts produce a playable build, closing the first pass first offers a
-top-up (more concepts); a run closed with fewer is marked thin, and the AI tells the user. A full run is about 11 tool calls of 20–25 seconds each
-(measured on an Apple Silicon Mac), so roughly 4 minutes plus the AI's thinking time. One that starts from your own
-or a popular build takes about 10 minutes: its bigger tree takes about a minute a call (at most 1.5), and adding the original up to 2 minutes. The
+top-up (more concepts); a run closed with fewer is marked thin, and the AI tells the user. A full run is about 11 tool calls of 25–35 seconds each
+(measured on an Apple Silicon Mac), so roughly 5 minutes plus the AI's thinking time. One that starts from your own
+or a popular build takes 10 to 15 minutes: its bigger tree takes 1 to 2 minutes a call, and adding the original up to 3 minutes. The
 optimizer's search is a fixed number of evaluations, not a time limit, so a slower computer takes
-longer but finds the same builds. Only a computer about four times slower than that Mac, or a
+longer but finds the same builds. Only a computer about three times slower than that Mac, or a
 somewhat slower or busy one with an imported build, reaches the 90-second safety limit; the result then says it timed out, and may differ from a faster
 computer's. Runs are kept for 7 days in the data folder.
 
@@ -246,6 +246,19 @@ way the card says what it costs ("**Mana fix**: paying for it cost 12% of Boss D
 you get both versions, each with its number and its own link. This step is sized in evaluations, like
 the search, so the answer doesn't depend on how fast your computer is.
 
+The search changes one rare at a time, so what the build must have (attributes, Spirit) can stay stuck on the
+piece it rolled first, usually the weapon, in place of a damage mod. So it then rolls the free mods of
+every rare a second time, the last piece first. If that gear is better, it pays for its mana too, and
+its versions are scored beside the first ones: the best of all of them is the answer, by the rules
+above. When the second gear deals the same damage, the first stays, unless the second meets a requirement
+or comes nearer a sturdier version's target. When the first roll's answer is one whose mana lasts, a
+stronger version from the second roll whose mana may not last never takes its place, even when the answer
+is over 30% below it, or misses a sturdier version's target that the other reaches: the other is shown
+beside it. And for a sturdier version that can't reach its targets either way, the second
+roll's gear is used only when it's at least as close to every target and deals at least as much damage.
+The second roll looks at damage, like the first, so resistances and life can come out lower than the first
+roll's. They are shown with the result, and a sturdier version asks for them.
+
 A build that can't pay is marked **Mana may not sustain**, with how much of the time it could keep
 going, and is unverified: it never beats a build whose mana lasts (but see Improve, below). When it has a version that pays,
 runs rank it by that version's number. It says "may" because Path of Building leaves some mana out,
@@ -312,6 +325,8 @@ If the build you gave does last, a stronger
 build whose mana may not last is only shown beside it. The exception: when that build also has a version whose
 mana lasts, and that version still beats yours by over 1%, the stronger build is the answer by the same 30%
 rule, with its version that lasts beside it, and the gain is counted between the two whose mana lasts.
+A build shown as its version that lasts is ranked by that version's number, never by the stronger one
+beside it.
 
 It also tries other supports on your main skill, with your gear, tree and everything else left as they are: first
 for the most damage, short of no more mana or attributes than your build already is, then, if your mana doesn't

@@ -352,8 +352,8 @@ class Run:
         """How this run ranks a build: whether it may be the answer, whether it's ranked by a number with its mana
         paid for, and that number. Beside the user's own build (improve, kept as they gave it) whose mana doesn't
         last, the optimizer's rule for its own versions holds: one that pays for its mana may cost at most
-        MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, which must beat
-        theirs, by more than WORTH_CHANGING when it's the user's own and not a re-tuned one (as the lasting one must
+        MANA_LOSS_LIMIT of their damage; otherwise a build counts by its most damaging version, if that's the one it's
+        shown as (one shown as the version that lasts counts by that one alone), which must beat theirs, by more than WORTH_CHANGING when it's the user's own and not a re-tuned one (as the lasting one must
         beat the best version of theirs that lasts)."""
         if self.loses_with_totems(a):
             return (False, *_rank(a))
@@ -364,6 +364,8 @@ class Run:
         if own is None or own is a or not (own.kept_own or own.as_given) or own.score <= 0 or counted(own) is not None:
             return (True, *_rank(a))
         lasting, strongest = by_mana(a)
+        if not a.unverified:
+            strongest = lasting
         if not beats(lasting, (own.kept_own or own.as_given).get("lasting")):
             lasting = None
         if lasting and round(1 - lasting / own.score, 3) <= MANA_LOSS_LIMIT:  # (rounded as the optimizer does)

@@ -1620,6 +1620,9 @@ def test_the_sustain_fix_says_what_it_cost():
     free = server._sustain_fix(2170.0, 2170.0, {"life": 3000}, {"life": 2990}, [], None)
     assert free["summary"] == ("The most damaging build found couldn't pay its main skill's cost; paying for it "
                                "cost no Boss DPS (2,170)")
+    # one that alone reaches the targets: this version's numbers come first
+    beside = server._sustain_fix(1050.0, 973.0, {"life": 4200}, {"life": 3965}, [], {"deficit_before": 80}, reaches=True)
+    assert beside["summary"].endswith("973 Boss DPS, against 1,050 for that one; life 3,965, against 4,200")
     # re-tuning around the fix can find more damage than the first search did
     gained = server._sustain_fix(2000.0, 2100.0, {}, {}, [], None)
     assert gained["cost_pct"] == -5.0 and gained["summary"].endswith("cost no Boss DPS: it even gained 5% (2,000 -> 2,100)")
@@ -2205,7 +2208,10 @@ def _made(score, lasts=True, fix=None, name="tuned"):
 def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(monkeypatch, own, tried):
     monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
 
-    def made(most, last):
+    def made(most, last, kept=False):
+        if kept:  # (the optimizer's second roll: the one that lasts stays first though it costs over the limit)
+            return _made(last, fix={"damage_before": most, "damage_after": last, "cost_pct": 1, "changes": [],
+                                    "other_version": {"score": most, "sustains": False, "pob_code": "code-most", "build": None}})
         if last is None or (last < most and round(1 - last / most, 3) > tuning.MANA_LOSS_LIMIT):
             return _made(most, False, fix=last and {
                 "damage_before": most, "damage_after": last, "over_limit": True, "cost_pct": 1, "changes": [],
@@ -2227,6 +2233,32 @@ def test_a_variation_replaces_the_users_own_build_when_the_same_retune_would(mon
             a = answer(made(most, last))[1]
             c, b = answer(_made(1), made(most, last))
             assert (not a.kept_own, a.score) == (c.name == "V", b.score), (most, last)
+            if last and round(1 - last / most, 3) > tuning.MANA_LOSS_LIMIT:
+                a = answer(made(most, last, kept=True))[1]
+                c, b = answer(_made(1), made(most, last, kept=True))
+                assert (not a.kept_own, a.score) == (c.name == "V", b.score), (most, last, "kept")
+
+
+def test_a_retune_kept_for_its_mana_isnt_put_before_a_build_far_stronger_than_it(monkeypatch):
+    # theirs deals 730,000 and its mana doesn't last; the re-tune shown lasts at 505,608, 30.7% under it. The 748,969 beside
+    # that one doesn't put it before theirs
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    fix = {"damage_before": 748_969, "damage_after": 505_608, "cost_pct": 32.5, "changes": [],
+           "other_version": {"score": 748_969, "sustains": False, "pob_code": "code-most", "build": None}}
+    out = server._with_own_build(_made(505_608, fix=fix), _made(730_000, False, name="mine"))
+    assert out["kept_own"] and out["score"] == 730_000 and out["sustain_fix"]["other_version"]["score"] == 505_608
+    # when theirs lasts, theirs goes before both, and the stronger one is shown beside it
+    fix = {"damage_before": 1400, "damage_after": 480, "cost_pct": 65.7, "changes": [],
+           "other_version": {"score": 1400, "sustains": False, "pob_code": "code-most", "build": None}}
+    out = server._with_own_build(_made(480, fix=fix), _made(500, name="mine"))
+    assert out["score"] == 500 and out["sustain_fix"]["other_version"]["score"] == 1400
+
+
+def test_a_retune_kept_for_its_mana_goes_first_within_the_limit_of_theirs(monkeypatch):
+    monkeypatch.setattr(server, "_inject_notes", lambda xml, b: xml)
+    fix = {"damage_before": 748_969, "damage_after": 505_608, "cost_pct": 32.5, "changes": [],
+           "other_version": {"score": 748_969, "sustains": False, "pob_code": "code-most", "build": None}}
+    assert server._with_own_build(_made(505_608, fix=fix), _made(720_000, False, name="mine"))["score"] == 505_608
 
 
 def test_a_much_stronger_variation_has_the_users_lasting_version_beside_it(monkeypatch):
@@ -3397,11 +3429,15 @@ def _engine_result(dps, short):
                 "costPerSecond": 100, "income": income, "regen": income, "deficit": max(0, 100 - income), "pool": 500}}
 
 
-def _real_optimized(monkeypatch, order, sustain):
-    """server._optimized itself over a made-up optimizer answer: variants (role, damage, mana short) in order."""
+def _real_optimized(monkeypatch, order, sustain, met=()):
+    """server._optimized itself over a made-up optimizer answer: variants (role, damage, mana short) in order.
+    met: does each reach the life asked for."""
     b = build("A", 1)
     variants = [{"role": role, "build": b, "changes": [role], "xml": "<PathOfBuilding2></PathOfBuilding2>",
                  "result": _engine_result(dps, short)} for role, dps, short in order]
+    for v, reached in zip(variants, met):
+        life = 4000 if reached else 3965
+        v.update(constraints_met=reached, constraint_report={"life": {"value": life, "target": 4000, "met": reached}})
     monkeypatch.setattr("exalt_engine.optimize.optimize_build", lambda *a, **kw: {"variants": variants, "sustain": sustain})
     monkeypatch.setattr(server._engine, "score", lambda payload: _engine_result(*order[0][1:]))
     return anyio.run(lambda: REAL_OPTIMIZED(CandidateBuild.model_validate(b), None, "x"))
@@ -3442,6 +3478,25 @@ def test_both_versions_are_kept_only_when_paying_for_mana_cost_over_a_tenth(monk
     assert dear["cost_pct"] == 15 and dear["other_version"]["score"] == 1000 and not dear["other_version"]["sustains"]
     cheap = _real_optimized(monkeypatch, [("sustain fix", 950, False), ("max damage", 1000, True)], info)["sustain_fix"]
     assert cheap["cost_pct"] == 5 and "other_version" not in cheap
+
+
+@pytest.mark.parametrize("most", [764, 1050])
+def test_a_version_that_alone_reaches_the_targets_is_shown_beside_the_one_that_lasts(monkeypatch, most):
+    run_id = start()
+    call("add_concept", {"run_id": run_id, "name": "A", "idea": "i", "build": build("A", 1000)})
+    close_pass({"run_id": run_id})
+    made = _real_optimized(monkeypatch, [("sustain fix", 973, False), ("max damage", most, True)],
+                           {"needed": True, "fixed": True, "deficit_before": 80}, met=(False, True))
+
+    async def sturdy(*args, **kw):
+        return made
+
+    monkeypatch.setattr(server, "_optimized", sturdy)
+    out = call("make_survivable", {"run_id": run_id, "min_life": 4000})
+    assert out["score"] == 973 and out["other_version"]["score"] == most and not out["other_version"]["sustains"]
+    assert "reaches every target" in out["other_version"]["what"] and "reaches every target" in out["not_reached"]
+    assert "life 3,965 of 4,000" in out["not_reached"] and "closest the optimizer got" not in out["not_reached"]
+    assert "gained" not in out["sustain_fix"] and f"973 Boss DPS, against {most:,} for that one" in out["sustain_fix"]
 
 
 def test_a_mana_step_cut_short_by_the_clock_says_so(monkeypatch):
