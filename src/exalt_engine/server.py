@@ -1908,7 +1908,7 @@ async def _optimized(
     elif paid:
         before = top_summary
         # (only a second roll's version reaches every target asked for, and its mana may not last: optimizer.lua, M.choose)
-        reaches = top.get("constraints_met") is True and variants[0].get("constraints_met") is False
+        reaches = top.get("constraints_met") is True and variants[0].get("constraints_met") is False and not _problems(top_summary)
         fix = _sustain_fix(goal.score({"stats": before.get("stats") or {}}), score, before.get("stats") or {},
                            summary.get("stats") or {}, [c for c in changes if c not in set(top.get("changes") or [])],
                            sustain, reaches)
@@ -2736,7 +2736,8 @@ def _sustain_fix(before: float, after: float, old: dict[str, Any], new: dict[str
         text += f"paying for it cost no Boss DPS: it even gained {-cost_pct:g}% ({before:,.0f} -> {after:,.0f})"
     else:
         text += f"paying for it cost no Boss DPS ({after:,.0f})"
-    if (info or {}).get("kept_lasting"):
+    kept = (info or {}).get("kept_lasting")
+    if kept:
         limit = _finite((info or {}).get("max_loss")) or 0
         text += (f", over the {limit:.0%} limit; the stronger one was only found when the gear was rolled a second time, after "
                  "a version whose mana lasts was already the answer, so a version that lasts stays the answer")
@@ -2745,7 +2746,7 @@ def _sustain_fix(before: float, after: float, old: dict[str, Any], new: dict[str
         a, b = _finite(old.get(key)), _finite(new.get(key))
         if a and b is not None and abs(b - a) >= 0.05 * a:
             out[f"{key}_before"], out[f"{key}_after"] = round(a), round(b)
-            text += f"; {label} {b:,.0f}, against {a:,.0f}" if reaches else f", {label} {a:,.0f} -> {b:,.0f}"
+            text += f"; {label} {b:,.0f}, against {a:,.0f}" if reaches else f"{';' if kept else ','} {label} {a:,.0f} -> {b:,.0f}"
     if short:
         out["shortfall_before"] = round(short, 1)
     # support swaps first: they're few, and say most about how the build plays

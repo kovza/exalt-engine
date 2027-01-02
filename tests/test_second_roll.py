@@ -177,6 +177,8 @@ def test_a_version_kept_for_its_mana_over_the_limit_says_why():
     kept = server._sustain_fix(*args, {**PAID, "max_loss": 0.3, "kept_lasting": True})["summary"]
     assert "cost 32.5% of Boss DPS (1,000 -> 675), over the 30% limit; " in kept and "a version that lasts stays the answer" in kept
     assert "limit" not in server._sustain_fix(*args, PAID)["summary"]
+    lives = server._sustain_fix(1000.0, 675.0, {"life": 1900}, {"life": 1700}, [], {**PAID, "max_loss": 0.3, "kept_lasting": True})
+    assert lives["summary"].endswith("stays the answer; life 1,900 -> 1,700")
 
 
 # -- the optimizer ---------------------------------------------------------------------
